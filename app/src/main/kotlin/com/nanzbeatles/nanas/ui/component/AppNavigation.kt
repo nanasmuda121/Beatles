@@ -81,6 +81,8 @@ import com.nanzbeatles.nanas.constants.LiquidGlassApplyNavBarKey
 import com.nanzbeatles.nanas.constants.LiquidGlassEffectKey
 import com.nanzbeatles.nanas.ui.screens.Screens
 import com.nanzbeatles.nanas.ui.utils.crystalLiquidGlassSurface
+import com.nanzbeatles.nanas.ui.utils.reactBitsGlassSurface
+import com.nanzbeatles.nanas.ui.utils.ReactBitsGlassSurface
 import com.nanzbeatles.nanas.utils.rememberPreference
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -185,8 +187,8 @@ fun AppNavigationRail(
     NavigationRail(
         modifier = modifier
             .padding(vertical = 12.dp, horizontal = 8.dp)
-            .crystalLiquidGlassSurface(
-                shape = RoundedCornerShape(32.dp),
+            .reactBitsGlassSurface(
+                cornerRadiusDp = 32.dp,
                 isHighlighted = true
             ),
         containerColor = Color.Transparent
@@ -370,35 +372,6 @@ fun AppNavigationBar(
     val bottomChromaPath = remember { Path() }
     val topRefractPath = remember { Path() }
     val bottomRefractPath = remember { Path() }
-
-    val trackSheenBrush = remember(isDark) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = if (isDark) 0.13f else 0.65f),
-                0.32f to Color.White.copy(alpha = if (isDark) 0.04f else 0.22f),
-                0.68f to Color.Black.copy(alpha = if (isDark) 0.18f else 0.03f),
-                1.00f to Color.White.copy(alpha = if (isDark) 0.07f else 0.35f)
-            )
-        )
-    }
-    val trackGrooveBrush = remember(isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.Black.copy(alpha = if (isDark) 0.36f else 0.08f),
-                Color.Transparent,
-                Color.White.copy(alpha = if (isDark) 0.06f else 0.35f)
-            )
-        )
-    }
-    val trackBorderBrush = remember(isDark) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to if (isDark) Color.White.copy(alpha = 0.44f) else Color.Black.copy(alpha = 0.16f),
-                0.45f to if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f),
-                1.00f to if (isDark) Color.White.copy(alpha = 0.32f) else Color.Black.copy(alpha = 0.14f)
-            )
-        )
-    }
 
     Box(
         modifier = modifier
@@ -629,12 +602,37 @@ fun AppNavigationBar(
                         val v2VioletFringe = Color(0xFF7C4DFF)
 
                         // =========================================================================
-                        // 1. LIQUID GLASS V2 CAPSULE TRACK (Smoked Translucent Glass + Silver Rim)
+                        // 1. REACT BITS GLASS SURFACE DOCK (https://reactbits.dev/components/glass-surface)
                         // =========================================================================
+                        // Multi-layer ambient drop shadows (SVG_SHADOW floating glass elevation)
+                        val shadow1 = Color.Black.copy(alpha = if (isDark) 0.32f else 0.08f)
+                        val shadow2 = Color.Black.copy(alpha = if (isDark) 0.20f else 0.05f)
+                        val shadow3 = Color.Black.copy(alpha = if (isDark) 0.12f else 0.03f)
+
+                        drawRoundRect(
+                            color = shadow1,
+                            topLeft = Offset(0f, 3.dp.toPx()),
+                            size = Size(barW, barH),
+                            cornerRadius = barCorner
+                        )
+                        drawRoundRect(
+                            color = shadow2,
+                            topLeft = Offset(0f, 8.dp.toPx()),
+                            size = Size(barW, barH),
+                            cornerRadius = barCorner
+                        )
+                        drawRoundRect(
+                            color = shadow3,
+                            topLeft = Offset(0f, 16.dp.toPx()),
+                            size = Size(barW, barH),
+                            cornerRadius = barCorner
+                        )
+
+                        // Base frosted glass tint (React Bits FROST)
                         val barBgColor = if (isDark) {
-                            Color(0xFF141820).copy(alpha = if (isGlass) 0.78f else 0.94f)
+                            Color(0xFF0F141F).copy(alpha = if (pureBlack) 0.85f else if (isGlass) 0.68f else 0.94f)
                         } else {
-                            Color(0xFFF3F6FA).copy(alpha = if (isGlass) 0.82f else 0.95f)
+                            Color(0xFFF8FAFC).copy(alpha = if (isGlass) 0.82f else 0.95f)
                         }
                         drawRoundRect(
                             color = barBgColor,
@@ -643,31 +641,58 @@ fun AppNavigationBar(
                             cornerRadius = barCorner
                         )
 
-                        // Subtle inner glass surface sheen across the capsule track
+                        // 135° Diagonal Specular Surface Sheen (React Bits SHEEN)
+                        val reactBitsSheen = Brush.linearGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color.White.copy(alpha = if (isDark) 0.16f else 0.42f),
+                                0.42f to Color.Transparent,
+                                0.64f to Color.Transparent,
+                                1.00f to Color.White.copy(alpha = if (isDark) 0.06f else 0.18f)
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(barW, barH)
+                        )
                         drawRoundRect(
-                            brush = trackSheenBrush,
+                            brush = reactBitsSheen,
                             topLeft = Offset.Zero,
                             size = Size(barW, barH),
                             cornerRadius = barCorner
                         )
 
-                        // Inner subtle concave track groove (inset 2.dp)
-                        val trackInset = 2.dp.toPx()
+                        // Inset Refraction Ring (React Bits GLOW)
+                        val trackInset = 1.8.dp.toPx()
+                        val trackGlowBrush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (isDark) 0.12f else 0.35f),
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (isDark) 0.05f else 0.16f)
+                            )
+                        )
                         drawRoundRect(
-                            brush = trackGrooveBrush,
+                            brush = trackGlowBrush,
                             topLeft = Offset(trackInset, trackInset),
                             size = Size((barW - trackInset * 2f).coerceAtLeast(1f), (barH - trackInset * 2f).coerceAtLeast(1f)),
                             cornerRadius = CornerRadius((barH / 2f - trackInset).coerceAtLeast(1f), (barH / 2f - trackInset).coerceAtLeast(1f)),
-                            style = Stroke(width = 1.6.dp.toPx())
+                            style = Stroke(width = 1.5.dp.toPx())
                         )
 
-                        // Crisp V2 metallic-glass outer border around the capsule bar
+                        // 150° Beveled Perimeter Light Ring (React Bits RIM + LINE)
+                        val reactBitsRim = Brush.linearGradient(
+                            colorStops = arrayOf(
+                                0.00f to (if (isDark) Color.White.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.85f)),
+                                0.45f to (if (isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.20f)),
+                                0.60f to (if (isDark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.14f)),
+                                1.00f to (if (isDark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.55f))
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(barW * 0.85f, barH)
+                        )
                         drawRoundRect(
-                            brush = trackBorderBrush,
+                            brush = reactBitsRim,
                             topLeft = Offset.Zero,
                             size = Size(barW, barH),
                             cornerRadius = barCorner,
-                            style = Stroke(width = 1.25.dp.toPx())
+                            style = Stroke(width = 1.2.dp.toPx())
                         )
 
                         // =========================================================================
