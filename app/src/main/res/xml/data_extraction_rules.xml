@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Include app data in cloud backups -->
+        <!-- Include all app data in cloud backups -->
         <include domain="sharedpref" path="."/>
         <include domain="database" path="."/>
         <include domain="file" path="."/>
     </cloud-backup>
     <device-transfer>
-        <!-- Include app data in device transfers -->
+        <!-- Include all app data in device transfers -->
         <include domain="sharedpref" path="."/>
         <include domain="database" path="."/>
         <include domain="file" path="."/>

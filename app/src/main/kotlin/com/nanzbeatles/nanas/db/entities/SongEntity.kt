@@ -67,7 +67,11 @@ data class SongEntity(
         inLibrary = if (!liked) inLibrary ?: LocalDateTime.now() else inLibrary
     ).also {
         CoroutineScope(Dispatchers.IO).launch {
-            YouTube.likeVideo(id, !liked)
+            com.nanzbeatles.nanas.spotify.ProviderSyncBridge.syncLikeSong(
+                songId = id,
+                liked = !liked,
+                songTitle = title,
+            )
         }
     }
 

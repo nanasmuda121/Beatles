@@ -41,6 +41,7 @@ class ArtistViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     database: MusicDatabase,
     savedStateHandle: SavedStateHandle,
+    private val spotifyEngineAdapter: com.nanzbeatles.nanas.spotify.SpotifyEngineAdapter,
 ) : ViewModel() {
     val artistId = savedStateHandle.get<String>("artistId")!!
     var artistPage by mutableStateOf<ArtistPage?>(null)
@@ -77,6 +78,18 @@ class ArtistViewModel @Inject constructor(
         viewModelScope.launch {
             val hideExplicit = context.dataStore.get(HideExplicitKey, false)
             val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+            if (com.nanzbeatles.nanas.spotify.ProviderSyncBridge.isSpotifyArtistId(artistId)) {
+                val page = spotifyEngineAdapter.loadSpotifyArtistPage(artistId)
+                if (page != null) {
+                    val filteredSections = page.sections
+                        .map { section ->
+                            section.copy(items = section.items.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs))
+                        }
+                        .filter { section -> section.items.isNotEmpty() }
+                    artistPage = page.copy(sections = filteredSections)
+                }
+                return@launch
+            }
             YouTube.artist(artistId)
                 .onSuccess { page ->
                     val filteredSections = page.sections

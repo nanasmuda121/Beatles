@@ -154,6 +154,7 @@ inline fun ListItem(
     isSelected: Boolean? = false,
     isActive: Boolean = false,
     isAvailable: Boolean = true,
+    providerOrigin: com.nanzbeatles.nanas.constants.MusicProvider? = null,
 ) {
     val itemShape = RoundedCornerShape(20.dp)
     val isHighlighted = isActive || isSelected == true
@@ -169,6 +170,7 @@ inline fun ListItem(
                     isHighlighted = isHighlighted
                 )
             )
+            .providerOriginGradient(provider = providerOrigin, shape = itemShape)
     ) {
         Box(
             modifier = Modifier.padding(6.dp),
@@ -284,6 +286,7 @@ fun ListItem(
     trailingContent: @Composable RowScope.() -> Unit = {},
     isSelected: Boolean? = false,
     isActive: Boolean = false,
+    providerOrigin: com.nanzbeatles.nanas.constants.MusicProvider? = null,
 ) = ListItem(
     title = title,
     subtitle = {
@@ -302,7 +305,8 @@ fun ListItem(
     trailingContent = trailingContent,
     modifier = modifier,
     isSelected = isSelected,
-    isActive = isActive
+    isActive = isActive,
+    providerOrigin = providerOrigin,
 )
 
 // merge badges and subtitle text and pass to basic list item
@@ -316,6 +320,7 @@ fun ListItem(
     trailingContent: @Composable RowScope.() -> Unit = {},
     isSelected: Boolean? = false,
     isActive: Boolean = false,
+    providerOrigin: com.nanzbeatles.nanas.constants.MusicProvider? = null,
 ) = ListItem(
     title = title,
     subtitle = {
@@ -335,7 +340,8 @@ fun ListItem(
     trailingContent = trailingContent,
     modifier = modifier,
     isSelected = isSelected,
-    isActive = isActive
+    isActive = isActive,
+    providerOrigin = providerOrigin,
 )
 
 @Composable
@@ -347,6 +353,7 @@ fun GridItem(
     thumbnailContent: @Composable BoxWithConstraintsScope.() -> Unit,
     thumbnailRatio: Float = 1f,
     fillMaxWidth: Boolean = false,
+    providerOrigin: com.nanzbeatles.nanas.constants.MusicProvider? = null,
 ) {
     val gridHeight = currentGridThumbnailHeight()
     val cardShape = RoundedCornerShape(22.dp)
@@ -366,6 +373,7 @@ fun GridItem(
                     isHighlighted = false
                 )
             )
+            .providerOriginGradient(provider = providerOrigin, shape = cardShape)
             .padding(10.dp)
     ) {
         BoxWithConstraints(
@@ -401,6 +409,7 @@ fun GridItem(
     thumbnailContent: @Composable BoxWithConstraintsScope.() -> Unit,
     thumbnailRatio: Float = 1f,
     fillMaxWidth: Boolean = false,
+    providerOrigin: com.nanzbeatles.nanas.constants.MusicProvider? = null,
 ) = GridItem(
     modifier = modifier,
     title = {
@@ -424,9 +433,11 @@ fun GridItem(
             overflow = TextOverflow.Ellipsis,
         )
     },
+    badges = badges,
     thumbnailContent = thumbnailContent,
     thumbnailRatio = thumbnailRatio,
-    fillMaxWidth = fillMaxWidth
+    fillMaxWidth = fillMaxWidth,
+    providerOrigin = providerOrigin,
 )
 
 @Composable
@@ -465,6 +476,9 @@ fun SongListItem(
         false
     }
 
+    val providerState = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current
+    val providerOrigin = providerState.resolveSongProvider(song.id)
+
     val content: @Composable () -> Unit = {
         ListItem(
             title = song.song.title,
@@ -472,7 +486,10 @@ fun SongListItem(
                 song.artists.joinToString { it.name },
                 makeTimeString(song.song.duration * 1000L)
             ),
-            badges = badges,
+            badges = {
+                ProviderMiniBadge(provider = providerOrigin)
+                badges()
+            },
             thumbnailContent = {
                 ItemThumbnail(
                     thumbnailUrl = song.song.thumbnailUrl,
@@ -487,7 +504,8 @@ fun SongListItem(
             trailingContent = trailingContent,
             modifier = modifier,
             isSelected = isSelected,
-            isActive = isActive
+            isActive = isActive,
+            providerOrigin = providerOrigin,
         )
     }
 
@@ -549,7 +567,10 @@ fun SongGridItem(
             overflow = TextOverflow.Ellipsis,
         )
     },
-    badges = badges,
+    badges = {
+        ProviderMiniBadge(provider = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolveSongProvider(song.id))
+        badges()
+    },
     thumbnailContent = {
         val gridHeight = currentGridThumbnailHeight()
         ItemThumbnail(
@@ -566,6 +587,7 @@ fun SongGridItem(
         }
     },
     fillMaxWidth = fillMaxWidth,
+    providerOrigin = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolveSongProvider(song.id),
     modifier = modifier
 )
 
@@ -590,7 +612,15 @@ fun ArtistListItem(
 ) = ListItem(
     title = artist.artist.name,
     subtitle = subtitle ?: pluralStringResource(R.plurals.n_song, artist.songCount, artist.songCount),
-    badges = badges,
+    badges = {
+        ProviderMiniBadge(
+            provider = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolveArtistProvider(
+                artist.id,
+                artist.artist.channelId,
+            )
+        )
+        badges()
+    },
     thumbnailContent = {
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
@@ -606,6 +636,10 @@ fun ArtistListItem(
         )
     },
     trailingContent = trailingContent,
+    providerOrigin = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolveArtistProvider(
+        artist.id,
+        artist.artist.channelId,
+    ),
     modifier = modifier,
 )
 
@@ -623,7 +657,15 @@ fun ArtistGridItem(
 ) = GridItem(
     title = artist.artist.name,
     subtitle = subtitle ?: pluralStringResource(R.plurals.n_song, artist.songCount, artist.songCount),
-    badges = badges,
+    badges = {
+        ProviderMiniBadge(
+            provider = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolveArtistProvider(
+                artist.id,
+                artist.artist.channelId,
+            )
+        )
+        badges()
+    },
     thumbnailContent = {
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
@@ -640,6 +682,10 @@ fun ArtistGridItem(
         )
     },
     fillMaxWidth = fillMaxWidth,
+    providerOrigin = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolveArtistProvider(
+        artist.id,
+        artist.artist.channelId,
+    ),
     modifier = modifier
 )
 
@@ -692,7 +738,10 @@ fun AlbumListItem(
         pluralStringResource(R.plurals.n_song, album.album.songCount, album.album.songCount),
         album.album.year?.toString()
     ),
-    badges = badges,
+    badges = {
+        ProviderMiniBadge(provider = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolveAlbumProvider(album.id))
+        badges()
+    },
     thumbnailContent = {
         ItemThumbnail(
             thumbnailUrl = album.album.thumbnailUrl,
@@ -703,6 +752,7 @@ fun AlbumListItem(
         )
     },
     trailingContent = trailingContent,
+    providerOrigin = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolveAlbumProvider(album.id),
     modifier = modifier
 )
 
@@ -769,7 +819,10 @@ fun AlbumGridItem(
             overflow = TextOverflow.Ellipsis
         )
     },
-    badges = badges,
+    badges = {
+        ProviderMiniBadge(provider = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolveAlbumProvider(album.id))
+        badges()
+    },
     thumbnailContent = {
         val database = LocalDatabase.current
         val playerConnection = LocalPlayerConnection.current ?: return@GridItem
@@ -803,6 +856,7 @@ fun AlbumGridItem(
         )
     },
     fillMaxWidth = fillMaxWidth,
+    providerOrigin = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolveAlbumProvider(album.id),
     modifier = modifier
 )
 
@@ -859,7 +913,14 @@ fun PlaylistListItem(
             )
         }
     },
-    badges = badges,
+    badges = {
+        val plProvider = if (autoPlaylist) null else com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolvePlaylistProvider(
+            playlist.id,
+            playlist.playlist.browseId,
+        )
+        ProviderMiniBadge(provider = plProvider)
+        badges()
+    },
     thumbnailContent = {
         PlaylistThumbnail(
             thumbnails = playlist.thumbnails,
@@ -884,6 +945,10 @@ fun PlaylistListItem(
         )
     },
     trailingContent = trailingContent,
+    providerOrigin = if (autoPlaylist) null else com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolvePlaylistProvider(
+        playlist.id,
+        playlist.playlist.browseId,
+    ),
     modifier = modifier
 )
 
@@ -958,7 +1023,14 @@ fun PlaylistGridItem(
             overflow = TextOverflow.Ellipsis
         )
     },
-    badges = badges,
+    badges = {
+        val plProvider = if (autoPlaylist) null else com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolvePlaylistProvider(
+            playlist.id,
+            playlist.playlist.browseId,
+        )
+        ProviderMiniBadge(provider = plProvider)
+        badges()
+    },
     thumbnailContent = {
         val width = maxWidth
         PlaylistThumbnail(
@@ -989,6 +1061,10 @@ fun PlaylistGridItem(
         )
     },
     fillMaxWidth = fillMaxWidth,
+    providerOrigin = if (autoPlaylist) null else com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current.resolvePlaylistProvider(
+        playlist.id,
+        playlist.playlist.browseId,
+    ),
     modifier = modifier
 )
 

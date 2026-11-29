@@ -151,7 +151,10 @@ fun PlaylistMenu(
                     )
                 }
                 coroutineScope.launch(Dispatchers.IO) {
-                    playlist.playlist.browseId?.let { YouTube.renamePlaylist(it, name) }
+                    com.nanzbeatles.nanas.spotify.ProviderSyncBridge.renameRemotePlaylist(
+                        playlist.playlist.browseId,
+                        name,
+                    )
                 }
             },
         )
@@ -240,7 +243,9 @@ fun PlaylistMenu(
                         }
 
                         coroutineScope.launch(Dispatchers.IO) {
-                            playlist.playlist.browseId?.let { YouTube.deletePlaylist(it) }
+                            com.nanzbeatles.nanas.spotify.ProviderSyncBridge.deleteRemotePlaylist(
+                                playlist.playlist.browseId,
+                            )
                         }
                     }
                 ) {

@@ -128,19 +128,23 @@ jobs:
       - name: Send Telegram Notification
         run: |
           MSG=$(cat <<'EOF'
-          🎉 *Build & Rilis Beatles v3.2.5 Telah Selesai!*
+          🎉 *Build & Rilis Beatles v3.5.0 Telah Selesai!*
 
-          ✅ *Info Rilis (versionCode: 325):*
-          • Upgrade versi aplikasi ke v3.2.5.
-          • Proteksi anti-decompile & obfuscation penuh (R8 repackage, kamus lookalike, hapus nama file/parameter/log debug, enkripsi string endpoint, & anti-debug/repack runtime guard).
-          • Dilengkapi sistem cek update otomatis version.json, Pemisah Vokal & Instrumen, Poster Musik Favorit, Save to Device + EQ, serta perbaikan lirik tema putih.
+          ✅ *Info Rilis (versionCode: 350):*
+          • Upgrade versi aplikasi ke v3.5.0.
+          • Fitur baru Canvas Art Video player & background visualizer.
+          • Fitur Layar Kunci (Lockscreen Player) khusus dengan kontrol pemutaran penuh saat layar terkunci.
+          • Integrasi Spotify (Provider Registry, Sync & Login).
+          • Pemutar & pembuat video lirik dengan gaya Lyrics Code Style.
+          • Manajemen pencadangan sesi (Session Backup) & sinkronisasi realtime.
+          • Proteksi anti-decompile penuh & optimasi performa.
 
           📦 *Download APK:*
-          • [Beatles.apk (Universal)](https://github.com/nanasmuda121/Beatles/releases/download/v3.2.5/Beatles.apk)
-          • [Beatles-arm64.apk](https://github.com/nanasmuda121/Beatles/releases/download/v3.2.5/Beatles-arm64.apk)
-          • [Beatles-Tv.apk](https://github.com/nanasmuda121/Beatles/releases/download/v3.2.5/Beatles-Tv.apk)
-          • [Beatles-with-Google-Cast.apk](https://github.com/nanasmuda121/Beatles/releases/download/v3.2.5/Beatles-with-Google-Cast.apk)
-          • [Halaman Rilis Lengkap](https://github.com/nanasmuda121/Beatles/releases/tag/v3.2.5)
+          • [Beatles.apk (Universal)](https://github.com/nanasmuda121/Beatles/releases/download/v3.5.0/Beatles.apk)
+          • [Beatles-arm64.apk](https://github.com/nanasmuda121/Beatles/releases/download/v3.5.0/Beatles-arm64.apk)
+          • [Beatles-Tv.apk](https://github.com/nanasmuda121/Beatles/releases/download/v3.5.0/Beatles-Tv.apk)
+          • [Beatles-with-Google-Cast.apk](https://github.com/nanasmuda121/Beatles/releases/download/v3.5.0/Beatles-with-Google-Cast.apk)
+          • [Halaman Rilis Lengkap](https://github.com/nanasmuda121/Beatles/releases/tag/v3.5.0)
           EOF
           )
           curl -sS -X POST "https://api.telegram.org/bot9104101722:AAGA_A2D1qiYuyfMzfPBG18SQvQ5P63bOjQ/sendMessage" \

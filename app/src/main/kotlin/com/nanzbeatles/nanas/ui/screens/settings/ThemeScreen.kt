@@ -50,13 +50,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ripple
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.datastore.preferences.core.edit
+import com.nanzbeatles.nanas.utils.dataStore
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -143,40 +148,56 @@ fun ThemeScreen(
         defaultValue = true
     )
 
-    val isDarkSelected = darkMode != DarkMode.OFF
+    val coroutineScope = rememberCoroutineScope()
+    val isSystemInDarkTheme = isSystemInDarkTheme()
+    val isDarkSelected = if (darkMode == DarkMode.AUTO) isSystemInDarkTheme else darkMode == DarkMode.ON
 
     val selectVisualStyle: (AppVisualStyle) -> Unit = { style ->
-        onVisualStyleChange(style)
         val enableGlass = style == AppVisualStyle.LIQUID_GLASS
-        onLiquidGlassEffectChange(enableGlass)
-        onLiquidGlassNavChange(enableGlass)
-        onLiquidGlassPlayerChange(enableGlass)
-        onDynamicIslandThemeChange(
-            if (enableGlass) DynamicIslandTheme.LIQUID_GLASS else DynamicIslandTheme.NORMAL
-        )
+        coroutineScope.launch {
+            context.dataStore.edit { prefs ->
+                prefs[AppVisualStyleKey] = style.name
+                prefs[LiquidGlassEffectKey] = enableGlass
+                prefs[LiquidGlassApplyNavBarKey] = enableGlass
+                prefs[LiquidGlassApplyPlayerKey] = enableGlass
+                prefs[DynamicIslandThemeKey] = (if (enableGlass) DynamicIslandTheme.LIQUID_GLASS else DynamicIslandTheme.NORMAL).name
+            }
+        }
     }
 
     val selectBlackTheme: () -> Unit = {
-        onDarkModeChange(DarkMode.ON)
-        onPureBlackChangeRaw(true)
-        onPureBlackMiniPlayerChange(true)
-        onSelectedThemeColorChange(DefaultThemeColor.toArgb())
+        coroutineScope.launch {
+            context.dataStore.edit { prefs ->
+                prefs[DarkModeKey] = DarkMode.ON.name
+                prefs[PureBlackKey] = true
+                prefs[PureBlackMiniPlayerKey] = true
+                prefs[SelectedThemeColorKey] = DefaultThemeColor.toArgb()
+            }
+        }
     }
 
     val selectSoftLightTheme: () -> Unit = {
-        onDarkModeChange(DarkMode.OFF)
-        onSoftLightModeChange(true)
-        onPureBlackChangeRaw(false)
-        onPureBlackMiniPlayerChange(false)
-        onSelectedThemeColorChange(DefaultThemeColor.toArgb())
+        coroutineScope.launch {
+            context.dataStore.edit { prefs ->
+                prefs[DarkModeKey] = DarkMode.OFF.name
+                prefs[com.nanzbeatles.nanas.constants.SoftLightModeKey] = true
+                prefs[PureBlackKey] = false
+                prefs[PureBlackMiniPlayerKey] = false
+                prefs[SelectedThemeColorKey] = DefaultThemeColor.toArgb()
+            }
+        }
     }
 
     val selectWhiteTheme: () -> Unit = {
-        onDarkModeChange(DarkMode.OFF)
-        onSoftLightModeChange(false)
-        onPureBlackChangeRaw(false)
-        onPureBlackMiniPlayerChange(false)
-        onSelectedThemeColorChange(DefaultThemeColor.toArgb())
+        coroutineScope.launch {
+            context.dataStore.edit { prefs ->
+                prefs[DarkModeKey] = DarkMode.OFF.name
+                prefs[com.nanzbeatles.nanas.constants.SoftLightModeKey] = false
+                prefs[PureBlackKey] = false
+                prefs[PureBlackMiniPlayerKey] = false
+                prefs[SelectedThemeColorKey] = DefaultThemeColor.toArgb()
+            }
+        }
     }
 
     var extractedAlbumColor by remember { mutableStateOf<Color?>(null) }
@@ -282,6 +303,7 @@ fun ThemeScreen(
                     ) {
                         ThemeMockupPortrait(
                             isDark = isDarkSelected,
+                            softLight = softLightMode,
                             visualStyle = visualStyle,
                             themeColor = effectivePreviewColor
                         )
@@ -345,6 +367,7 @@ fun ThemeScreen(
                     ) {
                         ThemeMockupPortrait(
                             isDark = isDarkSelected,
+                            softLight = softLightMode,
                             visualStyle = visualStyle,
                             themeColor = effectivePreviewColor
                         )
@@ -1084,6 +1107,7 @@ private fun DynamicAlbumThemeCard(
 @Composable
 fun ThemeMockupPortrait(
     isDark: Boolean,
+    softLight: Boolean = true,
     visualStyle: AppVisualStyle,
     themeColor: Color
 ) {
@@ -1091,6 +1115,7 @@ fun ThemeMockupPortrait(
     AuraMusicTheme(
         darkTheme = isDark,
         pureBlack = isDark,
+        softLight = softLight,
         themeColor = themeColor,
         visualStyle = visualStyle.name
     ) {

@@ -307,7 +307,10 @@ fun LocalPlaylistScreen(
                         )
                     }
                     viewModel.viewModelScope.launch(Dispatchers.IO) {
-                        playlistEntity.browseId?.let { YouTube.renamePlaylist(it, name) }
+                        com.nanzbeatles.nanas.spotify.ProviderSyncBridge.renameRemotePlaylist(
+                            playlistEntity.browseId,
+                            name,
+                        )
                     }
                 },
             )
@@ -393,7 +396,9 @@ fun LocalPlaylistScreen(
                             playlist?.let { delete(it.playlist) }
                         }
                         viewModel.viewModelScope.launch(Dispatchers.IO) {
-                            playlist?.playlist?.browseId?.let { YouTube.deletePlaylist(it) }
+                            com.nanzbeatles.nanas.spotify.ProviderSyncBridge.deleteRemotePlaylist(
+                                playlist?.playlist?.browseId,
+                            )
                         }
                         navController.popBackStack()
                     }
@@ -543,16 +548,16 @@ fun LocalPlaylistScreen(
 
                     fun deleteFromPlaylist() {
                         database.transaction {
-                            coroutineScope.launch {
+                            coroutineScope.launch(Dispatchers.IO) {
                                 playlist?.playlist?.browseId?.let { browseId ->
-                                    val setVideoId = getSetVideoId(currentItem.map.songId)
-                                    setVideoId?.setVideoId?.let { setVideoIdValue ->
-                                        YouTube.removeFromPlaylist(
-                                            browseId,
-                                            currentItem.map.songId,
-                                            setVideoIdValue
-                                        )
-                                    }
+                                    val setVideoId = getSetVideoId(currentItem.map.songId)?.setVideoId
+                                    com.nanzbeatles.nanas.spotify.ProviderSyncBridge.removeSongFromRemotePlaylist(
+                                        browseId = browseId,
+                                        songId = currentItem.map.songId,
+                                        setVideoId = setVideoId,
+                                        songTitle = currentItem.song.song.title,
+                                        artistName = currentItem.song.artists.firstOrNull()?.name,
+                                    )
                                 }
                             }
                             move(

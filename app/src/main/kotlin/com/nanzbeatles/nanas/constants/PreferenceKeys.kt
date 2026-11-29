@@ -70,6 +70,9 @@ val CropAlbumArtKey = booleanPreferencesKey("cropAlbumArt")
 val SeekExtraSeconds = booleanPreferencesKey("seekExtraSeconds")
 val PauseOnMute = booleanPreferencesKey("pauseOnMute")
 val KeepScreenOn = booleanPreferencesKey("keepScreenOn")
+val LockScreenPlayerEnabledKey = booleanPreferencesKey("lockScreenPlayerEnabled")
+val LockScreenShowLyricsKey = booleanPreferencesKey("lockScreenShowLyrics")
+val CanvasArtEnabledKey = booleanPreferencesKey("canvasArtEnabled")
 val DeveloperModeKey = booleanPreferencesKey("developerMode")
 val EnableVoiceCommandsKey = booleanPreferencesKey("enableVoiceCommands")
 val EnableVoiceWakeWordKey = booleanPreferencesKey("enableVoiceWakeWord")
@@ -120,6 +123,25 @@ val ProxyUsernameKey = stringPreferencesKey("proxyUsername")
 val ProxyPasswordKey = stringPreferencesKey("proxyPassword")
 val YtmSyncKey = booleanPreferencesKey("ytmSync")
 val SelectedYtmPlaylistsKey = stringPreferencesKey("selectedYtmPlaylists")
+
+// Dual-Provider (Spotify + YouTube Music) Auth & Sync Keys
+val SpotifyCookieKey = stringPreferencesKey("spotifyCookie")
+val SpotifyAccessTokenKey = stringPreferencesKey("spotifyAccessToken")
+val SpotifyTokenExpiryKey = longPreferencesKey("spotifyTokenExpiry")
+val SpotifyClientTokenKey = stringPreferencesKey("spotifyClientToken")
+val SpotifyAccountIdKey = stringPreferencesKey("spotifyAccountId")
+val SpotifyAccountNameKey = stringPreferencesKey("spotifyAccountName")
+val SpotifyAccountEmailKey = stringPreferencesKey("spotifyAccountEmail")
+val SpotifyAccountImageKey = stringPreferencesKey("spotifyAccountImage")
+val SpotifySyncKey = booleanPreferencesKey("spotifySync")
+val ProviderRegistryJsonKey = stringPreferencesKey("providerRegistryJson")
+
+enum class MusicProvider {
+    YOUTUBE_MUSIC,
+    SPOTIFY,
+    BOTH,
+}
+
 val CheckForUpdatesKey = booleanPreferencesKey("checkForUpdates")
 val DismissedUpdateVersionCodeKey = intPreferencesKey("dismissedUpdateVersionCode")
 val UpdateNotificationsEnabledKey = booleanPreferencesKey("updateNotifications")
@@ -563,18 +585,58 @@ val VideoLyricsOffsetKey = intPreferencesKey("videoLyricsOffset")
 val VideoLyricsEnabledKey = booleanPreferencesKey("videoLyricsEnabled")
 
 enum class VideoLyricsCardStyle {
-    NORMAL, // Tanpa CD, hanya gambar album dan nama musik serta artis di bawahnya
-    KASET;  // CD / Kaset jewel case dengan disc berputar
+    NORMAL,      // Tanpa CD, hanya gambar album dan nama musik serta artis di bawahnya
+    KASET,       // CD / Kaset jewel case dengan disc berputar
+    LYRICS_CODE; // LyricsCode Style: Editor kode JS gelap, syntax highlight, kursor merah & visual vektor neon
 }
 
 enum class VideoLyricsEffectStyle {
     KINETIC_SHAKE, // Efek Alight Motion: Camera Shake, 3D Sway, Zoom Beat, Word-by-Word Pop + Vertical Motion Blur & Glow (seperti di video)
-    SMOOTH_FLOAT,  // Efek 3D Mengambang Halus + Glow tanpa getaran kuat
+    SMOOTH_FLOAT,  // Efek 3D Perspektif Mengambang Halus dengan beragam animasi sinematik
     STATIC_CLASSIC // Klasik Statis (hanya teks naik)
+}
+
+enum class VideoLyricsFloatAnimation(
+    val displayName: String,
+    val description: String
+) {
+    AUTO_CINEMATIC(
+        "Sinematik Mix",
+        "Otomatis berganti mulus antar 7 gaya animasi 3D di setiap bait lirik"
+    ),
+    ORBIT_3D(
+        "Orbit 3D",
+        "Kamera mengorbit 3D angka-8 dengan perspektif pitch, yaw & kilau kaca"
+    ),
+    DEPTH_ZOOM(
+        "Dolly Zoom",
+        "Efek kedalaman Z-axis maju-mundur dengan separasi paralaks 3D"
+    ),
+    PENDULUM_TILT(
+        "Ayunan 3D",
+        "Ayunan pendulum 3D berirama dengan efek kata melayang bergelombang"
+    ),
+    WAVE_CASCADE(
+        "Gelombang Kata",
+        "Tiap kata menari mengikuti gelombang 3D + sapuan cahaya aktif"
+    ),
+    PERSPECTIVE_FLIP(
+        "Flip 3D",
+        "Transisi balik perspektif 3D pada setiap pergantian baris lirik"
+    ),
+    HORIZON_DRIFT(
+        "Melayang Bebas",
+        "Gerakan melayang bebas ala gravitasi nol + aura cahaya lembut"
+    ),
+    BEAT_PULSE_3D(
+        "3D Pulse Neon",
+        "Hentakan sudut 3D mengikuti ritme musik dengan glow neon sinematik"
+    )
 }
 
 val VideoLyricsCardStyleKey = stringPreferencesKey("videoLyricsCardStyle")
 val VideoLyricsEffectStyleKey = stringPreferencesKey("videoLyricsEffectStyle")
+val VideoLyricsFloatAnimationKey = stringPreferencesKey("videoLyricsFloatAnimation")
 val VideoLyricsScalePercentKey = intPreferencesKey("videoLyricsScalePercent")
 val VideoLyricsOffsetXPercentKey = intPreferencesKey("videoLyricsOffsetXPercent")
 val VideoLyricsOffsetYPercentKey = intPreferencesKey("videoLyricsOffsetYPercent")

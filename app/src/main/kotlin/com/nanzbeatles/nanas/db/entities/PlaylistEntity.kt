@@ -45,9 +45,12 @@ data class PlaylistEntity(
 
     val shareLink: String?
         get() {
-            return if (browseId != null)
-                "https://music.youtube.com/playlist?list=$browseId"
-            else null
+            return when {
+                browseId == null -> null
+                com.nanzbeatles.nanas.spotify.ProviderSyncBridge.isSpotifyPlaylistBrowseId(browseId) ->
+                    "https://open.spotify.com/playlist/${com.nanzbeatles.nanas.spotify.ProviderSyncBridge.spotifyPlaylistId(browseId)}"
+                else -> "https://music.youtube.com/playlist?list=$browseId"
+            }
         }
 
     fun localToggleLike() = copy(
@@ -56,8 +59,10 @@ data class PlaylistEntity(
 
     fun toggleLike() = localToggleLike().also {
         CoroutineScope(Dispatchers.IO).launch {
-            if (browseId != null)
-                YouTube.likePlaylist(browseId, bookmarkedAt == null)
+            com.nanzbeatles.nanas.spotify.ProviderSyncBridge.toggleRemotePlaylistLike(
+                browseId = browseId,
+                liked = bookmarkedAt == null,
+            )
         }
     }
 }

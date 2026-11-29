@@ -732,6 +732,16 @@ fun StreakDetailModalDialog(
         }
     }
 
+    val isDarkDialog = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val dialogBg = if (isDarkDialog) Color(0xFF12141B) else MaterialTheme.colorScheme.surface
+    val cardInnerBg = if (isDarkDialog) Color(0xFF171A24) else MaterialTheme.colorScheme.surfaceContainerLow
+    val sectionBg = if (isDarkDialog) Color(0xFF1A1D26) else MaterialTheme.colorScheme.surfaceContainer
+    val rowBg = if (isDarkDialog) Color(0xFF222633) else MaterialTheme.colorScheme.surfaceContainerHigh
+    val titleColor = if (isDarkDialog) Color.White else MaterialTheme.colorScheme.onSurface
+    val subColor = if (isDarkDialog) Color(0xFFB4B9C6) else MaterialTheme.colorScheme.onSurfaceVariant
+    val mutedColor = if (isDarkDialog) Color(0xFF9EA4B3) else MaterialTheme.colorScheme.onSurfaceVariant
+    val accentReadable = if (isDarkDialog) animatedCore else animatedOuter
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -741,7 +751,7 @@ fun StreakDetailModalDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 20.dp),
             shape = RoundedCornerShape(28.dp),
-            color = Color(0xFF12141B),
+            color = dialogBg,
             border = BorderStroke(1.2.dp, animatedGlow.copy(alpha = 0.48f))
         ) {
             Column(
@@ -755,13 +765,13 @@ fun StreakDetailModalDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xFF171A24))
+                        .background(cardInnerBg)
                         .drawBehind {
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        animatedGlow.copy(alpha = if (activeFlame.isUnlit) 0.12f else 0.34f),
-                                        animatedOuter.copy(alpha = if (activeFlame.isUnlit) 0.04f else 0.12f),
+                                        animatedGlow.copy(alpha = if (activeFlame.isUnlit) 0.10f else if (isDarkDialog) 0.34f else 0.22f),
+                                        animatedOuter.copy(alpha = if (activeFlame.isUnlit) 0.04f else 0.10f),
                                         Color.Transparent
                                     ),
                                     center = Offset(size.width * 0.5f, size.height * 0.42f),
@@ -792,21 +802,21 @@ fun StreakDetailModalDialog(
                             text = "$animatedCount hari berturut-turut",
                             fontSize = 24.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            color = titleColor
                         )
 
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Surface(
                             shape = CircleShape,
-                            color = animatedOuter.copy(alpha = 0.24f),
+                            color = animatedOuter.copy(alpha = if (isDarkDialog) 0.24f else 0.16f),
                             border = BorderStroke(1.dp, animatedGlow.copy(alpha = 0.55f))
                         ) {
                             Text(
                                 text = "${activeFlame.levelRangeText} • ${activeFlame.badgeLabel}",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = animatedCore,
+                                color = accentReadable,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                             )
                         }
@@ -816,7 +826,7 @@ fun StreakDetailModalDialog(
                         Text(
                             text = activeFlame.description,
                             fontSize = 12.sp,
-                            color = Color(0xFFB4B9C6),
+                            color = subColor,
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -836,7 +846,7 @@ fun StreakDetailModalDialog(
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFFB4B9C6)
+                                    color = subColor
                                 )
                                 Text(
                                     text = if (nextTier != null) {
@@ -846,7 +856,7 @@ fun StreakDetailModalDialog(
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = animatedCore
+                                    color = accentReadable
                                 )
                             }
                             Spacer(modifier = Modifier.height(6.dp))
@@ -856,8 +866,8 @@ fun StreakDetailModalDialog(
                                     .fillMaxWidth()
                                     .height(7.dp)
                                     .clip(CircleShape),
-                                color = animatedCore,
-                                trackColor = Color.White.copy(alpha = 0.10f),
+                                color = accentReadable,
+                                trackColor = titleColor.copy(alpha = 0.12f),
                             )
                         }
                     }
@@ -872,19 +882,19 @@ fun StreakDetailModalDialog(
                     StreakStatBox(
                         label = "Hari Ini",
                         value = if (state.listenedToday) "Selesai ✓" else "Belum",
-                        valueColor = if (state.listenedToday) Color(0xFF4ADE80) else Color(0xFFFBBF24),
+                        valueColor = if (state.listenedToday) Color(0xFF16A34A) else Color(0xFFD97706),
                         modifier = Modifier.weight(1f)
                     )
                     StreakStatBox(
                         label = "Rekor Terbaik",
                         value = "${state.longestStreak} Hari",
-                        valueColor = Color.White,
+                        valueColor = titleColor,
                         modifier = Modifier.weight(1f)
                     )
                     StreakStatBox(
                         label = "Reset 00:00",
                         value = countdownText,
-                        valueColor = animatedCore,
+                        valueColor = accentReadable,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -896,7 +906,7 @@ fun StreakDetailModalDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF1A1D26))
+                        .background(sectionBg)
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -904,12 +914,12 @@ fun StreakDetailModalDialog(
                         text = "Level Evolusi Warna Api",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = titleColor
                     )
                     Text(
                         text = "Warna api berevolusi otomatis seiring bertambahnya hari mendengarkan musik",
                         fontSize = 11.sp,
-                        color = Color(0xFF9EA4B3)
+                        color = mutedColor
                     )
 
                     StreakTier.evolutionTiers.forEach { itemTier ->
@@ -920,13 +930,13 @@ fun StreakDetailModalDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (isCurrentActive) itemTier.outerColor.copy(alpha = 0.22f)
-                                    else Color(0xFF222633)
+                                    if (isCurrentActive) itemTier.outerColor.copy(alpha = 0.20f)
+                                    else rowBg
                                 )
                                 .border(
                                     1.dp,
                                     if (isCurrentActive) itemTier.glowColor.copy(alpha = 0.65f)
-                                    else Color.White.copy(alpha = 0.06f),
+                                    else titleColor.copy(alpha = 0.08f),
                                     RoundedCornerShape(12.dp)
                                 )
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -943,20 +953,20 @@ fun StreakDetailModalDialog(
                                     text = "${itemTier.levelRangeText} • ${itemTier.badgeLabel}",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isCurrentActive) itemTier.coreColor else Color.White
+                                    color = if (isCurrentActive) (if (isDarkDialog) itemTier.coreColor else itemTier.outerColor) else titleColor
                                 )
                                 Text(
                                     text = itemTier.title,
                                     fontSize = 11.sp,
-                                    color = Color(0xFF9EA4B3)
+                                    color = mutedColor
                                 )
                             }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = when {
                                     isCurrentActive -> itemTier.outerColor
-                                    isUnlocked -> Color(0xFF4ADE80).copy(alpha = 0.16f)
-                                    else -> Color.White.copy(alpha = 0.06f)
+                                    isUnlocked -> Color(0xFF16A34A).copy(alpha = 0.16f)
+                                    else -> titleColor.copy(alpha = 0.08f)
                                 }
                             ) {
                                 Text(
@@ -969,8 +979,8 @@ fun StreakDetailModalDialog(
                                     fontWeight = FontWeight.Bold,
                                     color = when {
                                         isCurrentActive -> Color.White
-                                        isUnlocked -> Color(0xFF4ADE80)
-                                        else -> Color(0xFF9EA4B3)
+                                        isUnlocked -> Color(0xFF16A34A)
+                                        else -> mutedColor
                                     },
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
@@ -997,11 +1007,11 @@ fun StreakDetailModalDialog(
                         Icon(
                             painter = painterResource(R.drawable.backup),
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = titleColor,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Simpan File", color = Color.White, fontSize = 12.sp)
+                        Text("Simpan File", color = titleColor, fontSize = 12.sp)
                     }
 
                     OutlinedButton(
@@ -1009,16 +1019,16 @@ fun StreakDetailModalDialog(
                             importStreakLauncher.launch(arrayOf("*/*"))
                         },
                         modifier = Modifier.weight(1f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+                        border = BorderStroke(1.dp, titleColor.copy(alpha = 0.28f))
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.restore),
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = titleColor,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pulihkan File", color = Color.White, fontSize = 12.sp)
+                        Text("Pulihkan File", color = titleColor, fontSize = 12.sp)
                     }
                 }
 
@@ -1047,17 +1057,18 @@ private fun StreakStatBox(
     valueColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF1A1D26))
+            .background(if (isDark) Color(0xFF1A1D26) else MaterialTheme.colorScheme.surfaceContainer)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = label,
             fontSize = 10.sp,
-            color = Color(0xFF9EA4B3),
+            color = if (isDark) Color(0xFF9EA4B3) else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
         )
         Spacer(modifier = Modifier.height(3.dp))

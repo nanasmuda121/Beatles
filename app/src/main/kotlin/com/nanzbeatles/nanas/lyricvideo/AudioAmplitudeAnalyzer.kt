@@ -109,6 +109,20 @@ object AudioAmplitudeAnalyzer {
             val bufferInfo = MediaCodec.BufferInfo()
             var isInputEOS = false
             var isOutputEOS = false
+            var shortScratch = ShortArray(8192)
+
+            var cachedCoeffRate = -1
+            var hpAlpha = 0.0045
+            var lpAlpha = 0.014
+
+            fun ensureFilterCoeffs(sr: Int) {
+                if (sr == cachedCoeffRate) return
+                cachedCoeffRate = sr
+                val dtSample = 1.0 / sr.toDouble()
+                hpAlpha = (dtSample / ((1.0 / (2.0 * Math.PI * 32.0)) + dtSample)).coerceIn(0.0005, 0.05)
+                lpAlpha = (dtSample / ((1.0 / (2.0 * Math.PI * 100.0)) + dtSample)).coerceIn(0.002, 0.20)
+            }
+            ensureFilterCoeffs(sampleRate)
 
             while (!isOutputEOS) {
                 if (!isInputEOS) {
@@ -135,91 +149,106 @@ object AudioAmplitudeAnalyzer {
                     }
                 }
 
-                val outputBufferIndex = codec.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)
-                if (outputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    val outFmt = codec.outputFormat
-                    if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                        sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
-                    }
-                    if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                        channelCount = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
-                    }
-                } else if (outputBufferIndex >= 0) {
-                    if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        isOutputEOS = true
-                    }
-
-                    val outputBuffer = codec.getOutputBuffer(outputBufferIndex)
-                    if (outputBuffer != null && bufferInfo.size > 0) {
-                        outputBuffer.position(bufferInfo.offset)
-                        outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
-                        outputBuffer.order(ByteOrder.LITTLE_ENDIAN)
-
-                        if (firstPresentationTimeUs < 0L && bufferInfo.presentationTimeUs >= 0L) {
-                            firstPresentationTimeUs = bufferInfo.presentationTimeUs
+                val outTimeout = if (isInputEOS) TIMEOUT_US else 0L
+                while (true) {
+                    val outputBufferIndex = codec.dequeueOutputBuffer(bufferInfo, outTimeout)
+                    if (outputBufferIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        break
+                    } else if (outputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val outFmt = codec.outputFormat
+                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
+                            ensureFilterCoeffs(sampleRate)
                         }
-                        val basePtsUs = if (bufferInfo.presentationTimeUs >= firstPresentationTimeUs && firstPresentationTimeUs >= 0L) {
-                            bufferInfo.presentationTimeUs - firstPresentationTimeUs
-                        } else {
-                            (fallbackSamplesProcessed * 1_000_000L) / sampleRate
+                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            channelCount = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                        }
+                    } else if (outputBufferIndex >= 0) {
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            isOutputEOS = true
                         }
 
-                        val dtSample = 1.0 / sampleRate.toDouble()
-                        val hpAlpha = (dtSample / ((1.0 / (2.0 * Math.PI * 32.0)) + dtSample)).coerceIn(0.0005, 0.05)
-                        val lpAlpha = (dtSample / ((1.0 / (2.0 * Math.PI * 100.0)) + dtSample)).coerceIn(0.002, 0.20)
+                        val outputBuffer = codec.getOutputBuffer(outputBufferIndex)
+                        if (outputBuffer != null && bufferInfo.size > 0) {
+                            outputBuffer.position(bufferInfo.offset)
+                            outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
+                            outputBuffer.order(ByteOrder.LITTLE_ENDIAN)
 
-                        var chIdx = 0
-                        var monoAccum = 0.0
-                        var monoSampleInBuf = 0L
+                            val shortCount = bufferInfo.size ushr 1
+                            if (shortScratch.size < shortCount) {
+                                shortScratch = ShortArray(shortCount)
+                            }
+                            outputBuffer.asShortBuffer().get(shortScratch, 0, shortCount)
 
-                        while (outputBuffer.remaining() >= 2) {
-                            val sample = outputBuffer.short.toDouble()
-                            monoAccum += sample
-                            chIdx++
-                            if (chIdx >= channelCount) {
-                                val mono = (monoAccum / channelCount) / 32768.0
-                                chIdx = 0
-                                monoAccum = 0.0
+                            if (firstPresentationTimeUs < 0L && bufferInfo.presentationTimeUs >= 0L) {
+                                firstPresentationTimeUs = bufferInfo.presentationTimeUs
+                            }
+                            val basePtsUs = if (bufferInfo.presentationTimeUs >= firstPresentationTimeUs && firstPresentationTimeUs >= 0L) {
+                                bufferInfo.presentationTimeUs - firstPresentationTimeUs
+                            } else {
+                                (fallbackSamplesProcessed * 1_000_000L) / sampleRate
+                            }
 
-                                // 32 Hz High-Pass filter
-                                hpLpState += hpAlpha * (mono - hpLpState)
-                                val highPassed = mono - hpLpState
+                            val chCount = channelCount
+                            val invNorm = 1.0 / (chCount * 32768.0)
+                            val hpA = hpAlpha
+                            val lpA = lpAlpha
+                            val framesLen = frameBassSqSum.size
+                            var chIdx = 0
+                            var monoAccum = 0.0
+                            var monoSampleInBuf = 0L
 
-                                // 4-stage cascaded 100 Hz Low-Pass filter (isolates 32–100 Hz kick & sub-bass)
-                                lp1 += lpAlpha * (highPassed - lp1)
-                                lp2 += lpAlpha * (lp1 - lp2)
-                                lp3 += lpAlpha * (lp2 - lp3)
-                                lp4 += lpAlpha * (lp3 - lp4)
+                            for (sIdx in 0 until shortCount) {
+                                monoAccum += shortScratch[sIdx].toDouble()
+                                chIdx++
+                                if (chIdx >= chCount) {
+                                    val mono = monoAccum * invNorm
+                                    chIdx = 0
+                                    monoAccum = 0.0
 
-                                val subBass = lp4
-                                val midHigh = highPassed - lp2
+                                    // 32 Hz High-Pass filter
+                                    hpLpState += hpA * (mono - hpLpState)
+                                    val highPassed = mono - hpLpState
 
-                                val samplePtsUs = basePtsUs + ((monoSampleInBuf * 1_000_000L) / sampleRate)
-                                val frameIdx = ((samplePtsUs * fps) / 1_000_000L).toInt()
-                                monoSampleInBuf++
-                                fallbackSamplesProcessed++
+                                    // 4-stage cascaded 100 Hz Low-Pass filter (isolates 32–100 Hz kick & sub-bass)
+                                    lp1 += lpA * (highPassed - lp1)
+                                    lp2 += lpA * (lp1 - lp2)
+                                    lp3 += lpA * (lp2 - lp3)
+                                    lp4 += lpA * (lp3 - lp4)
 
-                                if (frameIdx in frameBassSqSum.indices) {
-                                    frameBassSqSum[frameIdx] += subBass * subBass
-                                    frameMidSqSum[frameIdx] += midHigh * midHigh
-                                    val absBass = abs(subBass).toFloat()
-                                    if (absBass > frameBassPeak[frameIdx]) {
-                                        frameBassPeak[frameIdx] = absBass
-                                    }
-                                    frameSampleCounts[frameIdx]++
-                                    if (frameIdx > maxFrameReached) {
-                                        maxFrameReached = frameIdx
-                                        if (estimatedTotalFrames > 0 && maxFrameReached % 15 == 0) {
-                                            onProgress?.invoke(
-                                                (maxFrameReached.toFloat() / estimatedTotalFrames).coerceIn(0f, 1f)
-                                            )
+                                    val subBass = lp4
+                                    val midHigh = highPassed - lp2
+
+                                    val samplePtsUs = basePtsUs + ((monoSampleInBuf * 1_000_000L) / sampleRate)
+                                    val frameIdx = ((samplePtsUs * fps) / 1_000_000L).toInt()
+                                    monoSampleInBuf++
+                                    fallbackSamplesProcessed++
+
+                                    if (frameIdx in 0 until framesLen) {
+                                        frameBassSqSum[frameIdx] += subBass * subBass
+                                        frameMidSqSum[frameIdx] += midHigh * midHigh
+                                        val absBass = abs(subBass).toFloat()
+                                        if (absBass > frameBassPeak[frameIdx]) {
+                                            frameBassPeak[frameIdx] = absBass
+                                        }
+                                        frameSampleCounts[frameIdx]++
+                                        if (frameIdx > maxFrameReached) {
+                                            maxFrameReached = frameIdx
+                                            if (estimatedTotalFrames > 0 && maxFrameReached % 15 == 0) {
+                                                onProgress?.invoke(
+                                                    (maxFrameReached.toFloat() / estimatedTotalFrames).coerceIn(0f, 1f)
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                        codec.releaseOutputBuffer(outputBufferIndex, false)
+                        if (isOutputEOS) break
+                    } else {
+                        break
                     }
-                    codec.releaseOutputBuffer(outputBufferIndex, false)
                 }
             }
 

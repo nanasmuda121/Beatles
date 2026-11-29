@@ -101,7 +101,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
@@ -224,6 +227,10 @@ fun BottomSheetPlayer(
     val useNewPlayerDesign by rememberPreference(UseNewPlayerDesignKey, true)
     val hidePlayerThumbnail by rememberPreference(HidePlayerThumbnailKey, false)
     val cropAlbumArt by rememberPreference(CropAlbumArtKey, true)
+    val canvasArtEnabled by rememberPreference(
+        com.nanzbeatles.nanas.constants.CanvasArtEnabledKey,
+        defaultValue = true
+    )
     val playerBackground by rememberEnumPreference(
         key = PlayerBackgroundStyleKey,
         defaultValue = PlayerBackgroundStyle.BLUR
@@ -299,6 +306,49 @@ fun BottomSheetPlayer(
     val videoModeEnabled by playerConnection.videoModeEnabled.collectAsState()
     val videoFetchError by playerConnection.videoFetchError.collectAsState()
     val videoModeMessage by playerConnection.videoModeMessage.collectAsState()
+
+    // CanvasArt state (dynamically queries song & artist for every track; null cleanly on 404)
+    val canvasSongId = mediaMetadata?.id
+    val canvasSongTitle = mediaMetadata?.title
+    val canvasArtistQuery = mediaMetadata?.artists
+        ?.joinToString(", ") { it.name }
+        ?.trim()
+        .orEmpty()
+
+    var canvasArtResult by remember(canvasSongId) { mutableStateOf<com.nanzbeatles.nanas.canvas.CanvasArtResult?>(null) }
+    var canvasPlaybackError by remember(canvasSongId) { mutableStateOf(false) }
+
+    LaunchedEffect(canvasArtEnabled, videoModeEnabled, canvasSongId, canvasSongTitle, canvasArtistQuery) {
+        if (!canvasArtEnabled || videoModeEnabled) {
+            canvasArtResult = null
+            canvasPlaybackError = false
+            return@LaunchedEffect
+        }
+        val title = canvasSongTitle?.takeIf { it.isNotBlank() }
+        if (canvasSongId.isNullOrBlank() || title == null) {
+            canvasArtResult = null
+            canvasPlaybackError = false
+            return@LaunchedEffect
+        }
+        canvasPlaybackError = false
+        val fetched = com.nanzbeatles.nanas.canvas.CanvasArtRepository.fetchCanvasArt(
+            songTitle = title,
+            artistName = canvasArtistQuery,
+            songId = canvasSongId,
+            context = context
+        )
+        canvasArtResult = fetched
+    }
+
+    val isCanvasActive = canvasArtEnabled && !videoModeEnabled && canvasArtResult != null && !canvasPlaybackError
+
+    LaunchedEffect(isCanvasActive, state.isExpanded, useDarkTheme) {
+        val window = (context as? android.app.Activity)?.window
+        if (window != null && state.isExpanded) {
+            val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+            insetsController.isAppearanceLightStatusBars = if (isCanvasActive) false else !useDarkTheme
+        }
+    }
 
     LaunchedEffect(videoFetchError, videoModeMessage) {
         videoFetchError?.let { error ->
@@ -403,7 +453,9 @@ fun BottomSheetPlayer(
     }
 
     val TextBackgroundColor by animateColorAsState(
-        targetValue = if (isEditorial) {
+        targetValue = if (isCanvasActive) {
+            Color.White
+        } else if (isEditorial) {
             if (useDarkTheme) Color(0xFFF5F2EB) else Color(0xFF18181A)
         } else if (!useDarkTheme) {
             MaterialTheme.colorScheme.onBackground
@@ -419,6 +471,19 @@ fun BottomSheetPlayer(
     )
 
     val (textButtonColor, iconButtonColor) = when {
+        isCanvasActive -> {
+            when (playerButtonsStyle) {
+                PlayerButtonsStyle.DEFAULT -> Pair(Color.White, Color.Black)
+                PlayerButtonsStyle.PRIMARY -> Pair(
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.onPrimary
+                )
+                PlayerButtonsStyle.TERTIARY -> Pair(
+                    MaterialTheme.colorScheme.tertiary,
+                    MaterialTheme.colorScheme.onTertiary
+                )
+            }
+        }
         isEditorial -> {
             if (useDarkTheme) Pair(Color(0xFFF5F2EB), Color(0xFF08080A))
             else Pair(Color(0xFF18181A), MaterialTheme.colorScheme.background)
@@ -739,48 +804,72 @@ fun BottomSheetPlayer(
                         val resolvedBlurThumb = remember(mediaMetadata?.thumbnailUrl, mediaMetadata?.id) {
                             resolveArtworkUrl(mediaMetadata?.thumbnailUrl, mediaMetadata?.id)
                         }
+                        var blurredImageBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+                        LaunchedEffect(resolvedBlurThumb, useDarkTheme) {
+                            if (resolvedBlurThumb == null) {
+                                blurredImageBitmap = null
+                                return@LaunchedEffect
+                            }
+                            blurredImageBitmap = withContext(Dispatchers.Default) {
+                                try {
+                                    val req = ImageRequest.Builder(context)
+                                        .data(resolvedBlurThumb)
+                                        .size(64, 64)
+                                        .allowHardware(false)
+                                        .build()
+                                    val result = context.imageLoader.execute(req)
+                                    val raw = result.image?.toBitmap()
+                                    if (raw != null) {
+                                        fastBoxBlurBitmap(raw, radius = if (useDarkTheme) 6 else 5).asImageBitmap()
+                                    } else {
+                                        null
+                                    }
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
+                        }
+                        val blurScrimBrush = remember(useDarkTheme, bottomSheetBackgroundColor) {
+                            Brush.verticalGradient(
+                                colors = if (useDarkTheme) {
+                                    listOf(
+                                        Color.Black.copy(alpha = 0.45f),
+                                        Color.Black.copy(alpha = 0.72f),
+                                        Color(0xFF07080A).copy(alpha = 0.94f)
+                                    )
+                                } else {
+                                    listOf(
+                                        bottomSheetBackgroundColor.copy(alpha = 0.58f),
+                                        bottomSheetBackgroundColor.copy(alpha = 0.82f),
+                                        bottomSheetBackgroundColor.copy(alpha = 0.96f)
+                                    )
+                                }
+                            )
+                        }
+                        val blurColorFilter = remember {
+                            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.85f) })
+                        }
                         AnimatedContent(
-                            targetState = resolvedBlurThumb,
+                            targetState = blurredImageBitmap,
                             transitionSpec = {
-                                fadeIn(tween(800)).togetherWith(fadeOut(tween(800)))
+                                fadeIn(tween(600)).togetherWith(fadeOut(tween(600)))
                             },
                             label = "blurBackground"
-                        ) { thumbnailUrl ->
-                            if (thumbnailUrl != null) {
+                        ) { preBlurred ->
+                            if (preBlurred != null) {
                                 Box(modifier = Modifier.alpha(backgroundAlpha)) {
-                                    AsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(thumbnailUrl)
-                                            .size(100, 100)
-                                            .allowHardware(false)
-                                            .build(),
+                                    Image(
+                                        bitmap = preBlurred,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.85f) }),
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .blur(if (useDarkTheme) 140.dp else 100.dp)
+                                        filterQuality = FilterQuality.Medium,
+                                        colorFilter = blurColorFilter,
+                                        modifier = Modifier.fillMaxSize()
                                     )
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    colors = if (useDarkTheme) {
-                                                        listOf(
-                                                            Color.Black.copy(alpha = 0.45f),
-                                                            Color.Black.copy(alpha = 0.72f),
-                                                            Color(0xFF07080A).copy(alpha = 0.94f)
-                                                        )
-                                                    } else {
-                                                        listOf(
-                                                            bottomSheetBackgroundColor.copy(alpha = 0.58f),
-                                                            bottomSheetBackgroundColor.copy(alpha = 0.82f),
-                                                            bottomSheetBackgroundColor.copy(alpha = 0.96f)
-                                                        )
-                                                    }
-                                                )
-                                            )
+                                            .background(blurScrimBrush)
                                     )
                                 }
                             }
@@ -841,6 +930,23 @@ fun BottomSheetPlayer(
                         }
                     }
                     else -> Unit
+                }
+
+                // CanvasArt full-bleed looping visual backdrop (cleared immediately on track change / 404)
+                val activeCanvas = canvasArtResult
+                if (canvasArtEnabled && !videoModeEnabled && activeCanvas != null) {
+                    androidx.compose.runtime.key(canvasSongId, activeCanvas.url) {
+                        com.nanzbeatles.nanas.canvas.CanvasArtBackdrop(
+                            canvasArt = activeCanvas,
+                            isPlaying = effectiveIsPlaying,
+                            isVisible = state.progress > 0.08f,
+                            dimForLyrics = showInlineLyrics || isFullScreen,
+                            onPlaybackError = { failed -> canvasPlaybackError = failed },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(backgroundAlpha)
+                        )
+                    }
                 }
             }
         },
@@ -1835,6 +1941,9 @@ fun BottomSheetPlayer(
         }
 
         // Fullscreen Lyrics View vs Normal Player View
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.nanzbeatles.nanas.canvas.LocalCanvasArtActive provides isCanvasActive
+        ) {
         AnimatedContent(
             targetState = isFullScreen,
             transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) },
@@ -1842,8 +1951,16 @@ fun BottomSheetPlayer(
         ) { fullScreenLyrics ->
             if (fullScreenLyrics && mediaMetadata != null) {
                 val meta = mediaMetadata!!
-                val fullLyricsBgColor = if (isEditorial || !useDarkTheme) bottomSheetBackgroundColor else Color(0xFF08090C).copy(alpha = 0.94f)
-                val fullLyricsFgColor = if (isEditorial || !useDarkTheme) TextBackgroundColor else Color.White
+                val fullLyricsBgColor = when {
+                    isCanvasActive -> Color.Transparent
+                    isEditorial || !useDarkTheme -> bottomSheetBackgroundColor
+                    else -> Color(0xFF08090C).copy(alpha = 0.94f)
+                }
+                val fullLyricsFgColor = when {
+                    isCanvasActive -> Color.White
+                    isEditorial || !useDarkTheme -> TextBackgroundColor
+                    else -> Color.White
+                }
                 // MODE 3: FULLSCREEN LYRICS VIEW
                 Column(
                     modifier = Modifier
@@ -2104,6 +2221,7 @@ fun BottomSheetPlayer(
                                             isLandscape = true,
                                             isListenTogetherGuest = isListenTogetherGuest,
                                             showHeader = false,
+                                            isCanvasActive = isCanvasActive,
                                         )
                                     }
                                 }
@@ -2599,18 +2717,23 @@ fun BottomSheetPlayer(
                                                 isPlayerExpanded = isExpandedProvider,
                                                 isListenTogetherGuest = isListenTogetherGuest,
                                                 showHeader = false,
+                                                isCanvasActive = isCanvasActive,
                                             )
 
                                             // Floating "[|] Lirik" quick pill overlaid at bottom-right of cover
                                             val overlayPillShape = if (isEditorial) RoundedCornerShape(8.dp) else RoundedCornerShape(50)
-                                            val overlayPillBg = if (isEditorial) {
+                                            val overlayPillBg = if (isCanvasActive) {
+                                                Color.Black.copy(alpha = 0.56f)
+                                            } else if (isEditorial) {
                                                 bottomSheetBackgroundColor.copy(alpha = 0.90f)
                                             } else if (!useDarkTheme) {
                                                 Color.White.copy(alpha = 0.85f)
                                             } else {
                                                 Color.Black.copy(alpha = 0.68f)
                                             }
-                                            val overlayPillBorder = if (isEditorial) {
+                                            val overlayPillBorder = if (isCanvasActive) {
+                                                Color.White.copy(alpha = 0.28f)
+                                            } else if (isEditorial) {
                                                 TextBackgroundColor.copy(alpha = 0.25f)
                                             } else if (!useDarkTheme) {
                                                 Color.Black.copy(alpha = 0.15f)
@@ -2652,6 +2775,7 @@ fun BottomSheetPlayer(
                     }
                 }
             }
+        }
         }
 
         // Queue sheet (expandable from top-right 3-dot PlayerMenu)
@@ -2841,7 +2965,10 @@ fun InlineLyricsView(
                     modifier = Modifier.padding(16.dp)
                 ) {
                     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                    val notFoundTextColor = if (!isDark || com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL") {
+                    val isCanvasOn = com.nanzbeatles.nanas.canvas.LocalCanvasArtActive.current
+                    val notFoundTextColor = if (isCanvasOn) {
+                        Color.White.copy(alpha = 0.78f)
+                    } else if (!isDark || com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL") {
                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                     } else {
                         Color.White.copy(alpha = 0.65f)
@@ -2937,56 +3064,36 @@ private fun AnimatedGradientBackground(
     val c0 = colors.getOrNull(0) ?: baseColor
     val c1 = colors.getOrNull(1) ?: c0
     val c2 = colors.getOrNull(2) ?: c1
-    val cHighlight = Color(
-        red = (c0.red * 1.15f).coerceIn(0f, 1f),
-        green = (c0.green * 1.15f).coerceIn(0f, 1f),
-        blue = (c0.blue * 1.15f).coerceIn(0f, 1f),
-        alpha = 1f
-    )
+    val cHighlight = remember(c0) {
+        Color(
+            red = (c0.red * 1.15f).coerceIn(0f, 1f),
+            green = (c0.green * 1.15f).coerceIn(0f, 1f),
+            blue = (c0.blue * 1.15f).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+    }
+
+    // Pre-allocate gradient color lists so Draw phase creates zero List allocations per frame
+    val orb0Colors = remember(c0) { listOf(c0.copy(alpha = 0.88f), c0.copy(alpha = 0.36f), c0.copy(alpha = 0f)) }
+    val orb1Colors = remember(c1) { listOf(c1.copy(alpha = 0.80f), c1.copy(alpha = 0.30f), c1.copy(alpha = 0f)) }
+    val orb2Colors = remember(c2) { listOf(c2.copy(alpha = 0.76f), c2.copy(alpha = 0.28f), c2.copy(alpha = 0f)) }
+    val orb3Colors = remember(cHighlight) { listOf(cHighlight.copy(alpha = 0.42f), cHighlight.copy(alpha = 0.14f), cHighlight.copy(alpha = 0f)) }
 
     val transition = rememberInfiniteTransition(label = "animatedGradient")
-
-    val t1 by transition.animateFloat(
+    val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * Math.PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 17000, easing = LinearEasing),
+            animation = tween(durationMillis = 22000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
-        label = "t1"
-    )
-    val t2 by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 21000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "t2"
-    )
-    val t3 by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 27000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "t3"
-    )
-    val t4 by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 33000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "t4"
+        label = "phase"
     )
     val breath by transition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.15f,
+        initialValue = 0.88f,
+        targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6500, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 7000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "breath"
@@ -2996,21 +3103,18 @@ private fun AnimatedGradientBackground(
         modifier = modifier
             .background(baseColor)
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .blur(80.dp)
-        ) {
+        // Radial gradients fade smoothly to alpha 0f, so no expensive fullscreen .blur(80.dp) RenderEffect is needed!
+        Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             val maxDim = kotlin.math.max(w, h)
-            val radius = maxDim * 0.78f * breath
+            val radius = maxDim * 0.86f * breath
 
-            val cx1 = w * (0.28f + 0.20f * kotlin.math.cos(t1))
-            val cy1 = h * (0.30f + 0.20f * kotlin.math.sin(t1 * 0.7f))
+            val cx1 = w * (0.28f + 0.20f * kotlin.math.cos(phase))
+            val cy1 = h * (0.30f + 0.20f * kotlin.math.sin(phase * 0.7f))
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(c0.copy(alpha = 0.95f), c0.copy(alpha = 0f)),
+                    colors = orb0Colors,
                     center = Offset(cx1, cy1),
                     radius = radius
                 ),
@@ -3018,11 +3122,11 @@ private fun AnimatedGradientBackground(
                 center = Offset(cx1, cy1),
             )
 
-            val cx2 = w * (0.72f + 0.22f * kotlin.math.sin(t2))
-            val cy2 = h * (0.32f + 0.20f * kotlin.math.cos(t2 * 0.9f))
+            val cx2 = w * (0.72f + 0.22f * kotlin.math.sin(phase * 1.15f + 1.2f))
+            val cy2 = h * (0.32f + 0.20f * kotlin.math.cos(phase * 0.85f + 0.6f))
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(c1.copy(alpha = 0.85f), c1.copy(alpha = 0f)),
+                    colors = orb1Colors,
                     center = Offset(cx2, cy2),
                     radius = radius * 0.95f
                 ),
@@ -3030,11 +3134,11 @@ private fun AnimatedGradientBackground(
                 center = Offset(cx2, cy2),
             )
 
-            val cx3 = w * (0.50f + 0.28f * kotlin.math.cos(t3 * 0.6f))
-            val cy3 = h * (0.82f + 0.16f * kotlin.math.sin(t3))
+            val cx3 = w * (0.50f + 0.28f * kotlin.math.cos(phase * 0.65f + 2.4f))
+            val cy3 = h * (0.82f + 0.16f * kotlin.math.sin(phase * 0.9f + 1.8f))
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(c2.copy(alpha = 0.80f), c2.copy(alpha = 0f)),
+                    colors = orb2Colors,
                     center = Offset(cx3, cy3),
                     radius = radius * 0.95f
                 ),
@@ -3042,22 +3146,89 @@ private fun AnimatedGradientBackground(
                 center = Offset(cx3, cy3),
             )
 
-            val cx4 = w * (0.50f + 0.32f * kotlin.math.sin(t4))
-            val cy4 = h * (0.55f + 0.18f * kotlin.math.sin(t4 * 2f))
+            val cx4 = w * (0.50f + 0.30f * kotlin.math.sin(phase * 0.8f + 3.6f))
+            val cy4 = h * (0.55f + 0.16f * kotlin.math.cos(phase * 1.4f))
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(cHighlight.copy(alpha = 0.45f), cHighlight.copy(alpha = 0f)),
+                    colors = orb3Colors,
                     center = Offset(cx4, cy4),
-                    radius = radius * 0.7f
+                    radius = radius * 0.75f
                 ),
-                radius = radius * 0.7f,
+                radius = radius * 0.75f,
                 center = Offset(cx4, cy4),
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.22f))
+                .background(Color.Black.copy(alpha = 0.24f))
         )
     }
+}
+
+/**
+ * Ultra-fast 3-pass separable box blur on a small software bitmap (e.g. 64x64).
+ * Runs once per track change (<0.5ms) so PlayerBackgroundStyle.BLUR needs ZERO real-time GPU RenderEffect blur.
+ */
+private fun fastBoxBlurBitmap(src: android.graphics.Bitmap, radius: Int): android.graphics.Bitmap {
+    val w = src.width.coerceAtLeast(1)
+    val h = src.height.coerceAtLeast(1)
+    val r = radius.coerceIn(1, (minOf(w, h) / 2).coerceAtLeast(1))
+    val soft = if (src.config == android.graphics.Bitmap.Config.ARGB_8888 && !src.isRecycled) {
+        src
+    } else {
+        src.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+    }
+    val pixels = IntArray(w * h)
+    val temp = IntArray(w * h)
+    soft.getPixels(pixels, 0, w, 0, 0, w, h)
+    val div = r * 2 + 1
+
+    repeat(3) {
+        // Horizontal pass
+        for (y in 0 until h) {
+            val rowOff = y * w
+            var rSum = 0
+            var gSum = 0
+            var bSum = 0
+            for (i in -r..r) {
+                val p = pixels[rowOff + i.coerceIn(0, w - 1)]
+                rSum += (p shr 16) and 0xFF
+                gSum += (p shr 8) and 0xFF
+                bSum += p and 0xFF
+            }
+            for (x in 0 until w) {
+                temp[rowOff + x] = (0xFF shl 24) or ((rSum / div) shl 16) or ((gSum / div) shl 8) or (bSum / div)
+                val outP = pixels[rowOff + (x - r).coerceIn(0, w - 1)]
+                val inP = pixels[rowOff + (x + r + 1).coerceIn(0, w - 1)]
+                rSum += ((inP shr 16) and 0xFF) - ((outP shr 16) and 0xFF)
+                gSum += ((inP shr 8) and 0xFF) - ((outP shr 8) and 0xFF)
+                bSum += (inP and 0xFF) - (outP and 0xFF)
+            }
+        }
+        // Vertical pass
+        for (x in 0 until w) {
+            var rSum = 0
+            var gSum = 0
+            var bSum = 0
+            for (i in -r..r) {
+                val p = temp[i.coerceIn(0, h - 1) * w + x]
+                rSum += (p shr 16) and 0xFF
+                gSum += (p shr 8) and 0xFF
+                bSum += p and 0xFF
+            }
+            for (y in 0 until h) {
+                pixels[y * w + x] = (0xFF shl 24) or ((rSum / div) shl 16) or ((gSum / div) shl 8) or (bSum / div)
+                val outP = temp[(y - r).coerceIn(0, h - 1) * w + x]
+                val inP = temp[(y + r + 1).coerceIn(0, h - 1) * w + x]
+                rSum += ((inP shr 16) and 0xFF) - ((outP shr 16) and 0xFF)
+                gSum += ((inP shr 8) and 0xFF) - ((outP shr 8) and 0xFF)
+                bSum += (inP and 0xFF) - (outP and 0xFF)
+            }
+        }
+    }
+
+    val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    out.setPixels(pixels, 0, w, 0, 0, w, h)
+    return out
 }

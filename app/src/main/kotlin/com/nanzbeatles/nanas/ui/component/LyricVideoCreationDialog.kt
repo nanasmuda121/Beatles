@@ -7,6 +7,8 @@ package com.nanzbeatles.nanas.ui.component
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -88,6 +90,8 @@ import com.nanzbeatles.nanas.constants.VideoLyricsCardStyle
 import com.nanzbeatles.nanas.constants.VideoLyricsCardStyleKey
 import com.nanzbeatles.nanas.constants.VideoLyricsEffectStyle
 import com.nanzbeatles.nanas.constants.VideoLyricsEffectStyleKey
+import com.nanzbeatles.nanas.constants.VideoLyricsFloatAnimation
+import com.nanzbeatles.nanas.constants.VideoLyricsFloatAnimationKey
 import com.nanzbeatles.nanas.constants.VideoLyricsHideInactiveKey
 import com.nanzbeatles.nanas.constants.VideoLyricsJedagJedugKey
 import com.nanzbeatles.nanas.constants.VideoLyricsShowUpcomingKey
@@ -108,6 +112,8 @@ import com.nanzbeatles.nanas.lyricvideo.LyricVideoRenderer
 import com.nanzbeatles.nanas.lyricvideo.LyricVideoShareUtils
 import com.nanzbeatles.nanas.lyricvideo.QrBarcodeGenerator
 import com.nanzbeatles.nanas.models.MediaMetadata
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import com.nanzbeatles.nanas.playback.audio.SilenceDetectorAudioProcessor
 import com.nanzbeatles.nanas.playback.queues.ListQueue
@@ -140,6 +146,7 @@ fun LyricVideoCreationDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val playerConnection = LocalPlayerConnection.current
     val downloadCache: SimpleCache? = playerConnection?.service?.downloadCache
     val playerCache: SimpleCache? = playerConnection?.service?.playerCache
@@ -193,6 +200,7 @@ fun LyricVideoCreationDialog(
     var isAudioPreviewPlaying by remember { mutableStateOf(false) }
     var cardStyle by rememberEnumPreference(VideoLyricsCardStyleKey, VideoLyricsCardStyle.KASET)
     var effectStyle by rememberEnumPreference(VideoLyricsEffectStyleKey, VideoLyricsEffectStyle.KINETIC_SHAKE)
+    var floatAnimation by rememberEnumPreference(VideoLyricsFloatAnimationKey, VideoLyricsFloatAnimation.AUTO_CINEMATIC)
     var hideInactiveLyrics by rememberPreference(VideoLyricsHideInactiveKey, defaultValue = false)
     var jedagJedugEnabled by rememberPreference(VideoLyricsJedagJedugKey, defaultValue = true)
     var snowEnabled by rememberPreference(VideoLyricsSnowKey, defaultValue = false)
@@ -208,17 +216,25 @@ fun LyricVideoCreationDialog(
             null
         }
     }
+    val appLogoBitmap = remember {
+        try {
+            ContextCompat.getDrawable(context, R.drawable.app_logo)?.toBitmap(128, 128)
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     LaunchedEffect(mediaMetadata.thumbnailUrl) {
         coverBitmap = LyricVideoShareUtils.loadCoverBitmap(context, mediaMetadata.thumbnailUrl)
     }
 
-    val previewRenderer = remember(caseBitmap, artistNames) {
+    val previewRenderer = remember(caseBitmap, appLogoBitmap, artistNames) {
         val handle = if (artistNames.startsWith("@")) artistNames else "@$artistNames"
         LyricVideoRenderer(
             width = 1280,
             height = 720,
             caseBitmap = caseBitmap,
+            appLogoBitmap = appLogoBitmap,
             brandText = "@BeatlesMusic",
             artistHandle = handle,
         )
@@ -255,7 +271,9 @@ fun LyricVideoCreationDialog(
                     totalDurationMs = durMs
                 )
                 if (analyzed.isNotEmpty()) {
-                    previewAmplitudes = analyzed
+                    withContext(Dispatchers.Main) {
+                        previewAmplitudes = analyzed
+                    }
                 }
             } catch (_: Exception) {
                 // Keep procedural fallback if offline/stream not yet cached
@@ -307,11 +325,12 @@ fun LyricVideoCreationDialog(
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(previewRenderer) {
         onDispose {
             if (isAudioPreviewPlaying) {
                 playerConnection?.player?.pause()
             }
+            previewRenderer.release()
         }
     }
 
@@ -887,24 +906,95 @@ fun LyricVideoCreationDialog(
                                 .padding(horizontal = 18.dp, vertical = 22.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            LyricVideoLivePreview(
-                                renderer = previewRenderer,
-                                cardStyle = cardStyle,
-                                effectStyle = effectStyle,
-                                hideInactiveLyrics = hideInactiveLyrics,
-                                jedagJedugEnabled = jedagJedugEnabled,
-                                snowEnabled = snowEnabled,
-                                waveAmplitudeScale = waveAmplitudePercent / 100f,
-                                waveSpeedScale = waveSpeedPercent / 100f,
-                                clipStartMs = (startTimeSec * 1000f).toLong(),
-                                previewTimeMs = (startTimeSec * 1000f).toLong() + ((endTimeSec - startTimeSec) * 1000f * currentProgress).toLong(),
-                                previewAmplitudes = previewAmplitudes,
-                                isPlaying = true,
-                                lyrics = lyrics,
-                                songTitle = mediaMetadata.title,
-                                songArtist = artistNames,
-                                onTogglePlay = null
-                            )
+                            // Lightweight 16:9 rendering preview card (avoids concurrent 1280x720 canvas drawing while encoder runs)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF0B0E17))
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                        shape = RoundedCornerShape(16.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (!mediaMetadata.thumbnailUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = mediaMetadata.thumbnailUrl,
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                        alpha = 0.30f
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.45f))
+                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (!mediaMetadata.thumbnailUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = mediaMetadata.thumbnailUrl,
+                                                contentDescription = null,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                        } else {
+                                            Icon(
+                                                painter = painterResource(R.drawable.movie),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = mediaMetadata.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    val effectLabel = when (effectStyle) {
+                                        VideoLyricsEffectStyle.KINETIC_SHAKE -> "Kinetic Shake"
+                                        VideoLyricsEffectStyle.SMOOTH_FLOAT -> "3D Smooth Float (${floatAnimation.displayName})"
+                                        VideoLyricsEffectStyle.STATIC_CLASSIC -> "Klasik Statis"
+                                    }
+                                    val cardLabel = when (cardStyle) {
+                                        VideoLyricsCardStyle.KASET -> "CD Kaset"
+                                        VideoLyricsCardStyle.NORMAL -> "Kartu Album"
+                                        VideoLyricsCardStyle.LYRICS_CODE -> "LyricsCode Style"
+                                    }
+                                    val renderStyleSummary = if (cardStyle == VideoLyricsCardStyle.LYRICS_CODE) {
+                                        "LyricsCode Style • Dark IDE Neon"
+                                    } else {
+                                        "$effectLabel • $cardLabel"
+                                    }
+                                    Text(
+                                        text = renderStyleSummary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.78f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
 
                             Spacer(Modifier.height(18.dp))
 
@@ -971,6 +1061,7 @@ fun LyricVideoCreationDialog(
                                 renderer = previewRenderer,
                                 cardStyle = cardStyle,
                                 effectStyle = effectStyle,
+                                floatAnimation = floatAnimation,
                                 hideInactiveLyrics = hideInactiveLyrics,
                                 jedagJedugEnabled = jedagJedugEnabled,
                                 snowEnabled = snowEnabled,
@@ -1054,109 +1145,248 @@ fun LyricVideoCreationDialog(
                                     )
                                 }
 
-                                Spacer(Modifier.height(2.dp))
-
-                                Text(
-                                    text = "Efek Gerak & Animasi Lirik",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-
-                                val effectOptions = listOf(
-                                    Triple(
-                                        VideoLyricsEffectStyle.KINETIC_SHAKE,
-                                        "Kinetic Shake & Blur",
-                                        "Ayunan gelombang 3D jelas + teks pop-in dengan motion blur vertikal & glow putih"
-                                    ),
-                                    Triple(
-                                        VideoLyricsEffectStyle.SMOOTH_FLOAT,
-                                        "3D Smooth Float",
-                                        "Ayunan gelombang 3D melayang jelas & seimbang dengan transisi lirik halus"
-                                    ),
-                                    Triple(
-                                        VideoLyricsEffectStyle.STATIC_CLASSIC,
-                                        "Klasik Statis",
-                                        "Kamera diam dengan lirik gulir standar"
+                                // Pilihan Style Baru: LyricsCode Style
+                                val isLyricsCodeSelected = cardStyle == VideoLyricsCardStyle.LYRICS_CODE
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .testTag("style_lyrics_code_card")
+                                        .clickable {
+                                            cardStyle = VideoLyricsCardStyle.LYRICS_CODE
+                                            scope.launch {
+                                                context.dataStore.edit {
+                                                    it[VideoLyricsCardStyleKey] = VideoLyricsCardStyle.LYRICS_CODE.name
+                                                }
+                                            }
+                                        },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isLyricsCodeSelected) {
+                                        Color(0xFF0A0B10)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isLyricsCodeSelected) 1.6.dp else 1.dp,
+                                        color = if (isLyricsCodeSelected) {
+                                            Color(0xFFFF2942)
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        }
                                     )
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    effectOptions.forEach { (styleItem, label, _) ->
-                                        val isSelected = effectStyle == styleItem
-                                        Surface(
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
                                             modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable {
-                                                    effectStyle = styleItem
-                                                    scope.launch {
-                                                        context.dataStore.edit {
-                                                            it[VideoLyricsEffectStyleKey] = styleItem.name
-                                                        }
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (isLyricsCodeSelected) {
+                                                        Color(0xFFFF2942)
+                                                    } else {
+                                                        Color(0xFF151822)
                                                     }
-                                                },
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (isSelected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
-                                            },
-                                            border = if (isSelected) null else BorderStroke(
-                                                1.dp,
-                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                                            )
+                                                ),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Box(
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
-                                                contentAlignment = Alignment.Center
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_code),
+                                                contentDescription = "LyricsCode Style",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Text(
-                                                    text = label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isSelected) {
-                                                        MaterialTheme.colorScheme.onPrimary
+                                                    text = "LyricsCode Style",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isLyricsCodeSelected) {
+                                                        Color.White
                                                     } else {
                                                         MaterialTheme.colorScheme.onSurface
                                                     },
-                                                    textAlign = TextAlign.Center,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = Color(0xFFFF2942).copy(alpha = 0.22f)
+                                                ) {
+                                                    Text(
+                                                        text = "NEW",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFFFF4D63),
+                                                        fontSize = 9.sp,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
                                             }
+                                            Text(
+                                                text = "Editor kode gelap • Kursor merah & kamera halus",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isLyricsCodeSelected) {
+                                                    Color(0xFF9AA3B5)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFF05060A),
+                                            border = BorderStroke(
+                                                0.8.dp,
+                                                Color(0xFFF5B041).copy(alpha = 0.35f)
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "js()",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFF5B041),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            )
                                         }
                                     }
                                 }
 
-                                val activeEffectDesc = effectOptions.firstOrNull { it.first == effectStyle }?.third ?: ""
-                                Text(
-                                    text = activeEffectDesc,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 4.dp)
-                                )
+                                Spacer(Modifier.height(2.dp))
 
-                                // Pengaturan Ayunan Gelombang + Dummy Preview / Ilustrasi Gelombang (untuk Kinetic Shake & 3D Smooth Float)
-                                if (effectStyle != VideoLyricsEffectStyle.STATIC_CLASSIC) {
-                                    WaveSettingsWithDummyPreviewCard(
-                                        waveAmplitudePercent = waveAmplitudePercent,
-                                        waveSpeedPercent = waveSpeedPercent,
-                                        previewTimeMs = previewClockMs,
-                                        onAmplitudeChange = { newAmp ->
-                                            waveAmplitudePercent = newAmp.coerceIn(20, 250)
-                                        },
-                                        onSpeedChange = { newSpd ->
-                                            waveSpeedPercent = newSpd.coerceIn(30, 250)
-                                        },
-                                        onReset = {
-                                            waveAmplitudePercent = 100
-                                            waveSpeedPercent = 100
-                                        }
+                                if (cardStyle != VideoLyricsCardStyle.LYRICS_CODE) {
+                                    Text(
+                                        text = "Efek Gerak & Animasi Lirik",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
+
+                                    val effectOptions = listOf(
+                                        Triple(
+                                            VideoLyricsEffectStyle.KINETIC_SHAKE,
+                                            "Kinetic Shake & Blur",
+                                            "Ayunan gelombang 3D jelas + teks pop-in dengan motion blur vertikal & glow putih"
+                                        ),
+                                        Triple(
+                                            VideoLyricsEffectStyle.SMOOTH_FLOAT,
+                                            "3D Smooth Float",
+                                            "Efek 3D perspektif nyata dengan 8 gaya animasi melayang sinematik, bokeh & kilau kaca"
+                                        ),
+                                        Triple(
+                                            VideoLyricsEffectStyle.STATIC_CLASSIC,
+                                            "Klasik Statis",
+                                            "Kamera diam dengan lirik gulir standar"
+                                        )
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        effectOptions.forEach { (styleItem, label, _) ->
+                                            val isSelected = effectStyle == styleItem
+                                            Surface(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        effectStyle = styleItem
+                                                        scope.launch {
+                                                            context.dataStore.edit {
+                                                                it[VideoLyricsEffectStyleKey] = styleItem.name
+                                                            }
+                                                        }
+                                                    },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
+                                                },
+                                                border = if (isSelected) null else BorderStroke(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                                )
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (isSelected) {
+                                                            MaterialTheme.colorScheme.onPrimary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                        textAlign = TextAlign.Center,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    val activeEffectDesc = effectOptions.firstOrNull { it.first == effectStyle }?.third ?: ""
+                                    Text(
+                                        text = activeEffectDesc,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+
+                                    // Pemilih 8 Gaya Animasi 3D Float khusus saat 3D Smooth Float dipilih
+                                    if (effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT) {
+                                        FloatAnimationSelectorCard(
+                                            selectedAnimation = floatAnimation,
+                                            onSelect = { chosen ->
+                                                floatAnimation = chosen
+                                                scope.launch {
+                                                    context.dataStore.edit {
+                                                        it[VideoLyricsFloatAnimationKey] = chosen.name
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+
+                                    // Pengaturan Ayunan Gelombang + Dummy Preview / Ilustrasi Gelombang (untuk Kinetic Shake & 3D Smooth Float)
+                                    if (effectStyle != VideoLyricsEffectStyle.STATIC_CLASSIC) {
+                                        WaveSettingsWithDummyPreviewCard(
+                                            effectStyle = effectStyle,
+                                            floatAnimation = floatAnimation,
+                                            waveAmplitudePercent = waveAmplitudePercent,
+                                            waveSpeedPercent = waveSpeedPercent,
+                                            previewTimeMs = previewClockMs,
+                                            onAmplitudeChange = { newAmp ->
+                                                waveAmplitudePercent = newAmp.coerceIn(20, 250)
+                                            },
+                                            onSpeedChange = { newSpd ->
+                                                waveSpeedPercent = newSpd.coerceIn(30, 250)
+                                            },
+                                            onReset = {
+                                                waveAmplitudePercent = 100
+                                                waveSpeedPercent = 100
+                                            }
+                                        )
+                                    }
                                 }
 
                                 // Tombol Tuas 1: Getar Bass (Jedag-Jedug)
@@ -1245,7 +1475,10 @@ fun LyricVideoCreationDialog(
                                     }
                                 }
 
-                                if (effectStyle == VideoLyricsEffectStyle.STATIC_CLASSIC) {
+                                if (cardStyle != VideoLyricsCardStyle.LYRICS_CODE &&
+                                    (effectStyle == VideoLyricsEffectStyle.STATIC_CLASSIC ||
+                                        effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT)
+                                ) {
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1551,6 +1784,7 @@ fun LyricVideoCreationDialog(
 
                                     val currentCardStyle = cardStyle
                                     val currentEffectStyle = effectStyle
+                                    val currentFloatAnimation = floatAnimation
                                     val currentHideInactive = hideInactiveLyrics
                                     val currentJedagJedug = jedagJedugEnabled
                                     val currentSnow = snowEnabled
@@ -1562,6 +1796,7 @@ fun LyricVideoCreationDialog(
                                             context.dataStore.edit { prefs ->
                                                 prefs[VideoLyricsCardStyleKey] = currentCardStyle.name
                                                 prefs[VideoLyricsEffectStyleKey] = currentEffectStyle.name
+                                                prefs[VideoLyricsFloatAnimationKey] = currentFloatAnimation.name
                                                 prefs[VideoLyricsHideInactiveKey] = currentHideInactive
                                                 prefs[VideoLyricsShowUpcomingKey] = !currentHideInactive
                                                 prefs[VideoLyricsJedagJedugKey] = currentJedagJedug
@@ -1578,6 +1813,7 @@ fun LyricVideoCreationDialog(
                                                     durationMs = durationMs,
                                                     cardStyle = currentCardStyle,
                                                     effectStyle = currentEffectStyle,
+                                                    floatAnimation = currentFloatAnimation,
                                                     jedagJedugEnabled = currentJedagJedug,
                                                     snowEnabled = currentSnow,
                                                     waveAmplitudeScale = currentWaveAmpPercent / 100f,
@@ -1586,8 +1822,10 @@ fun LyricVideoCreationDialog(
                                                     downloadCache = downloadCache,
                                                     playerCache = playerCache,
                                                     onProgress = { stage, prog ->
-                                                        currentStage = stage
-                                                        currentProgress = prog
+                                                        mainHandler.post {
+                                                            currentStage = stage
+                                                            currentProgress = prog
+                                                        }
                                                     }
                                                 )
                                             } catch (ce: CancellationException) {
@@ -1641,6 +1879,7 @@ private fun LyricVideoLivePreview(
     renderer: LyricVideoRenderer,
     cardStyle: VideoLyricsCardStyle,
     effectStyle: VideoLyricsEffectStyle,
+    floatAnimation: VideoLyricsFloatAnimation,
     hideInactiveLyrics: Boolean,
     jedagJedugEnabled: Boolean,
     snowEnabled: Boolean,
@@ -1670,6 +1909,7 @@ private fun LyricVideoLivePreview(
         Canvas(modifier = Modifier.fillMaxSize()) {
             renderer.cardStyle = cardStyle
             renderer.effectStyle = effectStyle
+            renderer.floatAnimation = floatAnimation
             renderer.clipStartTimeMs = clipStartMs
             renderer.hideInactiveLyrics = hideInactiveLyrics
             renderer.showUpcomingLyrics = !hideInactiveLyrics
@@ -1952,11 +2192,126 @@ private fun PlatformGridTile(
 }
 
 /**
+ * Selector card for the 8 distinct 3D Smooth Float animations (including Auto Cinematic Mix).
+ */
+@Composable
+private fun FloatAnimationSelectorCard(
+    selectedAnimation: VideoLyricsFloatAnimation,
+    onSelect: (VideoLyricsFloatAnimation) -> Unit
+) {
+    val allModes = remember { VideoLyricsFloatAnimation.entries }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("float_animation_selector_card"),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.50f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Animasi 3D Float",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = selectedAnimation.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = "${allModes.size} Gaya",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                allModes.chunked(2).forEach { rowModes ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        rowModes.forEach { mode ->
+                            val isSelected = selectedAnimation == mode
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 42.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .testTag("float_anim_${mode.name.lowercase()}")
+                                    .clickable { onSelect(mode) },
+                                shape = RoundedCornerShape(11.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                                },
+                                border = if (isSelected) null else BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                )
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = mode.displayName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Interactive Wave Settings card with a real-time animated Dummy Preview / Wave Illustration
  * so users can customize the 3D wave amplitude and speed and immediately visualize the motion.
  */
 @Composable
 private fun WaveSettingsWithDummyPreviewCard(
+    effectStyle: VideoLyricsEffectStyle,
+    floatAnimation: VideoLyricsFloatAnimation,
     waveAmplitudePercent: Int,
     waveSpeedPercent: Int,
     previewTimeMs: Long,
@@ -1965,6 +2320,8 @@ private fun WaveSettingsWithDummyPreviewCard(
     onReset: () -> Unit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
+    val dummyCamera = remember { android.graphics.Camera() }
+    val dummyMatrix = remember { android.graphics.Matrix() }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -2135,7 +2492,28 @@ private fun WaveSettingsWithDummyPreviewCard(
 
                         val saveDummy = native.save()
                         native.translate(dummyCx + dummyWaveX, dummyCy + dummyWaveY)
-                        native.rotate(dummyRot)
+                        if (effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT) {
+                            val dummyPitch = when (floatAnimation) {
+                                VideoLyricsFloatAnimation.PERSPECTIVE_FLIP -> sin(tSec * 2.2f) * 24f * ampScale
+                                VideoLyricsFloatAnimation.PENDULUM_TILT -> cos(tSec * 3.5f) * 12f * ampScale
+                                else -> cos(tSec * 1.65f) * 13f * ampScale
+                            }.coerceIn(-28f, 28f)
+                            val dummyYaw = when (floatAnimation) {
+                                VideoLyricsFloatAnimation.PENDULUM_TILT -> sin(tSec * 1.75f) * 20f * ampScale
+                                VideoLyricsFloatAnimation.DEPTH_ZOOM -> cos(tSec * 1.2f) * 11f * ampScale
+                                else -> sin(tSec * 1.35f) * 18f * ampScale
+                            }.coerceIn(-28f, 28f)
+                            dummyCamera.save()
+                            dummyCamera.setLocation(0f, 0f, -10f)
+                            dummyCamera.rotateX(dummyPitch)
+                            dummyCamera.rotateY(dummyYaw)
+                            dummyCamera.rotateZ(dummyRot)
+                            dummyCamera.getMatrix(dummyMatrix)
+                            dummyCamera.restore()
+                            native.concat(dummyMatrix)
+                        } else {
+                            native.rotate(dummyRot)
+                        }
                         native.scale(dummyScale, dummyScale)
 
                         // Dummy Lyric Lines on the left of dummy scene

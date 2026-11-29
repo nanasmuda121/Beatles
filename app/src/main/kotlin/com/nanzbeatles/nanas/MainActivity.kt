@@ -252,6 +252,12 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var syncUtils: SyncUtils
+
+    @Inject
+    lateinit var providerRegistry: com.nanzbeatles.nanas.spotify.ProviderRegistry
+
+    @Inject
+    lateinit var spotifyAuthManager: com.nanzbeatles.nanas.spotify.SpotifyAuthManager
     
     @Inject
     lateinit var listenTogetherManager: com.nanzbeatles.nanas.listentogether.ListenTogetherManager
@@ -318,6 +324,12 @@ class MainActivity : ComponentActivity() {
             serviceConnection,
             BIND_AUTO_CREATE
         )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Automatically pull playlist/favorite changes made on YouTube Music or Spotify web
+        syncUtils.tryRealtimeSync(minIntervalMs = 25_000L)
     }
 
     override fun onStop() {
@@ -482,8 +494,9 @@ class MainActivity : ComponentActivity() {
         }
 
         val (darkTheme, onDarkThemeChange) = rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.ON)
-        val useDarkTheme = remember(darkTheme) {
-            darkTheme != DarkMode.OFF
+        val isSystemInDarkTheme = isSystemInDarkTheme()
+        val useDarkTheme = remember(darkTheme, isSystemInDarkTheme) {
+            if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
         }
 
         LaunchedEffect(useDarkTheme) {
@@ -910,6 +923,18 @@ class MainActivity : ComponentActivity() {
                 )
 
                 val baseBg = if (useDarkTheme) Color.Black else Color.White
+                val providerVisualState by providerRegistry.visualState.collectAsState()
+
+                // Periodic foreground auto-sync so changes made on music.youtube.com or open.spotify.com
+                // propagate automatically without requiring manual refresh or app restart.
+                LaunchedEffect(providerVisualState.isYtMusicLoggedIn, providerVisualState.isSpotifyLoggedIn) {
+                    if (providerVisualState.isYtMusicLoggedIn || providerVisualState.isSpotifyLoggedIn) {
+                        while (true) {
+                            delay(90_000L)
+                            syncUtils.tryRealtimeSync(minIntervalMs = 60_000L)
+                        }
+                    }
+                }
 
                 CompositionLocalProvider(
                     LocalDatabase provides database,
@@ -919,6 +944,7 @@ class MainActivity : ComponentActivity() {
                     LocalDownloadUtil provides downloadUtil,
                     LocalShimmerTheme provides ShimmerTheme,
                     LocalSyncUtils provides syncUtils,
+                    com.nanzbeatles.nanas.spotify.LocalProviderVisualState provides providerVisualState,
                     LocalListenTogetherManager provides listenTogetherManager,
                     LocalHardwareIntegrationManager provides hardwareIntegrationManager,
                     LocalVoiceCommandController provides voiceCommandController,
@@ -1735,17 +1761,17 @@ class MainActivity : ComponentActivity() {
     }
 
     @SuppressLint("ObsoleteSdkInt")
+    @Suppress("DEPRECATION")
     private fun setSystemBarAppearance(isDark: Boolean) {
         WindowCompat.getInsetsController(window, window.decorView.rootView).apply {
             isAppearanceLightStatusBars = !isDark
             isAppearanceLightNavigationBars = !isDark
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            window.statusBarColor = (if (isDark) Color.Transparent else Color.Black.copy(alpha = 0.2f)).toArgb()
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            window.navigationBarColor = (if (isDark) Color.Transparent else Color.Black.copy(alpha = 0.2f)).toArgb()
-        }
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.decorView.setBackgroundColor(
+            if (isDark) android.graphics.Color.BLACK else android.graphics.Color.parseColor("#E3E7EE")
+        )
     }
 }
 

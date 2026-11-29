@@ -5,9 +5,12 @@
 package com.nanzbeatles.nanas.lyricvideo
 
 import android.graphics.Bitmap
+import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
@@ -19,6 +22,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import com.nanzbeatles.nanas.constants.VideoLyricsCardStyle
 import com.nanzbeatles.nanas.constants.VideoLyricsEffectStyle
+import com.nanzbeatles.nanas.constants.VideoLyricsFloatAnimation
 import com.nanzbeatles.nanas.lyrics.LyricsEntry
 import kotlin.math.abs
 import kotlin.math.cos
@@ -43,10 +47,12 @@ class LyricVideoRenderer(
     val width: Int = 1280,
     val height: Int = 720,
     private val caseBitmap: Bitmap? = null,
+    private val appLogoBitmap: Bitmap? = null,
     private val brandText: String = "@BeatlesMusic",
     private val artistHandle: String = "@Beatles",
     var cardStyle: VideoLyricsCardStyle = VideoLyricsCardStyle.KASET,
     var effectStyle: VideoLyricsEffectStyle = VideoLyricsEffectStyle.KINETIC_SHAKE,
+    var floatAnimation: VideoLyricsFloatAnimation = VideoLyricsFloatAnimation.AUTO_CINEMATIC,
     var clipStartTimeMs: Long = -1L,
     lyricsScale: Float = 1.0f,
     lyricsOffsetX: Float = 0f,
@@ -85,6 +91,8 @@ class LyricVideoRenderer(
         }
 
     var lyricsOffsetY: Float = lyricsOffsetY
+
+    private val lyricsCodeRenderer by lazy { LyricsCodeStyleRenderer(width, height, appLogoBitmap) }
 
     // Paints
     private val bgPaint = Paint().apply {
@@ -378,6 +386,206 @@ class LyricVideoRenderer(
         circularCoverBitmap = output
     }
 
+    // Reusable 3D projection camera & matrix (zero per-frame GC allocations)
+    private val camera3D = Camera()
+    private val matrix3D = Matrix()
+
+    private val floatOrbPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
+    private val specularSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val sheenClipPath = Path()
+    private val reusableGlowRect = RectF()
+    private val caseGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edgeGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val baselinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.2f
+    }
+    private val bassBarRect = RectF()
+    private val bassBarGlowRect = RectF()
+
+    // Reusable paints & shapes for Normal Card & Crown Accent (eliminates per-frame Typeface/Paint allocations)
+    private val normalCardShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val normalCardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(75, 255, 255, 255)
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+    }
+    private val normalCardPlaceholderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val normalCardTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = height * 0.046f
+        typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+        setShadowLayer(10f, 0f, 2f, Color.argb(150, 255, 255, 255))
+    }
+    private val normalCardArtistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(205, 203, 213, 225)
+        textSize = height * 0.035f
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        textAlign = Paint.Align.CENTER
+    }
+    private val normalCardClipPath = Path()
+    private val normalCardSrcRect = Rect()
+    private val normalCardRect = RectF()
+
+    private val crownW = height * 0.088f
+    private val crownH = height * 0.062f
+    private val crownPath = Path().apply {
+        moveTo(-crownW * 0.42f, crownH * 0.35f)
+        lineTo(crownW * 0.42f, crownH * 0.35f)
+        lineTo(crownW * 0.52f, -crownH * 0.25f)
+        lineTo(crownW * 0.18f, crownH * 0.08f)
+        lineTo(0f, -crownH * 0.52f)
+        lineTo(-crownW * 0.18f, crownH * 0.08f)
+        lineTo(-crownW * 0.52f, -crownH * 0.25f)
+        close()
+    }
+    private val crownFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = LinearGradient(
+            -crownW * 0.5f, -crownH * 0.5f,
+            crownW * 0.5f, crownH * 0.4f,
+            intArrayOf(
+                Color.argb(230, 255, 255, 255),
+                Color.argb(175, 190, 205, 225),
+                Color.argb(135, 120, 140, 165)
+            ),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        style = Paint.Style.FILL
+        setShadowLayer(12f, 0f, 0f, Color.argb(165, 255, 255, 255))
+    }
+    private val crownStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 2.2f
+    }
+    private val crownTipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+
+    // Pre-baked soft radial glow sprite (replaces 17 per-frame RadialGradients in Smooth Float atmosphere)
+    private val softGlowSprite: Bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also { bmp ->
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                48f, 48f, 48f,
+                intArrayOf(
+                    Color.argb(255, 255, 255, 255),
+                    Color.argb(100, 255, 255, 255),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        c.drawCircle(48f, 48f, 48f, p)
+    }
+
+    private val orbColorFilters: Array<LightingColorFilter> = arrayOf(
+        LightingColorFilter(Color.rgb(180, 220, 255), 0),
+        LightingColorFilter(Color.rgb(210, 190, 255), 0),
+        LightingColorFilter(Color.rgb(165, 240, 235), 0),
+        LightingColorFilter(Color.rgb(255, 255, 255), 0)
+    )
+    private var lastAuroraTintColor: Int = -1
+    private var cachedAuroraFilter: LightingColorFilter? = null
+
+    /**
+     * Releases internally allocated helper bitmaps when this renderer is no longer needed (e.g. after encoding).
+     */
+    fun release() {
+        try {
+            circularCoverBitmap?.let { if (!it.isRecycled) it.recycle() }
+            circularCoverBitmap = null
+        } catch (_: Exception) {}
+        try {
+            if (!softGlowSprite.isRecycled) softGlowSprite.recycle()
+        } catch (_: Exception) {}
+    }
+
+    private data class FloatDepthOrb(
+        val xFrac: Float,
+        val yFrac: Float,
+        val radiusFrac: Float,
+        val speedX: Float,
+        val speedY: Float,
+        val phase: Float,
+        val depthLayer: Float,
+        val r: Int,
+        val g: Int,
+        val b: Int
+    )
+
+    private val floatDepthOrbs: List<FloatDepthOrb> = List(16) { idx ->
+        val h1 = ((idx * 1664525L + 1013904223L) and 0xFFFFFFFFL).toFloat() / 0xFFFFFFFFL.toFloat()
+        val h2 = (((idx + 29) * 22695477L + 1L) and 0xFFFFFFFFL).toFloat() / 0xFFFFFFFFL.toFloat()
+        val h3 = (((idx + 61) * 1103515245L + 12345L) and 0xFFFFFFFFL).toFloat() / 0xFFFFFFFFL.toFloat()
+        val palette = when (idx % 4) {
+            0 -> Triple(180, 220, 255) // Ice silver-blue
+            1 -> Triple(210, 190, 255) // Soft prism violet
+            2 -> Triple(165, 240, 235) // Cool aurora cyan
+            else -> Triple(255, 255, 255) // Crisp pure white
+        }
+        FloatDepthOrb(
+            xFrac = 0.08f + h1 * 0.84f,
+            yFrac = 0.08f + h2 * 0.84f,
+            radiusFrac = 0.018f + h3 * 0.055f,
+            speedX = 0.25f + h1 * 0.55f,
+            speedY = 0.22f + h2 * 0.50f,
+            phase = h3 * 6.283185f,
+            depthLayer = 0.35f + (idx % 5) * 0.22f,
+            r = palette.first,
+            g = palette.second,
+            b = palette.third
+        )
+    }
+
+    private fun apply3DPerspective(
+        canvas: Canvas,
+        pivotX: Float,
+        pivotY: Float,
+        rotXDeg: Float,
+        rotYDeg: Float,
+        rotZDeg: Float = 0f,
+        depthZ: Float = 0f,
+        cameraDistanceZ: Float = -15f
+    ) {
+        if (
+            abs(rotXDeg) < 0.01f &&
+            abs(rotYDeg) < 0.01f &&
+            abs(rotZDeg) < 0.01f &&
+            abs(depthZ) < 0.01f
+        ) {
+            return
+        }
+        camera3D.save()
+        camera3D.setLocation(0f, 0f, cameraDistanceZ)
+        if (abs(depthZ) > 0.01f) {
+            camera3D.translate(0f, 0f, depthZ)
+        }
+        if (abs(rotXDeg) > 0.01f) {
+            camera3D.rotateX(rotXDeg)
+        }
+        if (abs(rotYDeg) > 0.01f) {
+            camera3D.rotateY(rotYDeg)
+        }
+        if (abs(rotZDeg) > 0.01f) {
+            camera3D.rotateZ(rotZDeg)
+        }
+        camera3D.getMatrix(matrix3D)
+        camera3D.restore()
+        matrix3D.preTranslate(-pivotX, -pivotY)
+        matrix3D.postTranslate(pivotX, pivotY)
+        canvas.concat(matrix3D)
+    }
+
     private data class CameraRigState(
         val offsetX: Float = 0f,
         val offsetY: Float = 0f,
@@ -388,16 +596,152 @@ class LyricVideoRenderer(
         val beatImpulse: Float = 0f,
         val bassHitImpulse: Float = 0f,
         val zoomShakeGlowImpulse: Float = 0f,
-        val introImpulse: Float = 0f
+        val introImpulse: Float = 0f,
+        val pitchXDeg: Float = 0f,
+        val yawYDeg: Float = 0f,
+        val depthZ: Float = 0f,
+        val cardPitchXDeg: Float = 0f,
+        val cardYawYDeg: Float = 0f,
+        val specularSweep: Float = 0f,
+        val activeFloatMode: VideoLyricsFloatAnimation = VideoLyricsFloatAnimation.ORBIT_3D,
+        val floatPhaseSec: Float = 0f
     )
 
     private var detectedFirstFrameMs: Long = -1L
+    private var lastFrameDtSec: Float = 0.033f
+    private var lastFrameWasSeekJump: Boolean = true
+
+    // Critically-damped 3D Smooth Float camera state (prevents ANY 1-frame snap or glitch)
+    private var hasSmoothedFloatCam: Boolean = false
+    private var smFloatOffsetX: Float = 0f
+    private var smFloatOffsetY: Float = 0f
+    private var smFloatRotDeg: Float = 0f
+    private var smFloatScale: Float = 1f
+    private var smFloatPitchX: Float = 0f
+    private var smFloatYawY: Float = 0f
+    private var smFloatDepthZ: Float = 0f
+    private var smFloatCardPitchX: Float = 0f
+    private var smFloatCardYawY: Float = 0f
+    private var smAuroraR: Float = 185f
+    private var smAuroraG: Float = 215f
+    private var smAuroraB: Float = 250f
+
+    private data class FloatPose(
+        val waveX: Float,
+        val waveY: Float,
+        val waveRoll: Float,
+        val pitchX: Float,
+        val yawY: Float,
+        val depthZ: Float,
+        val cardPitchExtra: Float,
+        val cardYawExtra: Float,
+        val zoomDelta: Float
+    )
+
+    private fun evaluateFloatPose(
+        mode: VideoLyricsFloatAnimation,
+        wSec: Float,
+        ampScale: Float,
+        smoothChunkBell: Float,
+        smoothBass: Float
+    ): FloatPose {
+        val safeAmp = ampScale.coerceIn(0.15f, 1.85f)
+        return when (mode) {
+            VideoLyricsFloatAnimation.ORBIT_3D -> FloatPose(
+                waveX = (sin(wSec * 1.35f) * (width * 0.020f)) * safeAmp,
+                waveY = (sin(wSec * 2.70f) * (height * 0.016f)) * safeAmp,
+                waveRoll = (sin(wSec * 1.10f) * 2.1f) * safeAmp,
+                pitchX = (cos(wSec * 1.50f) * 5.8f + sin(wSec * 0.80f) * 1.8f) * safeAmp,
+                yawY = (sin(wSec * 1.25f) * 8.2f + cos(wSec * 0.65f) * 2.2f) * safeAmp,
+                depthZ = (cos(wSec * 1.35f) * 32f) * safeAmp,
+                cardPitchExtra = cos(wSec * 1.50f + 0.5f) * 5.0f * safeAmp,
+                cardYawExtra = sin(wSec * 1.25f + 0.6f) * 7.2f * safeAmp,
+                zoomDelta = (0.022f * sin(wSec * 1.40f)) * safeAmp
+            )
+            VideoLyricsFloatAnimation.DEPTH_ZOOM -> FloatPose(
+                waveX = (sin(wSec * 1.05f) * (width * 0.013f)) * safeAmp,
+                waveY = (cos(wSec * 1.20f) * (height * 0.015f)) * safeAmp,
+                waveRoll = (sin(wSec * 0.85f) * 1.35f) * safeAmp,
+                pitchX = (sin(wSec * 1.15f) * 3.8f) * safeAmp,
+                yawY = (cos(wSec * 0.90f) * 5.2f) * safeAmp,
+                depthZ = (-16f + sin(wSec * 1.45f) * 56f + cos(wSec * 0.72f) * 18f) * safeAmp,
+                cardPitchExtra = sin(wSec * 1.15f + 0.8f) * 4.0f * safeAmp,
+                cardYawExtra = -cos(wSec * 0.90f + 0.4f) * 5.8f * safeAmp,
+                zoomDelta = (0.036f * sin(wSec * 1.45f)) * safeAmp
+            )
+            VideoLyricsFloatAnimation.PENDULUM_TILT -> {
+                val swing = sin(wSec * 1.55f)
+                val arc = cos(wSec * 3.10f)
+                FloatPose(
+                    waveX = (swing * (width * 0.024f)) * safeAmp,
+                    waveY = (-arc * (height * 0.016f)) * safeAmp,
+                    waveRoll = (swing * 3.5f) * safeAmp,
+                    pitchX = (arc * 4.8f) * safeAmp,
+                    yawY = (swing * 8.8f) * safeAmp,
+                    depthZ = (arc * 26f) * safeAmp,
+                    cardPitchExtra = -arc * 4.0f * safeAmp,
+                    cardYawExtra = swing * 6.4f * safeAmp,
+                    zoomDelta = (0.018f * arc) * safeAmp
+                )
+            }
+            VideoLyricsFloatAnimation.WAVE_CASCADE -> FloatPose(
+                waveX = ((sin(wSec * 1.65f) * (width * 0.017f)) + (cos(wSec * 0.88f) * (width * 0.007f))) * safeAmp,
+                waveY = ((cos(wSec * 1.50f) * (height * 0.020f)) + (sin(wSec * 2.10f) * (height * 0.007f))) * safeAmp,
+                waveRoll = (sin(wSec * 1.40f) * 2.2f) * safeAmp,
+                pitchX = (sin(wSec * 1.65f) * 4.6f + cos(wSec * 1.05f) * 1.6f) * safeAmp,
+                yawY = (cos(wSec * 1.35f) * 6.4f) * safeAmp,
+                depthZ = (sin(wSec * 1.55f) * 34f) * safeAmp,
+                cardPitchExtra = cos(wSec * 1.65f) * 4.4f * safeAmp,
+                cardYawExtra = sin(wSec * 1.35f) * 6.0f * safeAmp,
+                zoomDelta = (0.024f * sin(wSec * 1.55f)) * safeAmp
+            )
+            VideoLyricsFloatAnimation.PERSPECTIVE_FLIP -> FloatPose(
+                waveX = (sin(wSec * 1.25f) * (width * 0.014f)) * safeAmp,
+                waveY = (cos(wSec * 1.35f) * (height * 0.014f)) * safeAmp,
+                waveRoll = ((sin(wSec * 1.15f) * 1.6f) + (smoothChunkBell * 1.1f)) * safeAmp,
+                pitchX = ((sin(wSec * 1.20f) * 4.4f) + (smoothChunkBell * 4.2f)) * safeAmp,
+                yawY = ((cos(wSec * 1.05f) * 7.2f) - (smoothChunkBell * 3.4f)) * safeAmp,
+                depthZ = ((cos(wSec * 1.25f) * 24f) - (smoothChunkBell * 28f)) * safeAmp,
+                cardPitchExtra = (smoothChunkBell * 4.6f + sin(wSec * 1.20f) * 3.6f) * safeAmp,
+                cardYawExtra = (cos(wSec * 1.05f) * 6.5f) * safeAmp,
+                zoomDelta = (0.020f * sin(wSec * 1.25f) + smoothChunkBell * 0.018f) * safeAmp
+            )
+            VideoLyricsFloatAnimation.HORIZON_DRIFT -> FloatPose(
+                waveX = ((sin(wSec * 0.88f) * (width * 0.022f)) + (cos(wSec * 0.50f) * (width * 0.010f))) * safeAmp,
+                waveY = ((cos(wSec * 0.82f) * (height * 0.022f)) + (sin(wSec * 1.25f) * (height * 0.008f))) * safeAmp,
+                waveRoll = (sin(wSec * 0.65f) * 2.4f) * safeAmp,
+                pitchX = (cos(wSec * 0.90f) * 4.6f) * safeAmp,
+                yawY = (sin(wSec * 0.75f) * 7.6f) * safeAmp,
+                depthZ = (sin(wSec * 0.85f) * 44f) * safeAmp,
+                cardPitchExtra = sin(wSec * 0.90f) * 5.4f * safeAmp,
+                cardYawExtra = cos(wSec * 0.75f) * 7.8f * safeAmp,
+                zoomDelta = (0.024f * sin(wSec * 0.85f)) * safeAmp
+            )
+            VideoLyricsFloatAnimation.BEAT_PULSE_3D,
+            VideoLyricsFloatAnimation.AUTO_CINEMATIC -> {
+                val pulse = maxOf(smoothBass, smoothChunkBell * 0.65f)
+                FloatPose(
+                    waveX = ((sin(wSec * 1.75f) * (width * 0.017f)) + (cos(wSec * 1.05f) * (width * 0.007f))) * safeAmp,
+                    waveY = ((cos(wSec * 1.60f) * (height * 0.019f)) + (sin(wSec * 2.10f) * (height * 0.007f))) * safeAmp,
+                    waveRoll = ((sin(wSec * 1.45f) * 2.1f) + (pulse * 1.5f * sin(wSec * 1.8f))) * safeAmp,
+                    pitchX = ((sin(wSec * 1.50f) * 4.6f) + (pulse * 4.5f * cos(wSec * 1.5f))) * safeAmp,
+                    yawY = ((cos(wSec * 1.35f) * 7.4f) + (pulse * 5.2f * sin(wSec * 1.3f))) * safeAmp,
+                    depthZ = ((cos(wSec * 1.60f) * 28f) - (pulse * 40f)) * safeAmp,
+                    cardPitchExtra = ((sin(wSec * 1.50f) * 4.8f) + (pulse * 5.2f)) * safeAmp,
+                    cardYawExtra = ((cos(wSec * 1.35f) * 7.2f) - (pulse * 4.2f)) * safeAmp,
+                    zoomDelta = (0.026f * sin(wSec * 1.65f) + pulse * 0.024f) * safeAmp
+                )
+            }
+        }
+    }
 
     private fun updateBassAndSnowState(currentTimeMs: Long, amplitude: Float): Pair<Float, Float> {
         val rawDeltaMs = if (lastFrameTimeMs < 0L) 33L else (currentTimeMs - lastFrameTimeMs)
         val isSeekJump = rawDeltaMs < 0L || rawDeltaMs > 650L
         val dtSec = if (isSeekJump) 0.033f else (rawDeltaMs / 1000f).coerceIn(0.004f, 0.10f)
         lastFrameTimeMs = currentTimeMs
+        lastFrameDtSec = dtSec
+        lastFrameWasSeekJump = isSeekJump
 
         // Two-zone contract from AudioAmplitudeAnalyzer & SilenceDetectorAudioProcessor:
         // Zone 1 [0.10..0.40]: Smooth musical envelope when NO bass kick is present (smooth zoom only)
@@ -413,6 +757,7 @@ class LyricVideoRenderer(
             prevFrameAmplitude = verifiedKick
             runningBassAvg = continuousBass
             smoothedBassHitImpulse = verifiedKick
+            hasSmoothedFloatCam = false
             snowBurstTravelSec = (currentTimeMs / 1000f) * 0.08f
             if (clipStartTimeMs < 0L) {
                 detectedFirstFrameMs = currentTimeMs
@@ -542,31 +887,135 @@ class LyricVideoRenderer(
                 introImpulse = introImpulse
             )
         } else {
-            // SMOOTH_FLOAT ("3D Smooth Float"): Mandatory, customizable 3D wave sway + optional bass pulse
-            val waveX = ((sin(wSec * 1.95f) * (width * 0.0165f)) + (cos(wSec * 1.15f) * (width * 0.0075f))) * ampScale
-            val waveY = ((cos(wSec * 1.75f) * (height * 0.0220f)) + (sin(wSec * 2.35f) * (height * 0.0090f))) * ampScale
-            val waveRot = ((sin(wSec * 1.55f) * 1.85f) + (cos(wSec * 2.15f) * 0.65f)) * ampScale
+            // SMOOTH_FLOAT ("3D Smooth Float"): True 3D perspective camera with seamless cosine crossfades
+            // and critically-damped temporal smoothing so camera motion NEVER glitches or snaps.
+            val cycleStyles = arrayOf(
+                VideoLyricsFloatAnimation.ORBIT_3D,
+                VideoLyricsFloatAnimation.WAVE_CASCADE,
+                VideoLyricsFloatAnimation.DEPTH_ZOOM,
+                VideoLyricsFloatAnimation.PERSPECTIVE_FLIP,
+                VideoLyricsFloatAnimation.PENDULUM_TILT,
+                VideoLyricsFloatAnimation.HORIZON_DRIFT,
+                VideoLyricsFloatAnimation.BEAT_PULSE_3D
+            )
+
+            // Smooth attack-decay envelope (exact 0.0 at chunkAgeMs==0 -> rises smoothly -> settles to 0.0)
+            val smoothChunkBell = if (chunkAgeMs < 1500L) {
+                val attack = 1f - exp(-chunkAgeMs / 85f)
+                val decay = exp(-chunkAgeMs / 260f)
+                (attack * decay * 2.35f).coerceIn(0f, 1f)
+            } else 0f
+
+            val resolvedFloatMode: VideoLyricsFloatAnimation
+            val targetPose: FloatPose
+
+            if (floatAnimation == VideoLyricsFloatAnimation.AUTO_CINEMATIC) {
+                // Smooth 6.0-second cycle with a 1.8-second cosine S-curve crossfade between consecutive styles
+                val segmentSec = 6.0f
+                val fadeSec = 1.8f
+                val elapsedSec = clipElapsedMs / 1000f
+                val rawSlot = (elapsedSec / segmentSec).toInt().coerceAtLeast(0)
+                val inSlotSec = elapsedSec - rawSlot * segmentSec
+                val curMode = cycleStyles[rawSlot % cycleStyles.size]
+                val nextMode = cycleStyles[(rawSlot + 1) % cycleStyles.size]
+
+                val poseA = evaluateFloatPose(curMode, wSec, ampScale, smoothChunkBell, dampedBass)
+                if (inSlotSec > segmentSec - fadeSec) {
+                    val u = ((inSlotSec - (segmentSec - fadeSec)) / fadeSec).coerceIn(0f, 1f)
+                    val s = u * u * (3f - 2f * u) // C1 smoothstep crossfade
+                    val poseB = evaluateFloatPose(nextMode, wSec, ampScale, smoothChunkBell, dampedBass)
+                    targetPose = FloatPose(
+                        waveX = poseA.waveX + (poseB.waveX - poseA.waveX) * s,
+                        waveY = poseA.waveY + (poseB.waveY - poseA.waveY) * s,
+                        waveRoll = poseA.waveRoll + (poseB.waveRoll - poseA.waveRoll) * s,
+                        pitchX = poseA.pitchX + (poseB.pitchX - poseA.pitchX) * s,
+                        yawY = poseA.yawY + (poseB.yawY - poseA.yawY) * s,
+                        depthZ = poseA.depthZ + (poseB.depthZ - poseA.depthZ) * s,
+                        cardPitchExtra = poseA.cardPitchExtra + (poseB.cardPitchExtra - poseA.cardPitchExtra) * s,
+                        cardYawExtra = poseA.cardYawExtra + (poseB.cardYawExtra - poseA.cardYawExtra) * s,
+                        zoomDelta = poseA.zoomDelta + (poseB.zoomDelta - poseA.zoomDelta) * s
+                    )
+                    resolvedFloatMode = if (s >= 0.5f) nextMode else curMode
+                } else {
+                    targetPose = poseA
+                    resolvedFloatMode = curMode
+                }
+            } else {
+                resolvedFloatMode = floatAnimation
+                targetPose = evaluateFloatPose(floatAnimation, wSec, ampScale, smoothChunkBell, dampedBass)
+            }
 
             val bassWaveBoost = if (jedagJedugEnabled) continuousBass * 0.015f else 0f
-            val zoomDelta = ((0.028f * sin(wSec * 1.85f)) + (0.012f * cos(wSec * 1.10f))) * ampScale
-            val smoothZoomWave = 1.0f + (0.028f * ampScale.coerceAtMost(1.8f)) + zoomDelta + bassWaveBoost
+            val smoothZoomWave = 1.0f + (0.025f * ampScale.coerceAtMost(1.6f)) + targetPose.zoomDelta + bassWaveBoost
 
-            val bassShakeX = dampedBass * bassShakeWaveX * (width * 0.0085f)
-            val bassShakeY = dampedBass * bassShakeWaveY * (height * 0.0110f)
-            val bassShakeRot = dampedBass * bassShakeWaveRot * 0.85f
-            val bassZoomPunch = (dampedBass * 0.038f) + (introScaleBoost * 0.75f)
+            // Low-frequency smooth bass recoil (no chaotic high-frequency frame-flipping jitter in 3D!)
+            val bassShakeX = dampedBass * sin(wSec * 2.2f) * (width * 0.0055f)
+            val bassShakeY = dampedBass * cos(wSec * 1.9f) * (height * 0.0070f)
+            val bassShakeRot = dampedBass * sin(wSec * 1.7f) * 0.65f
+            val bassZoomPunch = (dampedBass * 0.032f) + (introScaleBoost * 0.58f)
+            val bassPitchKick = dampedBass * 2.2f * cos(wSec * 1.6f)
+            val bassYawKick = dampedBass * 2.6f * sin(wSec * 1.4f)
+
+            val rawOffsetX = targetPose.waveX + bassShakeX + (introOffsetX * 0.55f)
+            val rawOffsetY = targetPose.waveY + bassShakeY + (introOffsetY * 0.55f)
+            val rawRotDeg = (targetPose.waveRoll + bassShakeRot + (introRot * 0.50f)).coerceIn(-6.5f, 6.5f)
+            val rawScale = (smoothZoomWave + bassZoomPunch).coerceIn(0.94f, 1.24f)
+            val rawPitchX = (targetPose.pitchX + bassPitchKick + introImpulse * 5.5f).coerceIn(-12f, 12f)
+            val rawYawY = (targetPose.yawY + bassYawKick - introImpulse * 6.5f).coerceIn(-14f, 14f)
+            val rawDepthZ = (targetPose.depthZ - introImpulse * 48f).coerceIn(-90f, 90f)
+            val rawCardPitch = targetPose.cardPitchExtra.coerceIn(-12f, 12f)
+            val rawCardYaw = targetPose.cardYawExtra.coerceIn(-14f, 14f)
+
+            // Critically-damped exponential smoothing across frames (eliminates ALL single-frame camera jumps)
+            val smoothAlpha = if (!hasSmoothedFloatCam || lastFrameWasSeekJump) {
+                hasSmoothedFloatCam = true
+                1f
+            } else {
+                (1f - exp(-lastFrameDtSec / 0.14f)).coerceIn(0.08f, 0.45f)
+            }
+
+            smFloatOffsetX += (rawOffsetX - smFloatOffsetX) * smoothAlpha
+            smFloatOffsetY += (rawOffsetY - smFloatOffsetY) * smoothAlpha
+            smFloatRotDeg += (rawRotDeg - smFloatRotDeg) * smoothAlpha
+            smFloatScale += (rawScale - smFloatScale) * smoothAlpha
+            smFloatPitchX += (rawPitchX - smFloatPitchX) * smoothAlpha
+            smFloatYawY += (rawYawY - smFloatYawY) * smoothAlpha
+            smFloatDepthZ += (rawDepthZ - smFloatDepthZ) * smoothAlpha
+            smFloatCardPitchX += (rawCardPitch - smFloatCardPitchX) * smoothAlpha
+            smFloatCardYawY += (rawCardYaw - smFloatCardYawY) * smoothAlpha
+
+            // Smooth glossy light sweep position across the CD/album card (-1..1)
+            val specularSweep = sin(wSec * 1.25f + (smFloatYawY * 0.08f)).coerceIn(-1f, 1f)
+
+            // Boost white glow smoothly on phrase transitions in 3D Smooth Float
+            val floatGlowImpulse = maxOf(
+                zoomShakeGlowImpulse,
+                if (resolvedFloatMode == VideoLyricsFloatAnimation.BEAT_PULSE_3D) {
+                    maxOf(smoothChunkBell * 0.70f, wordImpulse * 0.40f)
+                } else {
+                    smoothChunkBell * 0.38f
+                }
+            ).coerceIn(0f, 1f)
 
             CameraRigState(
-                offsetX = waveX + bassShakeX + (introOffsetX * 0.70f),
-                offsetY = waveY + bassShakeY + (introOffsetY * 0.70f),
-                rotationDeg = waveRot + bassShakeRot + (introRot * 0.70f),
-                scale = (smoothZoomWave + bassZoomPunch).coerceIn(0.92f, 1.32f),
-                chunkImpulse = chunkImpulse * 0.80f,
-                wordImpulse = wordImpulse * 0.70f,
+                offsetX = smFloatOffsetX,
+                offsetY = smFloatOffsetY,
+                rotationDeg = smFloatRotDeg,
+                scale = smFloatScale,
+                chunkImpulse = smoothChunkBell,
+                wordImpulse = wordImpulse,
                 beatImpulse = continuousBass,
                 bassHitImpulse = bassGate,
-                zoomShakeGlowImpulse = zoomShakeGlowImpulse,
-                introImpulse = introImpulse
+                zoomShakeGlowImpulse = floatGlowImpulse,
+                introImpulse = introImpulse,
+                pitchXDeg = smFloatPitchX,
+                yawYDeg = smFloatYawY,
+                depthZ = smFloatDepthZ,
+                cardPitchXDeg = smFloatCardPitchX,
+                cardYawYDeg = smFloatCardYawY,
+                specularSweep = specularSweep,
+                activeFloatMode = resolvedFloatMode,
+                floatPhaseSec = wSec
             )
         }
     }
@@ -589,11 +1038,33 @@ class LyricVideoRenderer(
         // Update real-time bass transient & snow burst state
         val (continuousBass, bassHitImpulse) = updateBassAndSnowState(currentTimeMs, amplitude)
 
+        // Dedicated full-frame renderer for LyricsCode Style (dark IDE JS lyrics + red block cursor + vector art)
+        if (cardStyle == VideoLyricsCardStyle.LYRICS_CODE) {
+            lyricsCodeRenderer.renderFrame(
+                canvas = canvas,
+                currentTimeMs = currentTimeMs,
+                amplitude = amplitude,
+                bassHitImpulse = bassHitImpulse,
+                lyrics = lyrics,
+                songTitle = songTitle,
+                songArtist = songArtist,
+                jedagJedugEnabled = jedagJedugEnabled,
+                snowEnabled = snowEnabled
+            )
+            canvas.restoreToCount(frameSaveCount)
+            return
+        }
+
         // Compute 3D Camera Rig state
         val cam = computeCameraRig(currentTimeMs, amplitude, lyrics, continuousBass, bassHitImpulse)
 
         // 1. Atmospheric Dark Background (with optional Snow Particles when snowEnabled == true)
         renderSnowParticlesBackground(canvas, currentTimeMs, cam)
+
+        // 1b. Soft 3D Depth Bokeh Orbs & Luminous Aurora Rim for 3D Smooth Float
+        if (effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT) {
+            renderSmoothFloatAtmosphere(canvas, currentTimeMs, cam)
+        }
 
         // Apply whole-scene 3D camera transform
         val sceneSave = canvas.save()
@@ -601,8 +1072,22 @@ class LyricVideoRenderer(
             val pivotX = width * 0.52f
             val pivotY = height * 0.50f
             canvas.translate(cam.offsetX, cam.offsetY)
-            canvas.rotate(cam.rotationDeg, pivotX, pivotY)
-            canvas.scale(cam.scale, cam.scale, pivotX, pivotY)
+            if (effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT) {
+                apply3DPerspective(
+                    canvas = canvas,
+                    pivotX = pivotX,
+                    pivotY = pivotY,
+                    rotXDeg = cam.pitchXDeg,
+                    rotYDeg = cam.yawYDeg,
+                    rotZDeg = cam.rotationDeg,
+                    depthZ = cam.depthZ,
+                    cameraDistanceZ = -16f
+                )
+                canvas.scale(cam.scale, cam.scale, pivotX, pivotY)
+            } else {
+                canvas.rotate(cam.rotationDeg, pivotX, pivotY)
+                canvas.scale(cam.scale, cam.scale, pivotX, pivotY)
+            }
         }
 
         // 2. Render Card / Cover Art / CD Jewel Case if visible
@@ -656,21 +1141,34 @@ class LyricVideoRenderer(
             }
 
             // 3D depth parallax wave on the CD case so it floats with natural depth separation
+            val parallaxFactorX = if (effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT) 0.34f else 0.22f
+            val parallaxFactorY = if (effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT) 0.34f else 0.24f
             val parallaxX = if (effectStyle != VideoLyricsEffectStyle.STATIC_CLASSIC) {
-                cam.offsetX * 0.22f
+                cam.offsetX * parallaxFactorX
             } else 0f
             val parallaxY = if (effectStyle != VideoLyricsEffectStyle.STATIC_CLASSIC) {
-                -cam.offsetY * 0.24f + (cam.introImpulse * height * 0.022f)
+                -cam.offsetY * parallaxFactorY + (cam.introImpulse * height * 0.022f)
             } else 0f
             val dynamicCardRot = cardRotation + if (effectStyle != VideoLyricsEffectStyle.STATIC_CLASSIC) {
                 -cam.rotationDeg * 0.25f
             } else 0f
             val dynamicCardScale = cardScale * if (effectStyle != VideoLyricsEffectStyle.STATIC_CLASSIC) {
-                1.0f + (cam.bassHitImpulse * cam.bassHitImpulse * 0.026f) + (cam.beatImpulse * 0.010f)
+                1.0f + (cam.bassHitImpulse * cam.bassHitImpulse * 0.028f) + (cam.beatImpulse * 0.012f)
             } else 1.0f
 
             canvas.translate(clampedOffsetX + parallaxX, clampedOffsetY + parallaxY)
-            if (dynamicCardRot != 0f) {
+            if (effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT) {
+                apply3DPerspective(
+                    canvas = canvas,
+                    pivotX = discCenterX,
+                    pivotY = discCenterY,
+                    rotXDeg = cam.cardPitchXDeg,
+                    rotYDeg = cam.cardYawYDeg,
+                    rotZDeg = dynamicCardRot,
+                    depthZ = -cam.depthZ * 0.22f,
+                    cameraDistanceZ = -14f
+                )
+            } else if (dynamicCardRot != 0f) {
                 canvas.rotate(dynamicCardRot, discCenterX, discCenterY)
             }
             if (dynamicCardScale != 1.0f) {
@@ -679,11 +1177,24 @@ class LyricVideoRenderer(
 
             if (cardStyle == VideoLyricsCardStyle.NORMAL) {
                 renderNormalCard(canvas, songTitle, songArtist, currentTimeMs, amplitude, cam)
+                if (effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT) {
+                    val cardSize = discRadius * 1.82f
+                    val sheenRect = RectF(
+                        discCenterX - cardSize / 2f,
+                        discCenterY - cardSize * 0.62f,
+                        discCenterX + cardSize / 2f,
+                        discCenterY - cardSize * 0.62f + cardSize
+                    )
+                    render3DCardSpecularSheen(canvas, sheenRect, height * 0.035f, cam)
+                }
             } else {
                 renderCaseAmbientGlow(canvas, cam)
                 renderSpinningDisc(canvas, currentTimeMs, cam)
                 renderSpindleHub(canvas)
                 renderJewelCase(canvas)
+                if (effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT) {
+                    render3DCardSpecularSheen(canvas, caseRect, height * 0.016f, cam)
+                }
                 renderCrownAccent(canvas, cam)
                 renderBrandText(canvas, cam)
                 renderArtistHandle(canvas)
@@ -693,7 +1204,7 @@ class LyricVideoRenderer(
             canvas.restoreToCount(saveCount)
         }
 
-        // 3. Render Lyrics (Kinetic Pop + Motion Blur in KINETIC_SHAKE, or Smooth/Classic)
+        // 3. Render Lyrics (Kinetic Pop + Motion Blur in KINETIC_SHAKE, or 3D Smooth Float / Classic)
         if (effectStyle == VideoLyricsEffectStyle.KINETIC_SHAKE) {
             renderKineticLyrics(canvas, currentTimeMs, lyrics, songTitle, songArtist, cam)
         } else {
@@ -711,6 +1222,109 @@ class LyricVideoRenderer(
         }
 
         canvas.restoreToCount(frameSaveCount)
+    }
+
+    /**
+     * Renders floating 3D parallax bokeh orbs and soft ambient aurora glow for 3D Smooth Float.
+     */
+    private fun renderSmoothFloatAtmosphere(
+        canvas: Canvas,
+        currentTimeMs: Long,
+        cam: CameraRigState
+    ) {
+        val tSec = currentTimeMs / 1000f
+        val energy = (0.30f + cam.beatImpulse * 0.42f + cam.bassHitImpulse * 0.45f).coerceIn(0.25f, 1.0f)
+
+        // Subtle luminous atmospheric aurora behind the floating CD/card plane
+        val auroraCx = discCenterX + sin(cam.floatPhaseSec * 0.75f) * (width * 0.06f)
+        val auroraCy = discCenterY + cos(cam.floatPhaseSec * 0.65f) * (height * 0.07f)
+        val auroraR = width * (0.42f + 0.06f * energy)
+        val (tarR, tarG, tarB) = when (cam.activeFloatMode) {
+            VideoLyricsFloatAnimation.BEAT_PULSE_3D -> Triple(140f, 210f, 255f)
+            VideoLyricsFloatAnimation.HORIZON_DRIFT -> Triple(185f, 160f, 255f)
+            VideoLyricsFloatAnimation.WAVE_CASCADE -> Triple(130f, 225f, 225f)
+            VideoLyricsFloatAnimation.PERSPECTIVE_FLIP -> Triple(225f, 200f, 255f)
+            else -> Triple(185f, 215f, 250f)
+        }
+        val colorLerp = if (lastFrameWasSeekJump) 1f else 0.06f
+        smAuroraR += (tarR - smAuroraR) * colorLerp
+        smAuroraG += (tarG - smAuroraG) * colorLerp
+        smAuroraB += (tarB - smAuroraB) * colorLerp
+        val ar = smAuroraR.toInt().coerceIn(0, 255)
+        val ag = smAuroraG.toInt().coerceIn(0, 255)
+        val ab = smAuroraB.toInt().coerceIn(0, 255)
+        val auroraAlpha = (energy * 44f).toInt().coerceIn(10, 62)
+
+        if (!softGlowSprite.isRecycled) {
+            val auroraRgb = Color.rgb(ar, ag, ab)
+            if (auroraRgb != lastAuroraTintColor || cachedAuroraFilter == null) {
+                lastAuroraTintColor = auroraRgb
+                cachedAuroraFilter = LightingColorFilter(auroraRgb, 0)
+            }
+            floatOrbPaint.colorFilter = cachedAuroraFilter
+            floatOrbPaint.alpha = auroraAlpha
+            reusableGlowRect.set(auroraCx - auroraR, auroraCy - auroraR, auroraCx + auroraR, auroraCy + auroraR)
+            canvas.drawBitmap(softGlowSprite, null, reusableGlowRect, floatOrbPaint)
+
+            // Floating 3D depth-separated luminous bokeh light motes using pre-baked glow sprite
+            for (idx in floatDepthOrbs.indices) {
+                val orb = floatDepthOrbs[idx]
+                val baseX = orb.xFrac * width + sin(tSec * orb.speedX + orb.phase) * (width * 0.035f)
+                val baseY = orb.yFrac * height + cos(tSec * orb.speedY + orb.phase) * (height * 0.045f)
+                val ox = baseX - (cam.offsetX * orb.depthLayer * 0.75f) - (cam.yawYDeg * orb.depthLayer * 2.2f)
+                val oy = baseY - (cam.offsetY * orb.depthLayer * 0.75f) + (cam.pitchXDeg * orb.depthLayer * 1.9f)
+                val radius = height * orb.radiusFrac * (0.90f + 0.28f * energy)
+                val twinkle = 0.55f + 0.45f * sin(tSec * (1.4f + orb.speedX) + orb.phase)
+                val alpha = (twinkle * (24f + 34f * energy)).toInt().coerceIn(6, 78)
+
+                floatOrbPaint.colorFilter = orbColorFilters[idx and 3]
+                floatOrbPaint.alpha = alpha
+                reusableGlowRect.set(ox - radius, oy - radius, ox + radius, oy + radius)
+                canvas.drawBitmap(softGlowSprite, null, reusableGlowRect, floatOrbPaint)
+            }
+            floatOrbPaint.colorFilter = null
+            floatOrbPaint.alpha = 255
+        }
+    }
+
+    /**
+     * Renders a glossy diagonal 3D glass specular reflection sweeping across the cover card / CD case
+     * synchronized with the 3D camera yaw & pitch tilt angle.
+     */
+    private fun render3DCardSpecularSheen(
+        canvas: Canvas,
+        bounds: RectF,
+        cornerRadius: Float,
+        cam: CameraRigState
+    ) {
+        val sheenIntensity = (0.14f + abs(cam.yawYDeg) * 0.012f + cam.zoomShakeGlowImpulse * 0.16f)
+            .coerceIn(0.10f, 0.38f)
+        val save = canvas.save()
+        sheenClipPath.rewind()
+        sheenClipPath.addRoundRect(bounds, cornerRadius, cornerRadius, Path.Direction.CW)
+        canvas.clipPath(sheenClipPath)
+
+        val sweepCenter = bounds.centerX() + (cam.specularSweep * bounds.width() * 0.82f)
+        val bandHalfW = bounds.width() * 0.34f
+        val peakAlpha = (sheenIntensity * 255f).toInt().coerceIn(0, 105)
+        specularSheenPaint.shader = LinearGradient(
+            sweepCenter - bandHalfW,
+            bounds.top,
+            sweepCenter + bandHalfW,
+            bounds.bottom,
+            intArrayOf(
+                Color.TRANSPARENT,
+                Color.argb((peakAlpha * 0.45f).toInt(), 220, 238, 255),
+                Color.argb(peakAlpha, 255, 255, 255),
+                Color.argb((peakAlpha * 0.40f).toInt(), 220, 238, 255),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0f, 0.32f, 0.50f, 0.68f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(bounds, specularSheenPaint)
+        specularSheenPaint.shader = null
+        canvas.restoreToCount(save)
     }
 
     /**
@@ -867,21 +1481,17 @@ class LyricVideoRenderer(
         if (effectStyle == VideoLyricsEffectStyle.STATIC_CLASSIC) return
         val glowIntensity = (0.22f + cam.chunkImpulse * 0.35f + cam.beatImpulse * 0.20f).coerceIn(0.15f, 0.70f)
         val glowRadius = discRadius * 1.48f
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                discCenterX,
-                discCenterY,
-                glowRadius,
-                intArrayOf(
-                    Color.argb((glowIntensity * 95).toInt(), 255, 255, 255),
-                    Color.argb((glowIntensity * 40).toInt(), 220, 230, 255),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0.45f, 0.78f, 1.0f),
-                Shader.TileMode.CLAMP
+        if (!softGlowSprite.isRecycled) {
+            caseGlowPaint.colorFilter = null
+            caseGlowPaint.alpha = (glowIntensity * 95f).toInt().coerceIn(0, 255)
+            reusableGlowRect.set(
+                discCenterX - glowRadius,
+                discCenterY - glowRadius,
+                discCenterX + glowRadius,
+                discCenterY + glowRadius
             )
+            canvas.drawBitmap(softGlowSprite, null, reusableGlowRect, caseGlowPaint)
         }
-        canvas.drawCircle(discCenterX, discCenterY, glowRadius, glowPaint)
     }
 
     /**
@@ -893,64 +1503,19 @@ class LyricVideoRenderer(
 
         val crownCx = caseRect.right - (height * 0.008f)
         val crownCy = caseRect.top - (height * 0.008f)
-        val crownW = height * 0.088f
-        val crownH = height * 0.062f
 
         canvas.save()
         canvas.translate(crownCx, crownCy)
         canvas.rotate(28f + cam.chunkImpulse * 6f)
 
-        val path = Path().apply {
-            // Base of crown
-            moveTo(-crownW * 0.42f, crownH * 0.35f)
-            lineTo(crownW * 0.42f, crownH * 0.35f)
-            // Right outer spike
-            lineTo(crownW * 0.52f, -crownH * 0.25f)
-            // Right valley
-            lineTo(crownW * 0.18f, crownH * 0.08f)
-            // Center tall spike
-            lineTo(0f, -crownH * 0.52f)
-            // Left valley
-            lineTo(-crownW * 0.18f, crownH * 0.08f)
-            // Left outer spike
-            lineTo(-crownW * 0.52f, -crownH * 0.25f)
-            close()
-        }
-
-        val crownFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                -crownW * 0.5f, -crownH * 0.5f,
-                crownW * 0.5f, crownH * 0.4f,
-                intArrayOf(
-                    Color.argb(230, 255, 255, 255),
-                    Color.argb(175, 190, 205, 225),
-                    Color.argb(135, 120, 140, 165)
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            style = Paint.Style.FILL
-            setShadowLayer(14f, 0f, 0f, Color.argb(180, 255, 255, 255))
-        }
-        canvas.drawPath(path, crownFillPaint)
-
-        val crownStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 2.2f
-        }
-        canvas.drawPath(path, crownStrokePaint)
+        canvas.drawPath(crownPath, crownFillPaint)
+        canvas.drawPath(crownPath, crownStrokePaint)
 
         // Crown tip pearls
-        val tipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL
-            setShadowLayer(8f, 0f, 0f, Color.WHITE)
-        }
         val pearlR = height * 0.0055f
-        canvas.drawCircle(-crownW * 0.52f, -crownH * 0.25f, pearlR, tipPaint)
-        canvas.drawCircle(0f, -crownH * 0.52f, pearlR * 1.15f, tipPaint)
-        canvas.drawCircle(crownW * 0.52f, -crownH * 0.25f, pearlR, tipPaint)
+        canvas.drawCircle(-crownW * 0.52f, -crownH * 0.25f, pearlR, crownTipPaint)
+        canvas.drawCircle(0f, -crownH * 0.52f, pearlR * 1.15f, crownTipPaint)
+        canvas.drawCircle(crownW * 0.52f, -crownH * 0.25f, pearlR, crownTipPaint)
 
         canvas.restore()
     }
@@ -964,22 +1529,21 @@ class LyricVideoRenderer(
         val cx = width / 2f
         val cy = height / 2f
         val outerR = width * 0.68f
-        val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                cx,
-                cy,
-                outerR,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    Color.TRANSPARENT,
-                    Color.argb((pulse * 48).toInt(), 210, 220, 235),
-                    Color.argb(165, 0, 0, 0)
-                ),
-                floatArrayOf(0f, 0.72f, 0.90f, 1.0f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), edgePaint)
+        edgeGlowPaint.shader = RadialGradient(
+            cx,
+            cy,
+            outerR,
+            intArrayOf(
+                Color.TRANSPARENT,
+                Color.TRANSPARENT,
+                Color.argb((pulse * 48).toInt(), 210, 220, 235),
+                Color.argb(165, 0, 0, 0)
+            ),
+            floatArrayOf(0f, 0.72f, 0.90f, 1.0f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), edgeGlowPaint)
+        edgeGlowPaint.shader = null
     }
 
     private fun renderNormalCard(
@@ -999,52 +1563,48 @@ class LyricVideoRenderer(
         val cardTop = cy - (cardSize * 0.62f)
         val cardRight = cardLeft + cardSize
         val cardBottom = cardTop + cardSize
-        val cardRect = RectF(cardLeft, cardTop, cardRight, cardBottom)
+        normalCardRect.set(cardLeft, cardTop, cardRight, cardBottom)
 
-        // 1. Soft Glow / Shadow behind cover
-        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#40000000")
-            val glowColor = if (effectStyle != VideoLyricsEffectStyle.STATIC_CLASSIC) {
-                Color.argb((90 + cam.chunkImpulse * 90).toInt().coerceAtMost(220), 255, 255, 255)
-            } else {
-                Color.parseColor("#C0000000")
-            }
-            setShadowLayer(26f, 0f, 6f, glowColor)
+        // 1. Soft Glow / Shadow behind cover (pre-baked radial halo avoids expensive full-card CPU blur)
+        if (effectStyle != VideoLyricsEffectStyle.STATIC_CLASSIC && !softGlowSprite.isRecycled) {
+            val haloExpand = cardSize * 0.26f
+            normalCardShadowPaint.colorFilter = null
+            normalCardShadowPaint.alpha = (75 + cam.chunkImpulse * 75).toInt().coerceIn(0, 195)
+            reusableGlowRect.set(
+                cardLeft - haloExpand,
+                cardTop - haloExpand,
+                cardRight + haloExpand,
+                cardBottom + haloExpand
+            )
+            canvas.drawBitmap(softGlowSprite, null, reusableGlowRect, normalCardShadowPaint)
         }
-        canvas.drawRoundRect(cardRect, cardCornerRadius, cardCornerRadius, shadowPaint)
 
         // 2. Draw Rounded Album Art Cover
         val cover = cachedSourceCover
         if (cover != null && !cover.isRecycled) {
             canvas.save()
-            val clipPath = Path().apply {
-                addRoundRect(cardRect, cardCornerRadius, cardCornerRadius, Path.Direction.CW)
-            }
-            canvas.clipPath(clipPath)
+            normalCardClipPath.rewind()
+            normalCardClipPath.addRoundRect(normalCardRect, cardCornerRadius, cardCornerRadius, Path.Direction.CW)
+            canvas.clipPath(normalCardClipPath)
             val minDim = minOf(cover.width, cover.height)
             val cropX = (cover.width - minDim) / 2
             val cropY = (cover.height - minDim) / 2
-            val srcRect = Rect(cropX, cropY, cropX + minDim, cropY + minDim)
-            canvas.drawBitmap(cover, srcRect, cardRect, null)
+            normalCardSrcRect.set(cropX, cropY, cropX + minDim, cropY + minDim)
+            canvas.drawBitmap(cover, normalCardSrcRect, normalCardRect, null)
             canvas.restore()
         } else {
-            val placeholderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
+            if (normalCardPlaceholderPaint.shader == null) {
+                normalCardPlaceholderPaint.shader = LinearGradient(
                     cardLeft, cardTop, cardRight, cardBottom,
                     Color.parseColor("#1E293B"), Color.parseColor("#0F172A"),
                     Shader.TileMode.CLAMP
                 )
             }
-            canvas.drawRoundRect(cardRect, cardCornerRadius, cardCornerRadius, placeholderPaint)
+            canvas.drawRoundRect(normalCardRect, cardCornerRadius, cardCornerRadius, normalCardPlaceholderPaint)
         }
 
         // 3. Subtle stroke border around cover
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(75, 255, 255, 255)
-            style = Paint.Style.STROKE
-            strokeWidth = 2.5f
-        }
-        canvas.drawRoundRect(cardRect, cardCornerRadius, cardCornerRadius, borderPaint)
+        canvas.drawRoundRect(normalCardRect, cardCornerRadius, cardCornerRadius, normalCardBorderPaint)
 
         // 3b. @BeatlesMusic Brand Tag above cover
         val tagText = when {
@@ -1055,38 +1615,25 @@ class LyricVideoRenderer(
         canvas.drawText(tagText, cx, cardTop - (height * 0.026f), brandPaint)
 
         // 4. Song Title below cover
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = height * 0.046f
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-            setShadowLayer(10f, 0f, 2f, Color.argb(150, 255, 255, 255))
-        }
         val maxTextWidth = cardSize * 1.15f
         var displayTitle = songTitle
-        while (titlePaint.measureText("$displayTitle…") > maxTextWidth && displayTitle.isNotEmpty()) {
+        while (normalCardTitlePaint.measureText("$displayTitle…") > maxTextWidth && displayTitle.isNotEmpty()) {
             displayTitle = displayTitle.dropLast(1).trimEnd()
         }
         if (displayTitle.length < songTitle.length) displayTitle = "$displayTitle…"
 
         val titleY = cardBottom + (height * 0.052f)
-        canvas.drawText(displayTitle, cx, titleY, titlePaint)
+        canvas.drawText(displayTitle, cx, titleY, normalCardTitlePaint)
 
         // 5. Artist Name below song title
-        val artistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(205, 203, 213, 225)
-            textSize = height * 0.035f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            textAlign = Paint.Align.CENTER
-        }
         var displayArtist = if (songArtist.isNotBlank()) songArtist else "Beatles"
-        while (artistPaint.measureText("$displayArtist…") > maxTextWidth && displayArtist.isNotEmpty()) {
+        while (normalCardArtistPaint.measureText("$displayArtist…") > maxTextWidth && displayArtist.isNotEmpty()) {
             displayArtist = displayArtist.dropLast(1).trimEnd()
         }
         if (displayArtist.length < songArtist.length) displayArtist = "$displayArtist…"
 
         val artistY = titleY + (height * 0.040f)
-        canvas.drawText(displayArtist, cx, artistY, artistPaint)
+        canvas.drawText(displayArtist, cx, artistY, normalCardArtistPaint)
 
         // 6. Sleek Audio Waveform below artist
         val waveBaseY = artistY + (height * 0.050f)
@@ -1328,25 +1875,23 @@ class LyricVideoRenderer(
 
         // Subtle glowing horizontal baseline under the CD case
         val lineHalfW = totalVisualizerWidth * (0.42f + 0.14f * bassBoost)
-        val baselinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                discCenterX - lineHalfW, centerY,
-                discCenterX + lineHalfW, centerY,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    Color.argb((65 + 115 * glowFlash).toInt().coerceIn(0, 210), 255, 255, 255),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            style = Paint.Style.STROKE
-            strokeWidth = 2.2f
-        }
+        baselinePaint.shader = LinearGradient(
+            discCenterX - lineHalfW, centerY,
+            discCenterX + lineHalfW, centerY,
+            intArrayOf(
+                Color.TRANSPARENT,
+                Color.argb((65 + 115 * glowFlash).toInt().coerceIn(0, 210), 255, 255, 255),
+                Color.TRANSPARENT
+            ),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
         canvas.drawLine(discCenterX - lineHalfW, centerY, discCenterX + lineHalfW, centerY, baselinePaint)
 
         val midIndex = barCount / 2
         val tSec = currentTimeMs / 1000.0
+        val halfBarW = barWidth * 0.5f
+        val cornerR = halfBarW
 
         for (i in 0 until barCount) {
             val bx = startX + (i * barSpacing)
@@ -1367,26 +1912,27 @@ class LyricVideoRenderer(
                 ).coerceIn(0.08f, 1.0f)
 
             val barH = minBarH + (bandEnergy * (maxBarH - minBarH))
-            val halfH = barH / 2f
-            val rect = RectF(bx - barWidth / 2f, centerY - halfH, bx + barWidth / 2f, centerY + halfH)
-            val cornerR = barWidth / 2f
+            val halfH = barH * 0.5f
+            bassBarRect.set(bx - halfBarW, centerY - halfH, bx + halfBarW, centerY + halfH)
 
-            // Brief white neon bloom on bass hits
+            // Fast soft outer glow halo on bass hits (zero per-bar Gaussian shadow blur overhead)
             if (glowFlash > 0.06f && subBassWeight + midBandWeight > 0.35f) {
-                val glowAlpha = (glowFlash * (110 + 95 * subBassWeight)).toInt().coerceIn(0, 210)
+                val glowPadX = halfBarW * (0.95f + 0.85f * glowFlash)
+                val glowPadY = halfBarW * (1.25f + 1.15f * glowFlash)
+                val glowAlpha = (glowFlash * (52f + 56f * subBassWeight)).toInt().coerceIn(0, 125)
                 bassBarGlowPaint.alpha = glowAlpha
-                bassBarGlowPaint.setShadowLayer(
-                    12f + 12f * glowFlash,
-                    0f,
-                    0f,
-                    Color.argb(glowAlpha, 255, 255, 255)
+                bassBarGlowRect.set(
+                    bassBarRect.left - glowPadX,
+                    bassBarRect.top - glowPadY,
+                    bassBarRect.right + glowPadX,
+                    bassBarRect.bottom + glowPadY
                 )
-                canvas.drawRoundRect(rect, cornerR, cornerR, bassBarGlowPaint)
+                canvas.drawRoundRect(bassBarGlowRect, cornerR + glowPadX, cornerR + glowPadX, bassBarGlowPaint)
             }
 
             val barAlpha = (165 + (90 * bandEnergy) + (45 * glowFlash)).toInt().coerceIn(130, 255)
             bassBarPaint.alpha = barAlpha
-            canvas.drawRoundRect(rect, cornerR, cornerR, bassBarPaint)
+            canvas.drawRoundRect(bassBarRect, cornerR, cornerR, bassBarPaint)
         }
     }
 
@@ -2099,22 +2645,134 @@ class LyricVideoRenderer(
                 lyricsActivePaint.textSize = effectiveTextSize
                 lyricsUpcomingPaint.textSize = effectiveTextSize
 
-                // Brief white glow ONLY during zoom/bass shake in SMOOTH_FLOAT / KINETIC_SHAKE
+                val isSmoothFloat = effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT
+                val floatMode = cam.activeFloatMode
+                val lineEntryImpulse = cam.chunkImpulse.coerceIn(0f, 1f)
+
+                // Entry 3D block transform for SMOOTH_FLOAT (3D Perspective Flip / Dolly Emergence / Horizon Drift)
+                val activeBlockSave = canvas.save()
+                if (isSmoothFloat) {
+                    val blockPivotX = lyricsX + lyricsOffsetX + (getAvailableLyricsWidth() * 0.35f)
+                    when (floatMode) {
+                        VideoLyricsFloatAnimation.PERSPECTIVE_FLIP -> {
+                            val flipAngleX = -16f * lineEntryImpulse
+                            val flipAngleY = 7f * lineEntryImpulse
+                            apply3DPerspective(
+                                canvas = canvas,
+                                pivotX = blockPivotX,
+                                pivotY = centerY,
+                                rotXDeg = flipAngleX,
+                                rotYDeg = flipAngleY,
+                                depthZ = 24f * lineEntryImpulse,
+                                cameraDistanceZ = -15f
+                            )
+                        }
+                        VideoLyricsFloatAnimation.DEPTH_ZOOM -> {
+                            val dollyScale = 1.0f + (0.032f * (1f - lineEntryImpulse)) + (cam.beatImpulse * 0.016f)
+                            canvas.scale(dollyScale, dollyScale, blockPivotX, centerY)
+                            apply3DPerspective(
+                                canvas = canvas,
+                                pivotX = blockPivotX,
+                                pivotY = centerY,
+                                rotXDeg = 4f * lineEntryImpulse,
+                                rotYDeg = -4f * sin(cam.floatPhaseSec * 1.0f),
+                                depthZ = -14f + (28f * lineEntryImpulse),
+                                cameraDistanceZ = -15f
+                            )
+                        }
+                        VideoLyricsFloatAnimation.ORBIT_3D -> {
+                            apply3DPerspective(
+                                canvas = canvas,
+                                pivotX = blockPivotX,
+                                pivotY = centerY,
+                                rotXDeg = -cam.pitchXDeg * 0.28f,
+                                rotYDeg = -cam.yawYDeg * 0.32f,
+                                depthZ = -14f,
+                                cameraDistanceZ = -15f
+                            )
+                        }
+                        VideoLyricsFloatAnimation.HORIZON_DRIFT -> {
+                            val driftX = sin(cam.floatPhaseSec * 1.0f) * (effectiveTextSize * 0.10f)
+                            val driftY = cos(cam.floatPhaseSec * 0.88f) * (effectiveTextSize * 0.08f)
+                            canvas.translate(driftX, driftY)
+                            apply3DPerspective(
+                                canvas = canvas,
+                                pivotX = blockPivotX,
+                                pivotY = centerY,
+                                rotXDeg = cos(cam.floatPhaseSec * 0.85f) * 3.8f,
+                                rotYDeg = sin(cam.floatPhaseSec * 0.75f) * 5.8f,
+                                depthZ = -12f,
+                                cameraDistanceZ = -15f
+                            )
+                        }
+                        VideoLyricsFloatAnimation.BEAT_PULSE_3D -> {
+                            val pulseScale = 1.0f + (cam.bassHitImpulse * 0.032f) + (lineEntryImpulse * 0.025f)
+                            canvas.scale(pulseScale, pulseScale, blockPivotX, centerY)
+                            apply3DPerspective(
+                                canvas = canvas,
+                                pivotX = blockPivotX,
+                                pivotY = centerY,
+                                rotXDeg = (lineEntryImpulse * -9f) + (cam.bassHitImpulse * 3.5f),
+                                rotYDeg = sin(cam.floatPhaseSec * 1.5f) * 4.8f,
+                                depthZ = -16f * cam.bassHitImpulse,
+                                cameraDistanceZ = -15f
+                            )
+                        }
+                        else -> {
+                            apply3DPerspective(
+                                canvas = canvas,
+                                pivotX = blockPivotX,
+                                pivotY = centerY,
+                                rotXDeg = -cam.pitchXDeg * 0.24f,
+                                rotYDeg = -cam.yawYDeg * 0.26f,
+                                depthZ = -12f,
+                                cameraDistanceZ = -15f
+                            )
+                        }
+                    }
+                }
+
+                // Glow intensity: crisp white/ice-cyan aura in 3D Smooth Float + zoom/bass glow
                 val glowFlash = if (effectStyle != VideoLyricsEffectStyle.STATIC_CLASSIC) {
                     cam.zoomShakeGlowImpulse
                 } else 0f
 
                 val activeWordPaint = Paint(lyricsActivePaint).apply {
                     this.alpha = curAlpha
-                    if (glowFlash > 0.06f) {
+                    if (isSmoothFloat && floatMode == VideoLyricsFloatAnimation.BEAT_PULSE_3D) {
+                        val neonStrength = (0.45f + glowFlash * 0.55f).coerceIn(0f, 1f)
                         setShadowLayer(
-                            14f + 22f * glowFlash,
+                            16f + 26f * neonStrength,
+                            0f,
+                            0f,
+                            Color.argb((curAlpha * neonStrength).toInt().coerceIn(0, 255), 185, 232, 255)
+                        )
+                    } else if (glowFlash > 0.06f) {
+                        setShadowLayer(
+                            14f + 24f * glowFlash,
                             0f,
                             0f,
                             Color.argb((curAlpha * glowFlash * 0.95f).toInt().coerceIn(0, 255), 255, 255, 255)
                         )
+                    } else if (isSmoothFloat) {
+                        val shadowR = (14f * alpha).coerceAtLeast(0f)
+                        if (shadowR >= 0.5f) {
+                            setShadowLayer(
+                                shadowR,
+                                0f,
+                                0f,
+                                Color.argb((curAlpha * 0.42f).toInt().coerceIn(0, 140), 225, 240, 255)
+                            )
+                        } else {
+                            clearShadowLayer()
+                        }
                     } else {
-                        setShadowLayer(12f * alpha, 0f, 3f, Color.parseColor("#A0000000"))
+                        val shadowR = (12f * alpha).coerceAtLeast(0f)
+                        if (shadowR >= 0.5f) {
+                            setShadowLayer(shadowR, 0f, 3f, Color.parseColor("#A0000000"))
+                        } else {
+                            clearShadowLayer()
+                        }
                     }
                 }
                 val upcomingWordPaint = Paint(lyricsUpcomingPaint).apply {
@@ -2122,17 +2780,85 @@ class LyricVideoRenderer(
                 }
                 val spW = lyricsActivePaint.measureText(" ")
 
+                var globalWordIdx = 0
                 for (line in lines) {
                     var curX = lyricsX + lyricsOffsetX
                     for (tw in line) {
                         val wordWidth = lyricsActivePaint.measureText(tw.text)
                         val p = tw.progressAt(currentTimeMs)
+
+                        // Per-word 3D floating motion & buoyant emphasis in SMOOTH_FLOAT
+                        var wordLiftY = 0f
+                        var wordScale = 1f
+                        var wordTiltDeg = 0f
+                        var wordGhostShiftY = 0f
+
+                        if (isSmoothFloat) {
+                            val activeWordBell = if (p in 0.001f..0.999f) sin(p * Math.PI.toFloat()) else 0f
+                            val wavePhase = (cam.floatPhaseSec * 3.0f) - (globalWordIdx * 0.58f)
+                            when (floatMode) {
+                                VideoLyricsFloatAnimation.WAVE_CASCADE -> {
+                                    wordLiftY = (sin(wavePhase) * effectiveTextSize * 0.14f) -
+                                        (activeWordBell * effectiveTextSize * 0.16f)
+                                    wordScale = 1.0f + (activeWordBell * 0.10f) + (if (p >= 1f) 0.02f else 0f)
+                                    wordTiltDeg = cos(wavePhase) * 2.4f
+                                    wordGhostShiftY = activeWordBell * effectiveTextSize * 0.12f
+                                }
+                                VideoLyricsFloatAnimation.PENDULUM_TILT -> {
+                                    wordLiftY = (sin(wavePhase * 0.85f) * effectiveTextSize * 0.10f) -
+                                        (activeWordBell * effectiveTextSize * 0.11f)
+                                    wordScale = 1.0f + (activeWordBell * 0.08f)
+                                    wordTiltDeg = sin(cam.floatPhaseSec * 1.75f - globalWordIdx * 0.25f) * 2.8f
+                                }
+                                VideoLyricsFloatAnimation.PERSPECTIVE_FLIP -> {
+                                    val wordAge = (currentTimeMs - tw.startMs).coerceAtLeast(0L)
+                                    val pop = if (currentTimeMs >= tw.startMs) exp(-wordAge / 110f) else 0f
+                                    wordLiftY = (lineEntryImpulse * effectiveTextSize * 0.22f) - (activeWordBell * effectiveTextSize * 0.09f)
+                                    wordScale = 1.0f + (pop * 0.10f) + (activeWordBell * 0.05f)
+                                    wordGhostShiftY = maxOf(lineEntryImpulse, pop * 0.7f) * effectiveTextSize * 0.20f
+                                }
+                                VideoLyricsFloatAnimation.BEAT_PULSE_3D -> {
+                                    wordLiftY = -(activeWordBell * effectiveTextSize * 0.14f) -
+                                        (cam.bassHitImpulse * effectiveTextSize * 0.06f)
+                                    wordScale = 1.0f + (activeWordBell * 0.11f) + (cam.bassHitImpulse * 0.04f)
+                                    wordGhostShiftY = maxOf(activeWordBell * 0.6f, cam.bassHitImpulse) * effectiveTextSize * 0.14f
+                                }
+                                else -> {
+                                    // Subtle organic buoyancy for ORBIT_3D / DEPTH_ZOOM / HORIZON_DRIFT
+                                    wordLiftY = (sin(wavePhase * 0.72f) * effectiveTextSize * 0.065f) -
+                                        (activeWordBell * effectiveTextSize * 0.10f)
+                                    wordScale = 1.0f + (activeWordBell * 0.075f)
+                                }
+                            }
+                        }
+
+                        val wordSave = canvas.save()
+                        val drawY = currentY + wordLiftY
+                        if (abs(wordScale - 1f) > 0.003f || abs(wordTiltDeg) > 0.05f) {
+                            val wordCx = curX + (wordWidth * 0.5f)
+                            val wordCy = drawY - (effectiveTextSize * 0.30f)
+                            if (abs(wordTiltDeg) > 0.05f) {
+                                canvas.rotate(wordTiltDeg, wordCx, wordCy)
+                            }
+                            if (abs(wordScale - 1f) > 0.003f) {
+                                canvas.scale(wordScale, wordScale, wordCx, wordCy)
+                            }
+                        }
+
+                        // Soft directional luminous ghost trail during 3D transitions / active word lift
+                        if (isSmoothFloat && wordGhostShiftY > 1.5f && p > 0f) {
+                            lyricsKineticGhostPaint.textSize = effectiveTextSize
+                            lyricsKineticGhostPaint.alpha = (curAlpha * 0.22f).toInt().coerceIn(0, 75)
+                            canvas.drawText(tw.text, curX, drawY - wordGhostShiftY, lyricsKineticGhostPaint)
+                            canvas.drawText(tw.text, curX, drawY + wordGhostShiftY, lyricsKineticGhostPaint)
+                        }
+
                         when {
                             p >= 1f -> {
-                                canvas.drawText(tw.text, curX, currentY, activeWordPaint)
+                                canvas.drawText(tw.text, curX, drawY, activeWordPaint)
                             }
                             p <= 0f -> {
-                                canvas.drawText(tw.text, curX, currentY, upcomingWordPaint)
+                                canvas.drawText(tw.text, curX, drawY, upcomingWordPaint)
                             }
                             else -> {
                                 val sweepPaint = Paint(activeWordPaint).apply {
@@ -2151,13 +2877,18 @@ class LyricVideoRenderer(
                                         Shader.TileMode.CLAMP
                                     )
                                 }
-                                canvas.drawText(tw.text, curX, currentY, sweepPaint)
+                                canvas.drawText(tw.text, curX, drawY, sweepPaint)
                             }
                         }
+                        canvas.restoreToCount(wordSave)
+
                         curX += wordWidth + (if (tw.hasTrailingSpace) spW else 0f)
+                        globalWordIdx++
                     }
                     currentY += lineHeight
                 }
+
+                canvas.restoreToCount(activeBlockSave)
             }
         }
     }

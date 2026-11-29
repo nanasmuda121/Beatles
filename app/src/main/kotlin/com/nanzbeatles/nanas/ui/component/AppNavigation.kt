@@ -366,6 +366,39 @@ fun AppNavigationBar(
     val amberPrism = Color(0xFFFF8800)
 
     val lensClipPath = remember { Path() }
+    val topChromaPath = remember { Path() }
+    val bottomChromaPath = remember { Path() }
+    val topRefractPath = remember { Path() }
+    val bottomRefractPath = remember { Path() }
+
+    val trackSheenBrush = remember(isDark) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = if (isDark) 0.13f else 0.65f),
+                0.32f to Color.White.copy(alpha = if (isDark) 0.04f else 0.22f),
+                0.68f to Color.Black.copy(alpha = if (isDark) 0.18f else 0.03f),
+                1.00f to Color.White.copy(alpha = if (isDark) 0.07f else 0.35f)
+            )
+        )
+    }
+    val trackGrooveBrush = remember(isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Black.copy(alpha = if (isDark) 0.36f else 0.08f),
+                Color.Transparent,
+                Color.White.copy(alpha = if (isDark) 0.06f else 0.35f)
+            )
+        )
+    }
+    val trackBorderBrush = remember(isDark) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to if (isDark) Color.White.copy(alpha = 0.44f) else Color.Black.copy(alpha = 0.16f),
+                0.45f to if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f),
+                1.00f to if (isDark) Color.White.copy(alpha = 0.32f) else Color.Black.copy(alpha = 0.14f)
+            )
+        )
+    }
 
     Box(
         modifier = modifier
@@ -381,7 +414,12 @@ fun AppNavigationBar(
                 .widthIn(max = 460.dp)
                 .height(barHeight)
                 .graphicsLayer {
-                    compositingStrategy = CompositingStrategy.Offscreen
+                    // Only allocate an offscreen FBO while the DstOut water-lens bubble is actively expanded
+                    compositingStrategy = if (lensExpansionProgress > 0.01f && isGlass) {
+                        CompositingStrategy.Offscreen
+                    } else {
+                        CompositingStrategy.Auto
+                    }
                     clip = false
                 }
                 .pointerInput(itemCount) {
@@ -607,14 +645,7 @@ fun AppNavigationBar(
 
                         // Subtle inner glass surface sheen across the capsule track
                         drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.00f to Color.White.copy(alpha = if (isDark) 0.13f else 0.65f),
-                                    0.32f to Color.White.copy(alpha = if (isDark) 0.04f else 0.22f),
-                                    0.68f to Color.Black.copy(alpha = if (isDark) 0.18f else 0.03f),
-                                    1.00f to Color.White.copy(alpha = if (isDark) 0.07f else 0.35f)
-                                )
-                            ),
+                            brush = trackSheenBrush,
                             topLeft = Offset.Zero,
                             size = Size(barW, barH),
                             cornerRadius = barCorner
@@ -623,13 +654,7 @@ fun AppNavigationBar(
                         // Inner subtle concave track groove (inset 2.dp)
                         val trackInset = 2.dp.toPx()
                         drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Black.copy(alpha = if (isDark) 0.36f else 0.08f),
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = if (isDark) 0.06f else 0.35f)
-                                )
-                            ),
+                            brush = trackGrooveBrush,
                             topLeft = Offset(trackInset, trackInset),
                             size = Size((barW - trackInset * 2f).coerceAtLeast(1f), (barH - trackInset * 2f).coerceAtLeast(1f)),
                             cornerRadius = CornerRadius((barH / 2f - trackInset).coerceAtLeast(1f), (barH / 2f - trackInset).coerceAtLeast(1f)),
@@ -638,13 +663,7 @@ fun AppNavigationBar(
 
                         // Crisp V2 metallic-glass outer border around the capsule bar
                         drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.00f to if (isDark) Color.White.copy(alpha = 0.44f) else Color.Black.copy(alpha = 0.16f),
-                                    0.45f to if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f),
-                                    1.00f to if (isDark) Color.White.copy(alpha = 0.32f) else Color.Black.copy(alpha = 0.14f)
-                                )
-                            ),
+                            brush = trackBorderBrush,
                             topLeft = Offset.Zero,
                             size = Size(barW, barH),
                             cornerRadius = barCorner,
@@ -718,25 +737,23 @@ fun AppNavigationBar(
                                 val edgeStartX = bubbleLeft - 4.dp.toPx()
                                 val edgeEndX = bubbleRight + 4.dp.toPx()
 
-                                // Chromatic blue outer refracted arc (slightly deeper bend for prism dispersion)
-                                val topChromaPath = Path().apply {
-                                    moveTo(edgeStartX, 1.5.dp.toPx())
-                                    quadraticTo(
-                                        bubbleCenterX,
-                                        1.5.dp.toPx() + maxBendPx * 1.28f,
-                                        edgeEndX,
-                                        1.5.dp.toPx()
-                                    )
-                                }
-                                val bottomChromaPath = Path().apply {
-                                    moveTo(edgeStartX, barH - 1.5.dp.toPx())
-                                    quadraticTo(
-                                        bubbleCenterX,
-                                        barH - 1.5.dp.toPx() - maxBendPx * 1.28f,
-                                        edgeEndX,
-                                        barH - 1.5.dp.toPx()
-                                    )
-                                }
+                                // Chromatic blue outer refracted arc (reuse Path instances to avoid per-frame allocations)
+                                topChromaPath.reset()
+                                topChromaPath.moveTo(edgeStartX, 1.5.dp.toPx())
+                                topChromaPath.quadraticTo(
+                                    bubbleCenterX,
+                                    1.5.dp.toPx() + maxBendPx * 1.28f,
+                                    edgeEndX,
+                                    1.5.dp.toPx()
+                                )
+                                bottomChromaPath.reset()
+                                bottomChromaPath.moveTo(edgeStartX, barH - 1.5.dp.toPx())
+                                bottomChromaPath.quadraticTo(
+                                    bubbleCenterX,
+                                    barH - 1.5.dp.toPx() - maxBendPx * 1.28f,
+                                    edgeEndX,
+                                    barH - 1.5.dp.toPx()
+                                )
                                 val chromaEdgeBrush = Brush.horizontalGradient(
                                     colorStops = arrayOf(
                                         0.00f to v2CyanCaustic.copy(alpha = 0.65f * exp),
@@ -760,24 +777,22 @@ fun AppNavigationBar(
                                 )
 
                                 // Crisp specular white refracted bar edges (primary barrel distortion line)
-                                val topRefractPath = Path().apply {
-                                    moveTo(edgeStartX, 0.8.dp.toPx())
-                                    quadraticTo(
-                                        bubbleCenterX,
-                                        0.8.dp.toPx() + maxBendPx,
-                                        edgeEndX,
-                                        0.8.dp.toPx()
-                                    )
-                                }
-                                val bottomRefractPath = Path().apply {
-                                    moveTo(edgeStartX, barH - 0.8.dp.toPx())
-                                    quadraticTo(
-                                        bubbleCenterX,
-                                        barH - 0.8.dp.toPx() - maxBendPx,
-                                        edgeEndX,
-                                        barH - 0.8.dp.toPx()
-                                    )
-                                }
+                                topRefractPath.reset()
+                                topRefractPath.moveTo(edgeStartX, 0.8.dp.toPx())
+                                topRefractPath.quadraticTo(
+                                    bubbleCenterX,
+                                    0.8.dp.toPx() + maxBendPx,
+                                    edgeEndX,
+                                    0.8.dp.toPx()
+                                )
+                                bottomRefractPath.reset()
+                                bottomRefractPath.moveTo(edgeStartX, barH - 0.8.dp.toPx())
+                                bottomRefractPath.quadraticTo(
+                                    bubbleCenterX,
+                                    barH - 0.8.dp.toPx() - maxBendPx,
+                                    edgeEndX,
+                                    barH - 0.8.dp.toPx()
+                                )
                                 val whiteRefractBrush = Brush.horizontalGradient(
                                     colorStops = arrayOf(
                                         0.00f to Color.White.copy(alpha = 0.72f * exp),

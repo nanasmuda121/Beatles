@@ -60,12 +60,12 @@ fun CreatePlaylistDialog(
 ) {
     val database = LocalDatabase.current
     val coroutineScope = rememberCoroutineScope()
-    var syncedPlaylist by remember { mutableStateOf(false) }
+    val providerState = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current
+    val isYtSignedIn = providerState.isYtMusicLoggedIn
+
+    var syncedPlaylist by remember(isYtSignedIn) { mutableStateOf(allowSyncing && isYtSignedIn) }
     var showInternalSpotifyDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
-
-    val innerTubeCookie by rememberPreference(InnerTubeCookieKey, "")
-    val isSignedIn = innerTubeCookie.isNotEmpty()
 
     if (showInternalSpotifyDialog) {
         SpotifyImportDialog(
@@ -84,21 +84,28 @@ fun CreatePlaylistDialog(
         onDismiss = onDismiss,
         onDone = { playlistName ->
             coroutineScope.launch(Dispatchers.IO) {
-                val browseId = if (syncedPlaylist && isSignedIn) {
-                    YouTube.createPlaylist(playlistName)
-                } else if (syncedPlaylist) {
-                    Logger.getLogger("CreatePlaylistDialog").warning("Not signed in")
-                    return@launch
+                val browseId = if (syncedPlaylist && isYtSignedIn) {
+                    com.nanzbeatles.nanas.spotify.ProviderSyncBridge.createRemotePlaylist(
+                        name = playlistName,
+                        targetProvider = com.nanzbeatles.nanas.constants.MusicProvider.YOUTUBE_MUSIC,
+                    )
                 } else null
 
+                val entity = PlaylistEntity(
+                    name = playlistName,
+                    browseId = browseId,
+                    bookmarkedAt = LocalDateTime.now(),
+                    isEditable = true,
+                    isAutoSync = browseId != null,
+                )
                 database.query {
-                    insert(
-                        PlaylistEntity(
-                            name = playlistName,
-                            browseId = browseId,
-                            bookmarkedAt = LocalDateTime.now(),
-                            isEditable = true,
-                        )
+                    insert(entity)
+                }
+                if (browseId != null) {
+                    com.nanzbeatles.nanas.spotify.ProviderRegistryHolder.instance?.registerPlaylist(
+                        localId = entity.id,
+                        browseId = browseId,
+                        provider = com.nanzbeatles.nanas.constants.MusicProvider.YOUTUBE_MUSIC,
                     )
                 }
             }
@@ -107,45 +114,35 @@ fun CreatePlaylistDialog(
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (allowSyncing) {
                     Row(
-                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 40.dp)
+                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.sync_playlist),
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                             )
                             Text(
                                 text = stringResource(R.string.allows_for_sync_witch_youtube),
                                 style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.fillMaxWidth(0.7f)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            Switch(
-                                checked = syncedPlaylist,
-                                onCheckedChange = {
-                                    val isYtmSyncEnabled = context.isSyncEnabled()
-                                    if (!isSignedIn && !syncedPlaylist) {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.not_logged_in_youtube),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    } else if (!isYtmSyncEnabled) {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.sync_disabled),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    } else {
-                                        syncedPlaylist = !syncedPlaylist
-                                    }
+                        Switch(
+                            checked = syncedPlaylist,
+                            onCheckedChange = {
+                                if (!isYtSignedIn && !syncedPlaylist) {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.not_logged_in_youtube),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    syncedPlaylist = !syncedPlaylist
                                 }
-                            )
-                        }
+                            }
+                        )
                     }
                 }
 

@@ -14,24 +14,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.nanzbeatles.nanas.constants.LiquidGlassBlurRadiusKey
 import com.nanzbeatles.nanas.constants.LiquidGlassCornerRadiusKey
 import com.nanzbeatles.nanas.constants.LiquidGlassEffectKey
-import com.nanzbeatles.nanas.constants.LiquidGlassOpacityKey
 import com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle
 import com.nanzbeatles.nanas.ui.theme.LocalSoftLightMode
 import com.nanzbeatles.nanas.utils.rememberPreference
+
+private inline fun Color.isDarkSurfaceFast(): Boolean =
+    (red * 0.299f + green * 0.587f + blue * 0.114f) < 0.5f
+
+private val EditorialCardShape = RoundedCornerShape(10.dp)
+private val EditorialPillShape = RoundedCornerShape(8.dp)
 
 /**
  * Ultra-lightweight Ambient Backdrop that adapts to Liquid Glass
@@ -59,25 +60,27 @@ fun GlassmorphicAmbientBackdrop(
         return
     }
 
-    val baseBrush = when {
-        isDark -> Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF06090F),
-                Color(0xFF04060A)
+    val baseBrush = remember(isDark, isSoftLight) {
+        when {
+            isDark -> Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF06090F),
+                    Color(0xFF04060A)
+                )
             )
-        )
-        isSoftLight -> Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFFE1E6EE),
-                Color(0xFFE6EAEF)
+            isSoftLight -> Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFE1E6EE),
+                    Color(0xFFE6EAEF)
+                )
             )
-        )
-        else -> Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFFF2F5FA),
-                Color(0xFFF6F8FC)
+            else -> Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFF2F5FA),
+                    Color(0xFFF6F8FC)
+                )
             )
-        )
+        }
     }
 
     Box(
@@ -97,12 +100,12 @@ fun Modifier.crystalLiquidGlassSurface(
     isHighlighted: Boolean = false,
     baseTint: Color? = null,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.colorScheme.surface.isDarkSurfaceFast()
     val isSoftLight = LocalSoftLightMode.current
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
 
     if (isEditorial) {
-        val editorialShape = RoundedCornerShape(10.dp)
+        val editorialShape = EditorialCardShape
         val editorialBg = baseTint ?: when {
             isDark -> if (isHighlighted) Color(0xFF1A1A20) else Color(0xFF111115)
             isSoftLight -> if (isHighlighted) Color(0xFFD5D0C5) else Color(0xFFDDD8CE)
@@ -154,12 +157,12 @@ fun Modifier.crystalLiquidGlassPill(
     shape: Shape = CircleShape,
     accentColor: Color? = null,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.colorScheme.surface.isDarkSurfaceFast()
     val isSoftLight = LocalSoftLightMode.current
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
 
     if (isEditorial) {
-        val editorialShape = RoundedCornerShape(8.dp)
+        val editorialShape = EditorialPillShape
         val bg = when {
             isSelected && isDark -> Color(0xFFF5F2EB)
             isSelected && !isDark -> Color(0xFF1A1917)
@@ -212,12 +215,12 @@ fun Modifier.frostedGlassSurface(
     isHighlighted: Boolean = false,
     baseTint: Color? = null,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.colorScheme.surface.isDarkSurfaceFast()
     val isSoftLight = LocalSoftLightMode.current
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
 
     if (isEditorial) {
-        val editorialShape = RoundedCornerShape(10.dp)
+        val editorialShape = EditorialCardShape
         val bg = baseTint ?: when {
             isDark -> if (isHighlighted) Color(0xFF1D1D22) else Color(0xFF121216)
             isSoftLight -> if (isHighlighted) Color(0xFFD5D0C5) else Color(0xFFDDD8CE)
@@ -260,10 +263,10 @@ fun Modifier.liquidGlassPill(
     shape: Shape = CircleShape,
     accentColor: Color? = null,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.colorScheme.surface.isDarkSurfaceFast()
     val isSoftLight = LocalSoftLightMode.current
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
-    val effectiveShape = if (isEditorial) RoundedCornerShape(8.dp) else shape
+    val effectiveShape = if (isEditorial) EditorialPillShape else shape
 
     if (isEditorial) {
         val bg = when {
@@ -315,10 +318,11 @@ fun ModifierFrostedGlassBridge(
     shape: Shape = RoundedCornerShape(16.dp),
     isHighlighted: Boolean = false,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
-    val effectiveShape = if (isEditorial) RoundedCornerShape(8.dp) else shape
     if (!isHighlighted) return Modifier
+
+    val isDark = MaterialTheme.colorScheme.surface.isDarkSurfaceFast()
+    val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
+    val effectiveShape = if (isEditorial) EditorialPillShape else shape
 
     if (isEditorial) {
         val bg = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
@@ -327,36 +331,40 @@ fun ModifierFrostedGlassBridge(
             .background(bg, effectiveShape)
     }
 
-    val fillBrush = Brush.horizontalGradient(
-        colors = if (isDark) {
-            listOf(
-                Color(0xFF1E90FF).copy(alpha = 0.16f),
-                Color.White.copy(alpha = 0.08f),
-                Color(0xFF00E5FF).copy(alpha = 0.10f)
-            )
-        } else {
-            listOf(
-                Color(0xFF1E90FF).copy(alpha = 0.12f),
-                Color.White.copy(alpha = 0.70f),
-                Color(0xFF00E5FF).copy(alpha = 0.08f)
-            )
-        }
-    )
-    val rimBrush = Brush.linearGradient(
-        colors = if (isDark) {
-            listOf(
-                Color.White.copy(alpha = 0.32f),
-                Color(0xFF1E90FF).copy(alpha = 0.28f),
-                Color.White.copy(alpha = 0.16f)
-            )
-        } else {
-            listOf(
-                Color.White.copy(alpha = 0.90f),
-                Color(0xFF1E90FF).copy(alpha = 0.25f),
-                Color.Black.copy(alpha = 0.08f)
-            )
-        }
-    )
+    val fillBrush = remember(isDark) {
+        Brush.horizontalGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color(0xFF1E90FF).copy(alpha = 0.16f),
+                    Color.White.copy(alpha = 0.08f),
+                    Color(0xFF00E5FF).copy(alpha = 0.10f)
+                )
+            } else {
+                listOf(
+                    Color(0xFF1E90FF).copy(alpha = 0.12f),
+                    Color.White.copy(alpha = 0.70f),
+                    Color(0xFF00E5FF).copy(alpha = 0.08f)
+                )
+            }
+        )
+    }
+    val rimBrush = remember(isDark) {
+        Brush.linearGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color.White.copy(alpha = 0.32f),
+                    Color(0xFF1E90FF).copy(alpha = 0.28f),
+                    Color.White.copy(alpha = 0.16f)
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.90f),
+                    Color(0xFF1E90FF).copy(alpha = 0.25f),
+                    Color.Black.copy(alpha = 0.08f)
+                )
+            }
+        )
+    }
     return Modifier
         .clip(effectiveShape)
         .background(fillBrush, effectiveShape)
@@ -376,13 +384,9 @@ fun Modifier.liquidGlass(
     alpha: Float = 0.85f,
     blurRadius: Dp = 35.dp
 ): Modifier {
-    return this.then(
-        if (enabled) {
-            Modifier.frostedGlassSurface(shape = RoundedCornerShape(cornerRadius))
-        } else {
-            Modifier
-        }
-    )
+    if (!enabled) return this
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    return this.then(Modifier.frostedGlassSurface(shape = shape))
 }
 
 @Composable
@@ -394,7 +398,7 @@ fun LiquidGlassContainer(
     content: @Composable BoxScope.() -> Unit
 ) {
     if (enabled) {
-        val shape = RoundedCornerShape(cornerRadius)
+        val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
         Box(
             modifier = modifier
                 .frostedGlassSurface(shape = shape, isHighlighted = false)
@@ -427,14 +431,11 @@ fun FrostedGlassCard(
 @Composable
 fun Modifier.liquidGlassFromPrefs(): Modifier {
     val enabled by rememberPreference(LiquidGlassEffectKey, defaultValue = true)
-    val blurRadius by rememberPreference(LiquidGlassBlurRadiusKey, defaultValue = 35f)
+    if (!enabled) return this
     val cornerRadius by rememberPreference(LiquidGlassCornerRadiusKey, defaultValue = 20f)
-    val opacity by rememberPreference(LiquidGlassOpacityKey, defaultValue = 0.20f)
     return this.liquidGlass(
-        enabled = enabled,
-        cornerRadius = cornerRadius.dp,
-        alpha = opacity,
-        blurRadius = blurRadius.dp
+        enabled = true,
+        cornerRadius = cornerRadius.dp
     )
 }
 
@@ -445,12 +446,10 @@ fun LiquidGlassContainerFromPrefs(
     content: @Composable BoxScope.() -> Unit
 ) {
     val enabled by rememberPreference(LiquidGlassEffectKey, defaultValue = true)
-    val blurRadius by rememberPreference(LiquidGlassBlurRadiusKey, defaultValue = 35f)
     LiquidGlassContainer(
         enabled = enabled,
         modifier = modifier,
         cornerRadius = cornerRadius,
-        blurRadius = blurRadius.dp,
         content = content
     )
 }
@@ -467,7 +466,7 @@ fun LiquidGlassContainerFromPrefs(
 fun editorialPillContentColor(
     isSelected: Boolean,
     defaultColor: Color,
-    isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
+    isDark: Boolean = MaterialTheme.colorScheme.surface.isDarkSurfaceFast(),
 ): Color {
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
     if (!isEditorial) return defaultColor

@@ -157,6 +157,10 @@ fun ArtistScreen(
     val showArtistDescription by rememberPreference(key = ShowArtistDescriptionKey, defaultValue = true)
     val showArtistSubscriberCount by rememberPreference(key = ShowArtistSubscriberCountKey, defaultValue = true)
     val showMonthlyListeners by rememberPreference(key = ShowMonthlyListenersKey, defaultValue = true)
+    val canvasArtEnabled by rememberPreference(
+        key = com.nanzbeatles.nanas.constants.CanvasArtEnabledKey,
+        defaultValue = true
+    )
 
     val lazyListState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -173,6 +177,53 @@ fun ArtistScreen(
         derivedStateOf {
             lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset < 100
         }
+    }
+
+    val isHeaderVisible by remember {
+        derivedStateOf { lazyListState.firstVisibleItemIndex == 0 }
+    }
+
+    val currentArtistName = artistPage?.artist?.title ?: libraryArtist?.artist?.name
+    val candidateTopSongs = remember(artistPage, librarySongs) {
+        val remoteSongs = artistPage?.sections
+            ?.flatMap { it.items }
+            ?.filterIsInstance<SongItem>()
+            ?.map { it.id to it.title }
+            .orEmpty()
+        val localSongPairs = librarySongs.map { it.song.id to it.song.title }
+        (remoteSongs + localSongPairs)
+            .map { (id, title) -> id to title.trim() }
+            .filter { (_, title) -> title.isNotBlank() }
+            .distinctBy { (_, title) -> title.lowercase() }
+            .take(3)
+    }
+
+    var artistCanvasResult by remember(currentArtistName) {
+        mutableStateOf<com.nanzbeatles.nanas.canvas.CanvasArtResult?>(null)
+    }
+    var artistCanvasError by remember(currentArtistName) { mutableStateOf(false) }
+
+    LaunchedEffect(canvasArtEnabled, currentArtistName, candidateTopSongs) {
+        if (!canvasArtEnabled || currentArtistName.isNullOrBlank() || candidateTopSongs.isEmpty()) {
+            artistCanvasResult = null
+            artistCanvasError = false
+            return@LaunchedEffect
+        }
+        artistCanvasError = false
+        var found: com.nanzbeatles.nanas.canvas.CanvasArtResult? = null
+        for ((songId, songTitle) in candidateTopSongs) {
+            val fetched = com.nanzbeatles.nanas.canvas.CanvasArtRepository.fetchCanvasArt(
+                songTitle = songTitle,
+                artistName = currentArtistName,
+                songId = songId,
+                context = context
+            )
+            if (fetched != null) {
+                found = fetched
+                break
+            }
+        }
+        artistCanvasResult = found
     }
 
     LaunchedEffect(libraryArtist) {
@@ -277,8 +328,8 @@ fun ArtistScreen(
                     val artistName = artistPage?.artist?.title ?: libraryArtist?.artist?.name
 
                     Box {
-                        // Artist Image with offset
-                        if (thumbnail != null) {
+                        // Artist Image (or looping CanvasArt when detected) with offset
+                        if (thumbnail != null || (canvasArtEnabled && artistCanvasResult != null && !artistCanvasError)) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -287,17 +338,36 @@ fun ArtistScreen(
                                         IntOffset(x = 0, y = headerOffset)
                                     }
                             ) {
-                                AsyncImage(
-                                    model = thumbnail.resize(1200, 1200).toString(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .align(Alignment.TopCenter)
-                                        .fadingEdge(
-                                            bottom = 200.dp,
-                                        ),
-                                )
+                                if (thumbnail != null) {
+                                    AsyncImage(
+                                        model = thumbnail.resize(1200, 1200).toString(),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .align(Alignment.TopCenter)
+                                            .fadingEdge(
+                                                bottom = 200.dp,
+                                            ),
+                                    )
+                                }
+                                val activeArtistCanvas = artistCanvasResult
+                                if (canvasArtEnabled && activeArtistCanvas != null && !artistCanvasError) {
+                                    androidx.compose.runtime.key(currentArtistName, activeArtistCanvas.url) {
+                                        com.nanzbeatles.nanas.canvas.CanvasArtBackdrop(
+                                            canvasArt = activeArtistCanvas,
+                                            isPlaying = isHeaderVisible,
+                                            isVisible = isHeaderVisible,
+                                            dimForLyrics = false,
+                                            onPlaybackError = { failed -> artistCanvasError = failed },
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .fadingEdge(
+                                                    bottom = 200.dp,
+                                                )
+                                        )
+                                    }
+                                }
                             }
                         }
 

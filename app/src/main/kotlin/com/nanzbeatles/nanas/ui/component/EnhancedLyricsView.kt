@@ -341,7 +341,10 @@ fun EnhancedLyricsView(
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
-    val expressiveAccent = if (isEditorial || !isDark) {
+    val isCanvasArtActive = com.nanzbeatles.nanas.canvas.LocalCanvasArtActive.current
+    val expressiveAccent = if (isCanvasArtActive) {
+        Color.White
+    } else if (isEditorial || !isDark) {
         when (playerBackground) {
             PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.primary
             else -> MaterialTheme.colorScheme.onSurface

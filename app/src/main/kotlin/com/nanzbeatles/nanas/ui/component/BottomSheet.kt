@@ -67,15 +67,21 @@ fun BottomSheet(
 ) {
     val density = LocalDensity.current
     
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                // background fades during about 10%-61% progress
-                alpha = (1.4f * (state.progress.coerceAtLeast(0.1f) - 0.1f).pow(0.5f)).coerceIn(0f, 1f)
-            }
-            .fillMaxSize(),
-        content = background
-    )
+    val showBackground by remember(state) {
+        derivedStateOf { !state.isCollapsed && state.progress > 0.005f }
+    }
+
+    if (showBackground) {
+        Box(
+            modifier = modifier
+                .graphicsLayer {
+                    // background fades during about 10%-61% progress
+                    alpha = (1.4f * (state.progress.coerceAtLeast(0.1f) - 0.1f).pow(0.5f)).coerceIn(0f, 1f)
+                }
+                .fillMaxSize(),
+            content = background
+        )
+    }
     Box(
         modifier = modifier
             .fillMaxSize()

@@ -140,11 +140,43 @@ fun SettingsScreen(
 
     var showTokenEditor by rememberSaveable { mutableStateOf(false) }
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
+    var showSpotifyLogoutDialog by rememberSaveable { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
     val contentScrollState = rememberScrollState()
 
+    val syncUtils = com.nanzbeatles.nanas.LocalSyncUtils.current
+    val providerVisualState = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current
+    val (spotifyName, _) = rememberPreference(com.nanzbeatles.nanas.constants.SpotifyAccountNameKey, "")
+    val (spotifyEmail, _) = rememberPreference(com.nanzbeatles.nanas.constants.SpotifyAccountEmailKey, "")
+    val (spotifyImage, _) = rememberPreference(com.nanzbeatles.nanas.constants.SpotifyAccountImageKey, "")
+    val isSpotifyLoggedIn = providerVisualState.isSpotifyLoggedIn
+
     LaunchedEffect(selectedTab) {
         contentScrollState.scrollTo(0)
+    }
+
+    if (showSpotifyLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showSpotifyLogoutDialog = false },
+            title = { Text("Keluar dari Spotify") },
+            text = { Text("Apakah Anda yakin ingin keluar dari akun Spotify? Playlist dan favorit dari YouTube Music tetap aman.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSpotifyLogoutDialog = false
+                        accountSettingsViewModel.logoutSpotifyAndClearSyncedContent()
+                        Toast.makeText(context, "Berhasil keluar dari Spotify", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text(stringResource(R.string.action_logout), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSpotifyLogoutDialog = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            }
+        )
     }
 
     if (showLogoutDialog) {
@@ -296,6 +328,10 @@ fun SettingsScreen(
                         accountImageUrl = accountImageUrl,
                         accountEmail = accountEmail,
                         accountChannelHandle = accountChannelHandle,
+                        isSpotifyLoggedIn = isSpotifyLoggedIn,
+                        spotifyName = spotifyName,
+                        spotifyEmail = spotifyEmail,
+                        spotifyImageUrl = spotifyImage.takeIf { it.isNotBlank() },
                         useLoginForBrowse = useLoginForBrowse,
                         onUseLoginForBrowseChange = onUseLoginForBrowseChange,
                         ytmSync = ytmSync,
@@ -303,7 +339,12 @@ fun SettingsScreen(
                         newReleaseNotifications = newReleaseNotifications,
                         onNewReleaseNotificationsChange = onNewReleaseNotificationsChange,
                         onShowTokenEditor = { showTokenEditor = true },
-                        onShowLogoutDialog = { showLogoutDialog = true }
+                        onShowLogoutDialog = { showLogoutDialog = true },
+                        onShowSpotifyLogoutDialog = { showSpotifyLogoutDialog = true },
+                        onTriggerSyncNow = {
+                            syncUtils.performFullSync()
+                            Toast.makeText(context, "Menyinkronkan pustaka provider...", Toast.LENGTH_SHORT).show()
+                        },
                     )
                 }
 
@@ -338,6 +379,10 @@ fun SettingsScreen(
                         accountImageUrl = accountImageUrl,
                         accountEmail = accountEmail,
                         accountChannelHandle = accountChannelHandle,
+                        isSpotifyLoggedIn = isSpotifyLoggedIn,
+                        spotifyName = spotifyName,
+                        spotifyEmail = spotifyEmail,
+                        spotifyImageUrl = spotifyImage.takeIf { it.isNotBlank() },
                         useLoginForBrowse = useLoginForBrowse,
                         onUseLoginForBrowseChange = onUseLoginForBrowseChange,
                         ytmSync = ytmSync,
@@ -345,7 +390,12 @@ fun SettingsScreen(
                         newReleaseNotifications = newReleaseNotifications,
                         onNewReleaseNotificationsChange = onNewReleaseNotificationsChange,
                         onShowTokenEditor = { showTokenEditor = true },
-                        onShowLogoutDialog = { showLogoutDialog = true }
+                        onShowLogoutDialog = { showLogoutDialog = true },
+                        onShowSpotifyLogoutDialog = { showSpotifyLogoutDialog = true },
+                        onTriggerSyncNow = {
+                            syncUtils.performFullSync()
+                            Toast.makeText(context, "Menyinkronkan pustaka provider...", Toast.LENGTH_SHORT).show()
+                        },
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -386,6 +436,10 @@ private fun GeneralSettingsContent(
     accountImageUrl: String?,
     accountEmail: String,
     accountChannelHandle: String,
+    isSpotifyLoggedIn: Boolean,
+    spotifyName: String,
+    spotifyEmail: String,
+    spotifyImageUrl: String?,
     useLoginForBrowse: Boolean,
     onUseLoginForBrowseChange: (Boolean) -> Unit,
     ytmSync: Boolean,
@@ -394,8 +448,10 @@ private fun GeneralSettingsContent(
     onNewReleaseNotificationsChange: (Boolean) -> Unit,
     onShowTokenEditor: () -> Unit,
     onShowLogoutDialog: () -> Unit,
+    onShowSpotifyLogoutDialog: () -> Unit,
+    onTriggerSyncNow: () -> Unit,
 ) {
-    // Account Card
+    // 1. YouTube Music Account Card
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -406,7 +462,11 @@ private fun GeneralSettingsContent(
             },
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+            containerColor = if (isLoggedIn && isSpotifyLoggedIn) {
+                com.nanzbeatles.nanas.ui.component.YtMusicBrandRed.copy(alpha = 0.12f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+            }
         )
     ) {
         Row(
@@ -427,13 +487,13 @@ private fun GeneralSettingsContent(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                        .background(com.nanzbeatles.nanas.ui.component.YtMusicBrandRed.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(if (isLoggedIn) R.drawable.account else R.drawable.login),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = com.nanzbeatles.nanas.ui.component.YtMusicBrandRed,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -443,14 +503,14 @@ private fun GeneralSettingsContent(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isLoggedIn) accountName.ifEmpty { stringResource(R.string.account) } else stringResource(R.string.login),
+                    text = if (isLoggedIn) accountName.ifEmpty { "YouTube Music" } else "Masuk YouTube Music",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 val subtitle = when {
-                    isLoggedIn && accountEmail.isNotEmpty() -> accountEmail
-                    isLoggedIn && accountChannelHandle.isNotEmpty() -> accountChannelHandle
+                    isLoggedIn && accountEmail.isNotEmpty() -> "YouTube Music • $accountEmail"
+                    isLoggedIn && accountChannelHandle.isNotEmpty() -> "YouTube Music • $accountChannelHandle"
                     isLoggedIn -> "Terhubung ke YouTube Music"
                     else -> "Masuk untuk sinkronisasi playlist & favorit"
                 }
@@ -478,6 +538,131 @@ private fun GeneralSettingsContent(
             }
         }
     }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    // 2. Spotify Account Card
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable {
+                if (!isSpotifyLoggedIn) navController.navigate("spotify_login")
+                else onTriggerSyncNow()
+            },
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSpotifyLoggedIn) {
+                com.nanzbeatles.nanas.ui.component.SpotifyBrandGreen.copy(alpha = 0.14f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+            }
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isSpotifyLoggedIn && spotifyImageUrl != null) {
+                AsyncImage(
+                    model = spotifyImageUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(com.nanzbeatles.nanas.ui.component.SpotifyBrandGreen.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    com.nanzbeatles.nanas.ui.component.SpotifyLogoIcon(
+                        tint = com.nanzbeatles.nanas.ui.component.SpotifyBrandGreen,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isSpotifyLoggedIn) spotifyName.ifEmpty { "Akun Spotify" } else "Masuk Spotify",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                val spSub = when {
+                    isSpotifyLoggedIn && spotifyEmail.isNotEmpty() -> "Spotify • $spotifyEmail"
+                    isSpotifyLoggedIn -> "Terhubung ke Spotify • Ketuk untuk sinkronkan"
+                    else -> "Gabungkan playlist, artis & lagu favorit Spotify"
+                }
+                Text(
+                    text = spSub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (isSpotifyLoggedIn) {
+                OutlinedButton(
+                    onClick = onShowSpotifyLogoutDialog,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(stringResource(R.string.action_logout))
+                }
+            } else {
+                Button(
+                    onClick = { navController.navigate("spotify_login") },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = com.nanzbeatles.nanas.ui.component.SpotifyBrandGreen,
+                        contentColor = androidx.compose.ui.graphics.Color.Black,
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(stringResource(R.string.login), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (isLoggedIn && isSpotifyLoggedIn) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onTriggerSyncNow() },
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.cached),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "Mode Dual Provider aktif • Gradient hijau (Spotify) & merah (YT Music). Ketuk untuk sinkronkan sekarang.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
 
     var showDynamicIslandDialog by rememberSaveable { mutableStateOf(false) }
     val (dynamicIslandEnabled, _) = rememberPreference(
@@ -702,15 +887,51 @@ private fun AppearanceSettingsContent(
         defaultValue = com.nanzbeatles.nanas.constants.DynamicIslandMode.KECIL
     )
 
+    var showLockScreenDialog by rememberSaveable { mutableStateOf(false) }
+    val (lockScreenEnabled, _) = rememberPreference(
+        com.nanzbeatles.nanas.constants.LockScreenPlayerEnabledKey,
+        defaultValue = false
+    )
+    val (canvasArtEnabled, onCanvasArtEnabledChange) = rememberPreference(
+        com.nanzbeatles.nanas.constants.CanvasArtEnabledKey,
+        defaultValue = true
+    )
+
     if (showDynamicIslandDialog) {
         com.nanzbeatles.nanas.ui.component.DynamicIslandSettingsDialog(
             onDismiss = { showDynamicIslandDialog = false }
         )
     }
 
+    if (showLockScreenDialog) {
+        com.nanzbeatles.nanas.ui.component.LockScreenSettingsDialog(
+            onDismiss = { showLockScreenDialog = false }
+        )
+    }
+
     Material3SettingsGroup(
         title = stringResource(R.string.settings_section_ui),
         items = listOf(
+            Material3SettingsItem(
+                icon = painterResource(R.drawable.slow_motion_video),
+                title = { Text("CanvasArt") },
+                description = {
+                    Text(
+                        if (canvasArtEnabled) {
+                            "Aktif • Video animasi latar otomatis saat memutar lagu"
+                        } else {
+                            "Nonaktif • Tampilkan video animasi latar di layar pemutar"
+                        }
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = canvasArtEnabled,
+                        onCheckedChange = onCanvasArtEnabledChange
+                    )
+                },
+                onClick = { onCanvasArtEnabledChange(!canvasArtEnabled) }
+            ),
             Material3SettingsItem(
                 icon = painterResource(R.drawable.equalizer),
                 title = { Text("Dynamic Island") },
@@ -729,6 +950,20 @@ private fun AppearanceSettingsContent(
                     )
                 },
                 onClick = { showDynamicIslandDialog = true }
+            ),
+            Material3SettingsItem(
+                icon = painterResource(R.drawable.lock),
+                title = { Text("Pemutar Layar Kunci") },
+                description = {
+                    Text(
+                        if (lockScreenEnabled) {
+                            "Aktif • Jam, lirik karaoke & kontrol pemutar di layar kunci"
+                        } else {
+                            "Nonaktif • Tampilkan jam, lirik berjalan & kontrol musik saat layar terkunci"
+                        }
+                    )
+                },
+                onClick = { showLockScreenDialog = true }
             ),
             Material3SettingsItem(
                 icon = painterResource(R.drawable.palette),

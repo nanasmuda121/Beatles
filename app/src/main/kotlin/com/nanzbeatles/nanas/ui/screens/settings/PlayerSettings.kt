@@ -157,9 +157,19 @@ fun PlayerSettings(
         defaultValue = 30f
     )
     var showSleepTimerSettingsDialog by remember { mutableStateOf(false) }
+    var showLockScreenSettingsDialog by rememberSaveable { mutableStateOf(false) }
+    val (lockScreenPlayerEnabled, _) = rememberPreference(
+        com.nanzbeatles.nanas.constants.LockScreenPlayerEnabledKey,
+        defaultValue = false
+    )
     if (showSleepTimerSettingsDialog) {
         com.nanzbeatles.nanas.ui.component.SleepTimerDialog(
             onDismiss = { showSleepTimerSettingsDialog = false }
+        )
+    }
+    if (showLockScreenSettingsDialog) {
+        com.nanzbeatles.nanas.ui.component.LockScreenSettingsDialog(
+            onDismiss = { showLockScreenSettingsDialog = false }
         )
     }
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(
@@ -351,6 +361,20 @@ fun PlayerSettings(
                     title = { Text(stringResource(R.string.alarm_title)) },
                     description = { Text("Bangun dengan lagu unduhan, cache, atau daftar putar Anda") },
                     onClick = { navController.navigate("settings/alarm") }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.lock),
+                    title = { Text("Pemutar Layar Kunci") },
+                    description = {
+                        Text(
+                            if (lockScreenPlayerEnabled) {
+                                "Aktif • Tampilkan jam, lirik karaoke & kontrol pemutar di layar kunci"
+                            } else {
+                                "Nonaktif • Ketuk untuk mengaktifkan & pratinjau pemutar layar kunci"
+                            }
+                        )
+                    },
+                    onClick = { showLockScreenSettingsDialog = true }
                 )
             )
         )

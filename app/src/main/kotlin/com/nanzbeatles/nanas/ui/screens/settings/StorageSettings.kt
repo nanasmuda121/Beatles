@@ -200,6 +200,7 @@ fun StorageSettings(
             onConfirm = {
                 coroutineScope.launch(Dispatchers.IO) {
                     imageDiskCache.clear()
+                    com.nanzbeatles.nanas.canvas.CanvasArtRepository.clearCache(context)
                 }
                 clearImageCacheDialog = false
             },

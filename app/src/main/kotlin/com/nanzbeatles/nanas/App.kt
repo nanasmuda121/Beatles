@@ -109,6 +109,9 @@ class App : Application(), SingletonImageLoader.Factory {
     }
 
     private suspend fun initializeSettings() {
+        // Apply any staged login cookies/sessions from a full .backup restore before reading DataStore
+        com.nanzbeatles.nanas.utils.SessionBackupManager.applyPendingSessionRestoreIfPresent(this)
+
         val settings = dataStore.data.first()
         val indonesianLocale = Locale("id", "ID")
         Locale.setDefault(indonesianLocale)

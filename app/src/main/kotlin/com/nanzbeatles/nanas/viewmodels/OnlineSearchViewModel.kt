@@ -44,13 +44,14 @@ constructor(
     init {
         viewModelScope.launch {
             filter.collect { filter ->
+                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+
                 if (filter == null) {
                     if (summaryPage == null) {
                         YouTube
                             .searchSummary(query)
                             .onSuccess {
-                                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
                                 summaryPage =
                                     it.filterExplicit(
                                         hideExplicit,
@@ -64,8 +65,6 @@ constructor(
                         YouTube
                             .search(query, filter)
                             .onSuccess { result ->
-                                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
-                                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
                                 viewStateMap[filter.value] =
                                     ItemsPage(
                                         result.items

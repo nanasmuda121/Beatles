@@ -271,7 +271,6 @@ private fun MiniPlayerDockedBall(
     val useDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val liquidGlassPref by rememberPreference(LiquidGlassEffectKey, defaultValue = true)
     val liquidGlassEnabled = !isEditorial && liquidGlassPref
-    val liquidGlassBlurRadius by rememberPreference(LiquidGlassBlurRadiusKey, defaultValue = 35f)
 
     val playbackState by playerConnection.playbackState.collectAsState()
     val isPlaying by playerConnection.isPlaying.collectAsState()
@@ -297,17 +296,21 @@ private fun MiniPlayerDockedBall(
         spring<Float>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
     }
 
-    // Gentle vinyl rotation when music is playing
-    val infiniteTransition = rememberInfiniteTransition(label = "ballVinylRotation")
-    val discRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ballDiscAngle"
-    )
+    // Gentle vinyl rotation ONLY when music is actually playing (zero frame ticks while paused)
+    val discRotationState = if (effectiveIsPlaying) {
+        val infiniteTransition = rememberInfiniteTransition(label = "ballVinylRotation")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "ballDiscAngle"
+        )
+    } else {
+        null
+    }
 
     val accentColor = MaterialTheme.colorScheme.primary
     val ringColor = remember(accentColor, isEditorial, useDarkTheme) {
@@ -478,7 +481,7 @@ private fun MiniPlayerDockedBall(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        rotationZ = if (effectiveIsPlaying) discRotation else 0f
+                                        rotationZ = discRotationState?.value ?: 0f
                                     }
                                     .clip(CircleShape)
                                     .background(Color.DarkGray)
@@ -648,9 +651,6 @@ private fun NewMiniPlayer(
     val liquidGlassPref by rememberPreference(LiquidGlassEffectKey, defaultValue = true)
     val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
     val liquidGlassEnabled = !isEditorial && liquidGlassPref
-    val liquidGlassBlurRadius by rememberPreference(LiquidGlassBlurRadiusKey, defaultValue = 35f)
-    val liquidGlassCornerRadius by rememberPreference(LiquidGlassCornerRadiusKey, defaultValue = 18f)
-    val liquidGlassOpacity by rememberPreference(LiquidGlassOpacityKey, defaultValue = 0.20f)
 
     // Mini player customization
     val miniPlayerHeight by rememberPreference(MiniPlayerHeightKey, defaultValue = 64f)
@@ -1025,7 +1025,6 @@ private fun LegacyMiniPlayer(
     val useDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val liquidGlassPref by rememberPreference(LiquidGlassEffectKey, defaultValue = true)
     val liquidGlassEnabled = !isEditorial && liquidGlassPref
-    val liquidGlassBlurRadius by rememberPreference(LiquidGlassBlurRadiusKey, defaultValue = 35f)
     
     val playbackState by playerConnection.playbackState.collectAsState()
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()

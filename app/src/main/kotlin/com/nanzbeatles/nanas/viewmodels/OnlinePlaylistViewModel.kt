@@ -33,7 +33,8 @@ import javax.inject.Inject
 class OnlinePlaylistViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle,
-    database: MusicDatabase
+    database: MusicDatabase,
+    private val spotifyEngineAdapter: com.nanzbeatles.nanas.spotify.SpotifyEngineAdapter,
 ) : ViewModel() {
     private val playlistId = savedStateHandle.get<String>("playlistId")!!
 
@@ -67,6 +68,19 @@ class OnlinePlaylistViewModel @Inject constructor(
             _error.value = null
             continuation = null
             proactiveLoadJob?.cancel() // Cancel any ongoing proactive load
+
+            if (com.nanzbeatles.nanas.spotify.ProviderSyncBridge.isSpotifyPlaylistBrowseId(playlistId)) {
+                val spotifyData = spotifyEngineAdapter.loadSpotifyPlaylist(playlistId)
+                if (spotifyData != null) {
+                    playlist.value = spotifyData.first
+                    playlistSongs.value = applySongFilters(spotifyData.second)
+                    _isLoading.value = false
+                } else {
+                    _error.value = "Gagal memuat daftar putar Spotify"
+                    _isLoading.value = false
+                }
+                return@launch
+            }
 
             YouTube.playlist(playlistId)
                 .onSuccess { playlistPage ->

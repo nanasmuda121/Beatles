@@ -49,6 +49,7 @@ import com.nanzbeatles.nanas.utils.rememberEnumPreference
 import com.nanzbeatles.nanas.utils.rememberPreference
 import com.nanzbeatles.nanas.viewmodels.PlaylistsViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
 @Composable
@@ -154,8 +155,14 @@ fun AddToPlaylistDialog(
                                 database.addSongToPlaylist(playlist, songIds!!)
 
                                 playlist.playlist.browseId?.let { plist ->
-                                    songIds?.forEach {
-                                        YouTube.addToPlaylist(plist, it)
+                                    songIds?.forEach { sid ->
+                                        val dbSong = database.song(sid).firstOrNull()
+                                        com.nanzbeatles.nanas.spotify.ProviderSyncBridge.addSongToRemotePlaylist(
+                                            browseId = plist,
+                                            songId = sid,
+                                            songTitle = dbSong?.song?.title,
+                                            artistName = dbSong?.artists?.firstOrNull()?.name,
+                                        )
                                     }
                                 }
                             }
@@ -183,13 +190,23 @@ fun AddToPlaylistDialog(
                         onClick = {
                             showDuplicateDialog = false
                             onDismiss()
+                            val filteredIds = songIds!!.filter { !duplicates.contains(it) }
+                            val targetPlaylist = selectedPlaylist!!
                             database.transaction {
-                                addSongToPlaylist(
-                                    selectedPlaylist!!,
-                                    songIds!!.filter {
-                                        !duplicates.contains(it)
+                                addSongToPlaylist(targetPlaylist, filteredIds)
+                            }
+                            coroutineScope.launch(Dispatchers.IO) {
+                                targetPlaylist.playlist.browseId?.let { plist ->
+                                    filteredIds.forEach { sid ->
+                                        val dbSong = database.song(sid).firstOrNull()
+                                        com.nanzbeatles.nanas.spotify.ProviderSyncBridge.addSongToRemotePlaylist(
+                                            browseId = plist,
+                                            songId = sid,
+                                            songTitle = dbSong?.song?.title,
+                                            artistName = dbSong?.artists?.firstOrNull()?.name,
+                                        )
                                     }
-                                )
+                                }
                             }
                         }
                     ) {
@@ -200,8 +217,23 @@ fun AddToPlaylistDialog(
                         onClick = {
                             showDuplicateDialog = false
                             onDismiss()
+                            val allIds = songIds!!
+                            val targetPlaylist = selectedPlaylist!!
                             database.transaction {
-                                addSongToPlaylist(selectedPlaylist!!, songIds!!)
+                                addSongToPlaylist(targetPlaylist, allIds)
+                            }
+                            coroutineScope.launch(Dispatchers.IO) {
+                                targetPlaylist.playlist.browseId?.let { plist ->
+                                    allIds.forEach { sid ->
+                                        val dbSong = database.song(sid).firstOrNull()
+                                        com.nanzbeatles.nanas.spotify.ProviderSyncBridge.addSongToRemotePlaylist(
+                                            browseId = plist,
+                                            songId = sid,
+                                            songTitle = dbSong?.song?.title,
+                                            artistName = dbSong?.artists?.firstOrNull()?.name,
+                                        )
+                                    }
+                                }
                             }
                         }
                     ) {

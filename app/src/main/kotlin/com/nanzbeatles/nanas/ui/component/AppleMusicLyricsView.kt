@@ -562,29 +562,24 @@ private fun AppleMusicAmbientBackground(
     val c1 = gradientColors.getOrNull(1) ?: Color(0xFF1E3A5F)
     val c2 = gradientColors.getOrNull(2) ?: Color(0xFF0F172A)
 
+    val orb0Colors = remember(c0) { listOf(c0.copy(alpha = 0.88f), c0.copy(alpha = 0.34f), c0.copy(alpha = 0f)) }
+    val orb1Colors = remember(c1) { listOf(c1.copy(alpha = 0.82f), c1.copy(alpha = 0.30f), c1.copy(alpha = 0f)) }
+    val orb2Colors = remember(c2) { listOf(c2.copy(alpha = 0.78f), c2.copy(alpha = 0.26f), c2.copy(alpha = 0f)) }
+
     val transition = rememberInfiniteTransition(label = "appleMusicMeshTransition")
 
-    val t1 by transition.animateFloat(
+    val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * Math.PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 18000, easing = LinearEasing),
+            animation = tween(durationMillis = 20000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "t1"
-    )
-    val t2 by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 24000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "t2"
+        label = "phase"
     )
     val breath by transition.animateFloat(
         initialValue = 0.88f,
-        targetValue = 1.14f,
+        targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 7000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -593,22 +588,19 @@ private fun AppleMusicAmbientBackground(
     )
 
     Box(modifier = modifier) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .blur(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 70.dp else 40.dp)
-        ) {
+        // Soft radial gradients already blend smoothly with zero fullscreen RenderEffect blur cost
+        Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             val maxDim = max(w, h)
-            val radius = maxDim * 0.85f * breath
+            val radius = maxDim * 0.90f * breath
 
             // Top-left primary orb
-            val cx1 = w * (0.30f + 0.22f * cos(t1))
-            val cy1 = h * (0.28f + 0.18f * sin(t1 * 0.8f))
+            val cx1 = w * (0.30f + 0.22f * cos(phase))
+            val cy1 = h * (0.28f + 0.18f * sin(phase * 0.8f))
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(c0.copy(alpha = 0.90f), c0.copy(alpha = 0f)),
+                    colors = orb0Colors,
                     center = Offset(cx1, cy1),
                     radius = radius
                 ),
@@ -617,11 +609,11 @@ private fun AppleMusicAmbientBackground(
             )
 
             // Top-right secondary orb
-            val cx2 = w * (0.70f + 0.20f * sin(t2))
-            val cy2 = h * (0.35f + 0.18f * cos(t2 * 0.9f))
+            val cx2 = w * (0.70f + 0.20f * sin(phase * 0.85f + 1.1f))
+            val cy2 = h * (0.35f + 0.18f * cos(phase * 0.75f + 0.7f))
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(c1.copy(alpha = 0.85f), c1.copy(alpha = 0f)),
+                    colors = orb1Colors,
                     center = Offset(cx2, cy2),
                     radius = radius * 0.95f
                 ),
@@ -630,11 +622,11 @@ private fun AppleMusicAmbientBackground(
             )
 
             // Bottom rich depth orb
-            val cx3 = w * (0.50f + 0.25f * cos(t2 * 0.7f))
-            val cy3 = h * (0.78f + 0.15f * sin(t1))
+            val cx3 = w * (0.50f + 0.25f * cos(phase * 0.65f + 2.2f))
+            val cy3 = h * (0.78f + 0.15f * sin(phase))
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(c2.copy(alpha = 0.80f), c2.copy(alpha = 0f)),
+                    colors = orb2Colors,
                     center = Offset(cx3, cy3),
                     radius = radius
                 ),

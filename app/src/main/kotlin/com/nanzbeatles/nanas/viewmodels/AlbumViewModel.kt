@@ -27,6 +27,7 @@ class AlbumViewModel
 constructor(
     private val database: MusicDatabase,
     savedStateHandle: SavedStateHandle,
+    private val spotifyEngineAdapter: com.nanzbeatles.nanas.spotify.SpotifyEngineAdapter,
 ) : ViewModel() {
     val albumId = savedStateHandle.get<String>("albumId").orEmpty()
     val playlistId = MutableStateFlow("")
@@ -56,6 +57,21 @@ constructor(
             if (album != null && playlistId.value.isEmpty()) {
                 playlistId.value = album.album.playlistId.orEmpty()
             }
+
+            if (com.nanzbeatles.nanas.spotify.ProviderSyncBridge.isSpotifyAlbumId(albumId)) {
+                val page = spotifyEngineAdapter.loadSpotifyAlbumPage(albumId)
+                if (page != null) {
+                    playlistId.value = page.album.playlistId
+                    albumPage.value = page
+                    otherVersions.value = emptyList()
+                    isLoading.value = false
+                } else {
+                    isLoading.value = false
+                    error.value = "Gagal memuat album Spotify"
+                }
+                return@launch
+            }
+
             YouTube
                 .album(albumId)
                 .onSuccess { page ->

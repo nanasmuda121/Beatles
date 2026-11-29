@@ -40,10 +40,12 @@ data class ArtistEntity(
 
     fun toggleLike() = localToggleLike().also {
         CoroutineScope(Dispatchers.IO).launch {
-            val targetChannelId = channelId ?: YouTube.getChannelId(id)
-            if (targetChannelId.isNotEmpty()) {
-                YouTube.subscribeChannel(targetChannelId, bookmarkedAt == null)
-            }
+            com.nanzbeatles.nanas.spotify.ProviderSyncBridge.syncFollowArtist(
+                artistId = id,
+                channelId = channelId,
+                artistName = name,
+                followed = bookmarkedAt == null,
+            )
         }
     }
 

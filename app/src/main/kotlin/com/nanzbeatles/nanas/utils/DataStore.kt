@@ -59,14 +59,17 @@ fun <T> rememberPreference(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
+    val initialValue = remember(key) {
+        context.dataStore[key] ?: defaultValue
+    }
     val state =
-        remember {
+        remember(key, defaultValue) {
             context.dataStore.data
                 .map { it[key] ?: defaultValue }
                 .distinctUntilChanged()
-        }.collectAsState(context.dataStore[key] ?: defaultValue)
+        }.collectAsState(initialValue)
 
-    return remember {
+    return remember(key, state, coroutineScope) {
         object : MutableState<T> {
             override var value: T
                 get() = state.value
@@ -93,15 +96,17 @@ inline fun <reified T : Enum<T>> rememberEnumPreference(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    val initialValue = context.dataStore[key].toEnum(defaultValue = defaultValue)
+    val initialValue = remember(key) {
+        context.dataStore[key].toEnum(defaultValue = defaultValue)
+    }
     val state =
-        remember {
+        remember(key, defaultValue) {
             context.dataStore.data
                 .map { it[key].toEnum(defaultValue = defaultValue) }
                 .distinctUntilChanged()
         }.collectAsState(initialValue)
 
-    return remember {
+    return remember(key, state, coroutineScope) {
         object : MutableState<T> {
             override var value: T
                 get() = state.value

@@ -199,6 +199,10 @@ fun AppearanceSettings(
         CropAlbumArtKey,
         defaultValue = true
     )
+    val (canvasArtEnabled, onCanvasArtEnabledChange) = rememberPreference(
+        com.nanzbeatles.nanas.constants.CanvasArtEnabledKey,
+        defaultValue = true
+    )
     val (playerBackground, onPlayerBackgroundChange) =
         rememberEnumPreference(
             PlayerBackgroundStyleKey,
@@ -1581,6 +1585,27 @@ fun AppearanceSettings(
                         )
                     },
                     onClick = { showPlayerBackgroundDialog = true }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.slow_motion_video),
+                    title = { Text("CanvasArt") },
+                    description = { Text("Tampilkan video animasi latar otomatis dari CanvasArt di layar pemutar") },
+                    trailingContent = {
+                        Switch(
+                            checked = canvasArtEnabled,
+                            onCheckedChange = onCanvasArtEnabledChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (canvasArtEnabled) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onCanvasArtEnabledChange(!canvasArtEnabled) }
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.hide_image),

@@ -66,6 +66,7 @@ import com.nanzbeatles.nanas.streak.LevelGifManager
 import com.nanzbeatles.nanas.ui.component.LevelEmblemIcon
 import com.nanzbeatles.nanas.ui.component.LevelUpCelebrationDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -96,6 +97,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -112,6 +114,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.nanzbeatles.innertube.models.WatchEndpoint
@@ -121,6 +124,7 @@ import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.constants.AccountChannelHandleKey
+import com.nanzbeatles.nanas.constants.AccountEmailKey
 import com.nanzbeatles.nanas.constants.AccountNameKey
 import com.nanzbeatles.nanas.constants.InnerTubeCookieKey
 import com.nanzbeatles.nanas.constants.ProfileLocalAvatarUriV2Key
@@ -129,7 +133,11 @@ import com.nanzbeatles.nanas.constants.ProfileLocalBannerUriKey
 import com.nanzbeatles.nanas.constants.ProfileLocalBioV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalHandleV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalNameV2Key
+import com.nanzbeatles.nanas.constants.SpotifyAccountEmailKey
+import com.nanzbeatles.nanas.constants.SpotifyAccountImageKey
+import com.nanzbeatles.nanas.constants.SpotifyAccountNameKey
 import com.nanzbeatles.nanas.playback.queues.YouTubeQueue
+import com.nanzbeatles.nanas.spotify.LocalProviderVisualState
 import com.nanzbeatles.nanas.streak.MusicJourneyManager
 import com.nanzbeatles.nanas.streak.MusicJourneyState
 import com.nanzbeatles.nanas.streak.StreakManager
@@ -139,9 +147,14 @@ import com.nanzbeatles.nanas.streak.TopSongStatItem
 import com.nanzbeatles.nanas.ui.component.DynamicIslandSettingsDialog
 import com.nanzbeatles.nanas.ui.component.ProfileShareCanvasData
 import com.nanzbeatles.nanas.ui.component.ProfileShareCanvasDialog
+import com.nanzbeatles.nanas.ui.component.SpotifyBrandGreen
+import com.nanzbeatles.nanas.ui.component.SpotifyLogoIcon
 import com.nanzbeatles.nanas.ui.component.StreakDetailModalDialog
 import com.nanzbeatles.nanas.ui.component.StreakFlameIcon
+import com.nanzbeatles.nanas.ui.component.YtMusicBrandRed
+import com.nanzbeatles.nanas.ui.theme.LocalSoftLightMode
 import com.nanzbeatles.nanas.utils.rememberPreference
+import com.nanzbeatles.nanas.viewmodels.HomeViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -193,14 +206,113 @@ private suspend fun copyPickedMediaToInternalFile(
     }.getOrNull()
 }
 
+private data class ProfileThemePalette(
+    val isDark: Boolean,
+    val pageBg: Color,
+    val waveTint: Color,
+    val cardTop: Color,
+    val cardBottom: Color,
+    val headerTop: Color,
+    val headerBottom: Color,
+    val surfaceRaised: Color,
+    val dialogBg: Color,
+    val dialogCardBg: Color,
+    val iconCircleBg: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val borderStrong: Color,
+    val borderSubtle: Color,
+    val dividerColor: Color,
+    val primaryButtonBg: Color,
+    val primaryButtonFg: Color,
+    val chipUnselectedBg: Color,
+    val chipUnselectedFg: Color,
+    val trackBg: Color,
+    val trackFillStart: Color,
+    val trackFillEnd: Color,
+    val iconTonePrimary: Color,
+    val iconToneSecondary: Color,
+)
+
+@Composable
+private fun rememberProfilePalette(): ProfileThemePalette {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.surface.luminance() < 0.5f
+    val isSoftLight = LocalSoftLightMode.current
+    return remember(isDark, isSoftLight, scheme.background, scheme.surface, scheme.onSurface, scheme.onSurfaceVariant) {
+        if (isDark) {
+            ProfileThemePalette(
+                isDark = true,
+                pageBg = Color(0xFF050507),
+                waveTint = Color.White.copy(alpha = 0.035f),
+                cardTop = Color(0xFF141519),
+                cardBottom = Color(0xFF0C0D10),
+                headerTop = Color(0xFF151821),
+                headerBottom = Color(0xFF0B0C10),
+                surfaceRaised = Color(0xFF161820),
+                dialogBg = Color(0xFF0E1015),
+                dialogCardBg = Color(0xFF161820),
+                iconCircleBg = Color(0xFF14151A),
+                textPrimary = Color.White,
+                textSecondary = Color(0xFFD0D5E0),
+                textMuted = Color(0xFF9EA4B0),
+                borderStrong = Color.White.copy(alpha = 0.20f),
+                borderSubtle = Color.White.copy(alpha = 0.12f),
+                dividerColor = Color.White.copy(alpha = 0.14f),
+                primaryButtonBg = Color.White,
+                primaryButtonFg = Color.Black,
+                chipUnselectedBg = Color.White.copy(alpha = 0.06f),
+                chipUnselectedFg = Color(0xFFB4BAC6),
+                trackBg = Color.White.copy(alpha = 0.10f),
+                trackFillStart = Color(0xFFD8DEE9),
+                trackFillEnd = Color.White,
+                iconTonePrimary = Color.White,
+                iconToneSecondary = Color(0xFFCBD5E1),
+            )
+        } else {
+            ProfileThemePalette(
+                isDark = false,
+                pageBg = scheme.background,
+                waveTint = Color(0xFF15181F).copy(alpha = 0.04f),
+                cardTop = if (isSoftLight) Color(0xFFEDF0F6) else Color(0xFFFFFFFF),
+                cardBottom = if (isSoftLight) Color(0xFFE5E9F1) else Color(0xFFF3F6FB),
+                headerTop = if (isSoftLight) Color(0xFFEFF2F8) else Color(0xFFFFFFFF),
+                headerBottom = if (isSoftLight) Color(0xFFE2E7F0) else Color(0xFFEEF2F8),
+                surfaceRaised = if (isSoftLight) Color(0xFFDCE2EC) else Color(0xFFEAEEF5),
+                dialogBg = if (isSoftLight) Color(0xFFEBEFF5) else Color(0xFFF9FBFE),
+                dialogCardBg = if (isSoftLight) Color(0xFFDFE5EE) else Color(0xFFEDF1F7),
+                iconCircleBg = if (isSoftLight) Color(0xFFECEFF6) else Color(0xFFFFFFFF),
+                textPrimary = Color(0xFF12151C),
+                textSecondary = Color(0xFF3A4252),
+                textMuted = Color(0xFF5D6677),
+                borderStrong = Color(0xFF15181F).copy(alpha = 0.16f),
+                borderSubtle = Color(0xFF15181F).copy(alpha = 0.10f),
+                dividerColor = Color(0xFF15181F).copy(alpha = 0.12f),
+                primaryButtonBg = Color(0xFF15181F),
+                primaryButtonFg = Color.White,
+                chipUnselectedBg = Color(0xFF15181F).copy(alpha = 0.07f),
+                chipUnselectedFg = Color(0xFF454E5E),
+                trackBg = Color(0xFF15181F).copy(alpha = 0.11f),
+                trackFillStart = Color(0xFF334155),
+                trackFillEnd = Color(0xFF12151C),
+                iconTonePrimary = Color(0xFF15181F),
+                iconToneSecondary = Color(0xFF475569),
+            )
+        }
+    }
+}
+
 @Composable
 fun ProfileScreen(
     navController: NavController,
+    homeViewModel: HomeViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val playerConnection = LocalPlayerConnection.current
     val database = LocalDatabase.current
+    val palette = rememberProfilePalette()
 
     LaunchedEffect(Unit) {
         StreakManager.ensureInitialized(context)
@@ -211,7 +323,7 @@ fun ProfileScreen(
     val journeyState by MusicJourneyManager.state.collectAsState()
     val dbSongs by database.mostPlayedSongs(fromTimeStamp = 0L, limit = 10).collectAsState(initial = emptyList())
 
-    // Local Profile preferences (starts empty / @user as requested, with optional YouTube account sync)
+    // Local Profile preferences (starts empty / @user, automatically adapts when logged into YouTube Music or Spotify)
     var localName by rememberPreference(ProfileLocalNameV2Key, defaultValue = "User")
     var localHandle by rememberPreference(ProfileLocalHandleV2Key, defaultValue = "@user")
     var localBio by rememberPreference(ProfileLocalBioV2Key, defaultValue = "Belum ada bio")
@@ -222,26 +334,81 @@ fun ProfileScreen(
     val innerTubeCookie by rememberPreference(InnerTubeCookieKey, defaultValue = "")
     val accountName by rememberPreference(AccountNameKey, defaultValue = "")
     val accountHandle by rememberPreference(AccountChannelHandleKey, defaultValue = "")
-    val isLoggedIn = remember(innerTubeCookie) {
-        "SAPISID" in parseCookieString(innerTubeCookie)
+    val accountEmail by rememberPreference(AccountEmailKey, defaultValue = "")
+    val homeAccountName by homeViewModel.accountName.collectAsState()
+    val homeAccountImageUrl by homeViewModel.accountImageUrl.collectAsState()
+
+    val providerVisualState = LocalProviderVisualState.current
+    val spotifyName by rememberPreference(SpotifyAccountNameKey, defaultValue = "")
+    val spotifyEmail by rememberPreference(SpotifyAccountEmailKey, defaultValue = "")
+    val spotifyImage by rememberPreference(SpotifyAccountImageKey, defaultValue = "")
+
+    val isYtLoggedIn = remember(innerTubeCookie, providerVisualState.isYtMusicLoggedIn) {
+        providerVisualState.isYtMusicLoggedIn || "SAPISID" in parseCookieString(innerTubeCookie)
+    }
+    val isSpotifyLoggedIn = providerVisualState.isSpotifyLoggedIn
+    val isLoggedIn = isYtLoggedIn || isSpotifyLoggedIn
+
+    val resolvedYtName = remember(accountName, homeAccountName, isYtLoggedIn) {
+        if (!isYtLoggedIn) ""
+        else accountName.ifBlank {
+            homeAccountName.takeUnless { it == "Tamu" || it == "Guest" || it == "Telah Masuk" }.orEmpty()
+        }
     }
 
-    val displayName = remember(localName, accountName, isLoggedIn) {
+    val resolvedAccountName = remember(isYtLoggedIn, resolvedYtName, isSpotifyLoggedIn, spotifyName) {
+        when {
+            isYtLoggedIn && resolvedYtName.isNotBlank() -> resolvedYtName
+            isSpotifyLoggedIn && spotifyName.isNotBlank() -> spotifyName
+            isYtLoggedIn -> "YouTube Music"
+            isSpotifyLoggedIn -> "Spotify"
+            else -> ""
+        }
+    }
+
+    val resolvedAccountHandle = remember(isYtLoggedIn, accountHandle, accountEmail, isSpotifyLoggedIn, spotifyEmail, spotifyName) {
+        val raw = when {
+            isYtLoggedIn && accountHandle.isNotBlank() -> accountHandle
+            isYtLoggedIn && accountEmail.isNotBlank() -> accountEmail.substringBefore("@")
+            isSpotifyLoggedIn && spotifyEmail.isNotBlank() -> spotifyEmail.substringBefore("@")
+            isSpotifyLoggedIn && spotifyName.isNotBlank() -> spotifyName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._]"), "")
+            else -> ""
+        }
+        when {
+            raw.isBlank() -> ""
+            raw.startsWith("@") -> raw
+            else -> "@$raw"
+        }
+    }
+
+    val resolvedAccountAvatarUrl = remember(isYtLoggedIn, homeAccountImageUrl, isSpotifyLoggedIn, spotifyImage) {
+        when {
+            isYtLoggedIn && !homeAccountImageUrl.isNullOrBlank() -> homeAccountImageUrl.orEmpty()
+            isSpotifyLoggedIn && spotifyImage.isNotBlank() -> spotifyImage
+            !homeAccountImageUrl.isNullOrBlank() -> homeAccountImageUrl.orEmpty()
+            else -> ""
+        }
+    }
+
+    val displayName = remember(localName, resolvedAccountName, isLoggedIn) {
         when {
             localName.isNotBlank() && localName != "User" -> localName
-            isLoggedIn && accountName.isNotBlank() -> accountName
+            isLoggedIn && resolvedAccountName.isNotBlank() -> resolvedAccountName
             localName.isNotBlank() -> localName
             else -> "User"
         }
     }
-    val displayHandle = remember(localHandle, accountHandle, isLoggedIn) {
+    val displayHandle = remember(localHandle, resolvedAccountHandle, isLoggedIn) {
         val raw = when {
             localHandle.isNotBlank() && localHandle != "@user" -> localHandle
-            isLoggedIn && accountHandle.isNotBlank() -> accountHandle
+            isLoggedIn && resolvedAccountHandle.isNotBlank() -> resolvedAccountHandle
             localHandle.isNotBlank() -> localHandle
             else -> "@user"
         }
         if (raw.startsWith("@")) raw else "@$raw"
+    }
+    val displayAvatarUri = remember(localAvatarUri, resolvedAccountAvatarUrl) {
+        localAvatarUri.ifBlank { resolvedAccountAvatarUrl }
     }
 
     // Direct Banner Picker (supports both Photo and Video)
@@ -355,29 +522,33 @@ fun ProfileScreen(
 
     val bottomPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
 
-    val cardBgBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF141519),
-            Color(0xFF0C0D10),
+    val cardBgBrush = remember(palette.cardTop, palette.cardBottom) {
+        Brush.verticalGradient(
+            colors = listOf(
+                palette.cardTop,
+                palette.cardBottom,
+            )
         )
-    )
-    val cardBorderBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.White.copy(alpha = 0.16f),
-            Color.White.copy(alpha = 0.05f),
-            Color.White.copy(alpha = 0.12f),
+    }
+    val cardBorderBrush = remember(palette.borderStrong, palette.borderSubtle) {
+        Brush.linearGradient(
+            colors = listOf(
+                palette.borderStrong,
+                palette.borderSubtle.copy(alpha = palette.borderSubtle.alpha * 0.5f),
+                palette.borderSubtle,
+            )
         )
-    )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF050507))
+            .background(palette.pageBg)
             .drawBehind {
                 val w = size.width
                 val h = size.height
 
-                // Diagonal dark silk wave at top
+                // Diagonal silk wave at top
                 val wavePath = Path().apply {
                     moveTo(0f, h * 0.18f)
                     cubicTo(
@@ -398,7 +569,7 @@ fun ProfileScreen(
                     path = wavePath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.035f),
+                            palette.waveTint,
                             Color.Transparent,
                         )
                     )
@@ -438,7 +609,7 @@ fun ProfileScreen(
                             text = "Profil",
                             fontSize = 24.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
+                            color = palette.textPrimary,
                             letterSpacing = (-0.3).sp
                         )
                     }
@@ -452,8 +623,8 @@ fun ProfileScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF14151A), CircleShape)
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                .background(palette.iconCircleBg, CircleShape)
+                                .border(1.dp, palette.borderSubtle, CircleShape)
                                 .clickable { showQuickToolsSheet = true }
                                 .testTag("profile_quick_tools_button"),
                             contentAlignment = Alignment.Center
@@ -461,7 +632,7 @@ fun ProfileScreen(
                             Icon(
                                 painter = painterResource(R.drawable.history),
                                 contentDescription = "Riwayat & Fitur Cepat",
-                                tint = Color.White.copy(alpha = 0.9f),
+                                tint = palette.textPrimary.copy(alpha = 0.9f),
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -471,8 +642,8 @@ fun ProfileScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF14151A), CircleShape)
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                .background(palette.iconCircleBg, CircleShape)
+                                .border(1.dp, palette.borderSubtle, CircleShape)
                                 .clickable { navController.navigate("settings") }
                                 .testTag("profile_settings_button"),
                             contentAlignment = Alignment.Center
@@ -485,8 +656,8 @@ fun ProfileScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF14151A), CircleShape)
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                .background(palette.iconCircleBg, CircleShape)
+                                .border(1.dp, palette.borderSubtle, CircleShape)
                                 .clickable { showShareCanvasDialog = true }
                                 .testTag("profile_share_button"),
                             contentAlignment = Alignment.Center
@@ -494,7 +665,7 @@ fun ProfileScreen(
                             Icon(
                                 painter = painterResource(R.drawable.share),
                                 contentDescription = "Bagikan Gambar Statistik Profil",
-                                tint = Color.White,
+                                tint = palette.textPrimary,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -506,13 +677,23 @@ fun ProfileScreen(
             // 2. PROFILE HEADER WITH UPLOADABLE PHOTO / VIDEO BANNER BEHIND AVATAR & @user
             // =========================================================================
             item(key = "profile_identity_header") {
+                val hasCustomBanner = localBannerUri.isNotBlank()
+                val headerTextPrimary = if (hasCustomBanner) Color.White else palette.textPrimary
+                val headerTextSecondary = if (hasCustomBanner) Color(0xFFD0D5E0) else palette.textSecondary
+                val headerTextMuted = if (hasCustomBanner) Color(0xFFA0A6B4) else palette.textMuted
+                val headerRingColors = if (hasCustomBanner || palette.isDark) {
+                    listOf(Color.White, Color(0xFFB8C0CC), Color.White)
+                } else {
+                    listOf(Color(0xFF15181F), Color(0xFF64748B), Color(0xFF15181F))
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
                         .background(
                             Brush.verticalGradient(
-                                colors = listOf(Color(0xFF151821), Color(0xFF0B0C10))
+                                colors = listOf(palette.headerTop, palette.headerBottom)
                             ),
                             RoundedCornerShape(22.dp)
                         )
@@ -520,7 +701,7 @@ fun ProfileScreen(
                         .testTag("profile_banner_container")
                 ) {
                     // Background Layer: Custom Photo/Video Banner OR Decorative Vinyl Grooves
-                    if (localBannerUri.isNotBlank()) {
+                    if (hasCustomBanner) {
                         if (localBannerIsVideo) {
                             LoopingVideoBanner(
                                 videoUriString = localBannerUri,
@@ -553,7 +734,24 @@ fun ProfileScreen(
                                 )
                         )
                     } else {
+                        // Subtle dual-provider or single-provider ambient glow when connected
+                        if (isYtLoggedIn && isSpotifyLoggedIn) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(
+                                                YtMusicBrandRed.copy(alpha = if (palette.isDark) 0.14f else 0.10f),
+                                                Color.Transparent,
+                                                SpotifyBrandGreen.copy(alpha = if (palette.isDark) 0.14f else 0.10f),
+                                            )
+                                        )
+                                    )
+                            )
+                        }
                         // Default decorative vinyl grooves inside the banner when no banner is uploaded yet
+                        val grooveColor = if (palette.isDark) Color.White else Color(0xFF15181F)
                         Canvas(modifier = Modifier.matchParentSize()) {
                             val w = size.width
                             val h = size.height
@@ -562,8 +760,8 @@ fun ProfileScreen(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.08f),
-                                        Color.White.copy(alpha = 0.02f),
+                                        grooveColor.copy(alpha = 0.08f),
+                                        grooveColor.copy(alpha = 0.02f),
                                         Color.Transparent
                                     ),
                                     center = vinylCenter,
@@ -575,7 +773,7 @@ fun ProfileScreen(
                             for (ring in 1..6) {
                                 val r = maxVinylRadius * (0.30f + ring * 0.11f)
                                 drawCircle(
-                                    color = Color.White.copy(alpha = if (ring % 2 == 0) 0.08f else 0.04f),
+                                    color = grooveColor.copy(alpha = if (ring % 2 == 0) 0.08f else 0.04f),
                                     radius = r,
                                     center = vinylCenter,
                                     style = Stroke(width = if (ring == 3) 2.dp.toPx() else 1.dp.toPx())
@@ -592,11 +790,14 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val bannerChipBg = if (hasCustomBanner || palette.isDark) Color.Black.copy(alpha = 0.58f) else Color.White.copy(alpha = 0.80f)
+                        val bannerChipBorder = if (hasCustomBanner || palette.isDark) Color.White.copy(alpha = 0.25f) else palette.borderStrong
+                        val bannerChipFg = if (hasCustomBanner || palette.isDark) Color.White else palette.textPrimary
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(Color.Black.copy(alpha = 0.58f))
-                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50))
+                                .background(bannerChipBg)
+                                .border(1.dp, bannerChipBorder, RoundedCornerShape(50))
                                 .clickable {
                                     bannerMediaPickerLauncher.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
@@ -612,154 +813,236 @@ fun ProfileScreen(
                                 Icon(
                                     painter = painterResource(R.drawable.edit),
                                     contentDescription = "Upload Banner Foto atau Video",
-                                    tint = Color.White,
+                                    tint = bannerChipFg,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
                                     text = if (localBannerUri.isBlank()) "Banner Foto/Video" else if (localBannerIsVideo) "Ganti Video" else "Ganti Banner",
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    color = bannerChipFg
                                 )
                             }
                         }
                     }
 
-                    // Foreground Content: Empty/Custom Avatar + Name ("User") + Handle ("@user") + Bio
-                    Row(
+                    // Foreground Content: Synced/Custom Avatar + Name + Handle + Bio + Connected Provider Badges
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(start = 16.dp, end = 16.dp, top = 34.dp, bottom = 16.dp)
                     ) {
-                        // Avatar with glowing white ring & bottom-right pencil button
-                        Box(
-                            modifier = Modifier
-                                .size(94.dp)
-                                .clickable { showEditProfileDialog = true }
-                                .testTag("profile_avatar_box"),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            // Avatar with glowing ring & bottom-right pencil button
                             Box(
                                 modifier = Modifier
-                                    .size(92.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        width = 2.2.dp,
-                                        brush = Brush.linearGradient(
-                                            colors = listOf(
-                                                Color.White,
-                                                Color(0xFFB8C0CC),
-                                                Color.White
-                                            )
-                                        ),
-                                        shape = CircleShape
-                                    )
-                                    .padding(3.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF14161C)),
+                                    .size(94.dp)
+                                    .clickable { showEditProfileDialog = true }
+                                    .testTag("profile_avatar_box"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (localAvatarUri.isNotBlank()) {
-                                    AsyncImage(
-                                        model = localAvatarUri,
-                                        contentDescription = "Avatar Profil",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    // Empty Profile Placeholder (no pre-filled anime image)
-                                    EmptyAvatarSilhouetteIcon(
-                                        modifier = Modifier.size(46.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(92.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            width = 2.2.dp,
+                                            brush = Brush.linearGradient(colors = headerRingColors),
+                                            shape = CircleShape
+                                        )
+                                        .padding(3.dp)
+                                        .clip(CircleShape)
+                                        .background(if (hasCustomBanner || palette.isDark) Color(0xFF14161C) else palette.surfaceRaised),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (displayAvatarUri.isNotBlank()) {
+                                        AsyncImage(
+                                            model = displayAvatarUri,
+                                            contentDescription = "Avatar Profil",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        // Empty Profile Placeholder (no pre-filled anime image)
+                                        EmptyAvatarSilhouetteIcon(
+                                            tint = headerTextPrimary.copy(alpha = 0.65f),
+                                            modifier = Modifier.size(46.dp)
+                                        )
+                                    }
+                                }
+
+                                // Pencil Edit Button at bottom-right of avatar
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(end = 2.dp, bottom = 2.dp)
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(if (hasCustomBanner || palette.isDark) Color(0xFF1A1C22) else Color.White, CircleShape)
+                                        .border(1.2.dp, headerTextPrimary.copy(alpha = 0.30f), CircleShape)
+                                        .clickable { showEditProfileDialog = true }
+                                        .testTag("profile_edit_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.edit),
+                                        contentDescription = "Edit Profil",
+                                        tint = headerTextPrimary,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
                             }
 
-                            // Pencil Edit Button at bottom-right of avatar
-                            Box(
+                            Spacer(modifier = Modifier.width(16.dp))
+
+                            Column(
                                 modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 2.dp, bottom = 2.dp)
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF1A1C22), CircleShape)
-                                    .border(1.2.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                    .weight(1f)
                                     .clickable { showEditProfileDialog = true }
-                                    .testTag("profile_edit_button"),
-                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.edit),
-                                    contentDescription = "Edit Profil",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = displayName,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = headerTextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    VerifiedSealBadgeIcon(
+                                        forceLightOnDark = hasCustomBanner,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    LevelEmblemIcon(
+                                        level = journeyState.levelSpec.level,
+                                        staticResId = journeyState.levelSpec.drawableResId,
+                                        contentDescription = "Badge Level ${journeyState.levelSpec.level}",
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clickable { showLevelModal = true },
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(2.dp))
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = displayHandle,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = headerTextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "✦",
+                                        fontSize = 10.sp,
+                                        color = headerTextPrimary.copy(alpha = 0.65f)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(5.dp))
+
+                                Text(
+                                    text = localBio.ifBlank { "Belum ada bio" },
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = headerTextMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(16.dp))
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { showEditProfileDialog = true }
+                        // Connected Account Badges (YouTube Music & Spotify)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = displayName,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                VerifiedSealBadgeIcon(modifier = Modifier.size(19.dp))
-                                LevelEmblemIcon(
-                                    level = journeyState.levelSpec.level,
-                                    staticResId = journeyState.levelSpec.drawableResId,
-                                    contentDescription = "Badge Level ${journeyState.levelSpec.level}",
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clickable { showLevelModal = true },
-                                    contentScale = ContentScale.Fit
-                                )
+                            // YouTube Music status pill
+                            val ytBg = if (isYtLoggedIn) {
+                                YtMusicBrandRed.copy(alpha = if (hasCustomBanner || palette.isDark) 0.22f else 0.14f)
+                            } else {
+                                headerTextPrimary.copy(alpha = 0.08f)
                             }
-
-                            Spacer(modifier = Modifier.height(2.dp))
-
+                            val ytBorder = if (isYtLoggedIn) YtMusicBrandRed.copy(alpha = 0.55f) else headerTextPrimary.copy(alpha = 0.16f)
                             Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(ytBg)
+                                    .border(1.dp, ytBorder, RoundedCornerShape(50))
+                                    .clickable {
+                                        if (isYtLoggedIn) navController.navigate("account")
+                                        else navController.navigate("login")
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .testTag("profile_yt_status_chip"),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isYtLoggedIn) YtMusicBrandRed else headerTextMuted)
+                                )
                                 Text(
-                                    text = displayHandle,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFD0D5E0),
+                                    text = if (isYtLoggedIn) "YT Music • ${resolvedYtName.ifBlank { "Terhubung" }}" else "Masuk YT Music",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = headerTextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "✦",
-                                    fontSize = 10.sp,
-                                    color = Color.White.copy(alpha = 0.65f)
-                                )
                             }
 
-                            Spacer(modifier = Modifier.height(5.dp))
-
-                            Text(
-                                text = localBio.ifBlank { "Belum ada bio" },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFFA0A6B4),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            // Spotify status pill
+                            val spBg = if (isSpotifyLoggedIn) {
+                                SpotifyBrandGreen.copy(alpha = if (hasCustomBanner || palette.isDark) 0.22f else 0.15f)
+                            } else {
+                                headerTextPrimary.copy(alpha = 0.08f)
+                            }
+                            val spBorder = if (isSpotifyLoggedIn) SpotifyBrandGreen.copy(alpha = 0.55f) else headerTextPrimary.copy(alpha = 0.16f)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(spBg)
+                                    .border(1.dp, spBorder, RoundedCornerShape(50))
+                                    .clickable {
+                                        if (isSpotifyLoggedIn) navController.navigate("settings")
+                                        else navController.navigate("spotify_login")
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .testTag("profile_spotify_status_chip"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                SpotifyLogoIcon(
+                                    tint = if (isSpotifyLoggedIn) SpotifyBrandGreen else headerTextMuted,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = if (isSpotifyLoggedIn) "Spotify • ${spotifyName.ifBlank { "Terhubung" }}" else "Masuk Spotify",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = headerTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -784,7 +1067,7 @@ fun ProfileScreen(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.11f),
+                                        palette.textPrimary.copy(alpha = if (palette.isDark) 0.11f else 0.06f),
                                         Color.Transparent
                                     ),
                                     center = Offset(size.width * 0.16f, size.height * 0.5f),
@@ -824,7 +1107,7 @@ fun ProfileScreen(
                                         text = "Level ${levelSpec.level}",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFFD0D5E0),
+                                        color = palette.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -832,7 +1115,7 @@ fun ProfileScreen(
                                         text = levelSpec.title,
                                         fontSize = 19.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
+                                        color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -843,7 +1126,7 @@ fun ProfileScreen(
                                 Icon(
                                     painter = painterResource(R.drawable.navigate_next),
                                     contentDescription = "Lihat Level",
-                                    tint = Color.White.copy(alpha = 0.72f),
+                                    tint = palette.textPrimary.copy(alpha = 0.72f),
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -853,7 +1136,7 @@ fun ProfileScreen(
                             Text(
                                 text = levelSpec.subtitle,
                                 fontSize = 12.sp,
-                                color = Color(0xFF989EA9),
+                                color = palette.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -870,7 +1153,7 @@ fun ProfileScreen(
                                         .weight(1f)
                                         .height(9.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.10f))
+                                        .background(palette.trackBg)
                                 ) {
                                     if (animatedXpProgress > 0f) {
                                         Box(
@@ -881,8 +1164,8 @@ fun ProfileScreen(
                                                 .background(
                                                     Brush.horizontalGradient(
                                                         colors = listOf(
-                                                            Color(0xFFD8DEE9),
-                                                            Color.White
+                                                            palette.trackFillStart,
+                                                            palette.trackFillEnd
                                                         )
                                                     )
                                                 )
@@ -894,7 +1177,7 @@ fun ProfileScreen(
                                     text = buildAnnotatedString {
                                         withStyle(
                                             SpanStyle(
-                                                color = Color.White,
+                                                color = palette.textPrimary,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 12.sp
                                             )
@@ -903,7 +1186,7 @@ fun ProfileScreen(
                                         }
                                         withStyle(
                                             SpanStyle(
-                                                color = Color(0xFF989EA9),
+                                                color = palette.textMuted,
                                                 fontWeight = FontWeight.Medium,
                                                 fontSize = 11.5.sp
                                             )
@@ -983,7 +1266,7 @@ fun ProfileScreen(
                                         text = "Streak",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color(0xFFB0B6C2),
+                                        color = palette.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -991,7 +1274,7 @@ fun ProfileScreen(
                                         text = "$effectiveStreakDays Hari",
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
+                                        color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1010,7 +1293,7 @@ fun ProfileScreen(
                                     text = if (effectiveStreakDays == 0) "Mulai dengar!" else "Terus dengar!",
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFA0A6B4),
+                                    color = palette.textMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1042,7 +1325,7 @@ fun ProfileScreen(
                                         text = "Rekor Harian",
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color(0xFFB0B6C2),
+                                        color = palette.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1050,7 +1333,7 @@ fun ProfileScreen(
                                         text = journeyState.dailyRecordCompactText,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
+                                        color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1066,7 +1349,7 @@ fun ProfileScreen(
                                     text = "Hari terbaik!",
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFA0A6B4),
+                                    color = palette.textMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1098,7 +1381,7 @@ fun ProfileScreen(
                                         text = "Rekor Bulanan",
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color(0xFFB0B6C2),
+                                        color = palette.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1106,7 +1389,7 @@ fun ProfileScreen(
                                         text = journeyState.monthlyRecordHoursText,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
+                                        color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1122,7 +1405,7 @@ fun ProfileScreen(
                                     text = "Bulan terbaik!",
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFA0A6B4),
+                                    color = palette.textMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1161,7 +1444,7 @@ fun ProfileScreen(
                                     text = "Ringkasan Mendengarkan",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White
+                                    color = palette.textPrimary
                                 )
                             }
 
@@ -1176,12 +1459,12 @@ fun ProfileScreen(
                                     text = "Lihat Detail",
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFA0A6B4)
+                                    color = palette.textMuted
                                 )
                                 Icon(
                                     painter = painterResource(R.drawable.navigate_next),
                                     contentDescription = null,
-                                    tint = Color(0xFFA0A6B4),
+                                    tint = palette.textMuted,
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
@@ -1204,7 +1487,7 @@ fun ProfileScreen(
                                             SpanStyle(
                                                 fontSize = 35.sp,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = Color.White
+                                                color = palette.textPrimary
                                             )
                                         ) {
                                             if (showMinutesInstead) {
@@ -1217,7 +1500,7 @@ fun ProfileScreen(
                                             SpanStyle(
                                                 fontSize = 21.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White
+                                                color = palette.textPrimary
                                             )
                                         ) {
                                             append(if (showMinutesInstead) "Menit" else "Jam")
@@ -1233,7 +1516,7 @@ fun ProfileScreen(
                                     Text(
                                         text = "Total Waktu Mendengarkan",
                                         fontSize = 12.sp,
-                                        color = Color(0xFF9EA4B0),
+                                        color = palette.textMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1246,7 +1529,7 @@ fun ProfileScreen(
                                     .padding(horizontal = 12.dp)
                                     .width(1.dp)
                                     .height(48.dp)
-                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .background(palette.dividerColor)
                             )
 
                             // Right: Total Lagu
@@ -1258,7 +1541,7 @@ fun ProfileScreen(
                                 Icon(
                                     painter = painterResource(R.drawable.music_note),
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = palette.textPrimary,
                                     modifier = Modifier.size(30.dp)
                                 )
                                 Column {
@@ -1266,12 +1549,12 @@ fun ProfileScreen(
                                         text = formatDotNumber(periodSongs),
                                         fontSize = 27.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White
+                                        color = palette.textPrimary
                                     )
                                     Text(
                                         text = "Total Lagu",
                                         fontSize = 12.sp,
-                                        color = Color(0xFF9EA4B0)
+                                        color = palette.textMuted
                                     )
                                 }
                             }
@@ -1290,7 +1573,7 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(
-                                            if (selected) Color.White else Color.White.copy(alpha = 0.06f)
+                                            if (selected) palette.primaryButtonBg else palette.chipUnselectedBg
                                         )
                                         .clickable { selectedPeriod = period }
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1299,7 +1582,7 @@ fun ProfileScreen(
                                         text = period.label,
                                         fontSize = 11.sp,
                                         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                        color = if (selected) Color.Black else Color(0xFFB4BAC6)
+                                        color = if (selected) palette.primaryButtonFg else palette.chipUnselectedFg
                                     )
                                 }
                             }
@@ -1347,7 +1630,7 @@ fun ProfileScreen(
                                     text = "Lagu Paling Sering Didengar",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White
+                                    color = palette.textPrimary
                                 )
                             }
 
@@ -1362,12 +1645,12 @@ fun ProfileScreen(
                                     text = "Lihat Semua",
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFA0A6B4)
+                                    color = palette.textMuted
                                 )
                                 Icon(
                                     painter = painterResource(R.drawable.navigate_next),
                                     contentDescription = null,
-                                    tint = Color(0xFFA0A6B4),
+                                    tint = palette.textMuted,
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
@@ -1383,8 +1666,8 @@ fun ProfileScreen(
                                 modifier = Modifier
                                     .size(66.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0xFF0A0B0E))
-                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp)),
+                                    .background(palette.surfaceRaised)
+                                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (topSong?.thumbnailUrl != null) {
@@ -1406,7 +1689,7 @@ fun ProfileScreen(
                                     text = topSong?.title ?: "Belum Ada Lagu",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White,
+                                    color = palette.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1415,7 +1698,7 @@ fun ProfileScreen(
                                     text = topSong?.artist ?: "Putar musik untuk mulai mencatat",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFF9EA4B0),
+                                    color = palette.textMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1429,7 +1712,7 @@ fun ProfileScreen(
                                         text = "${topSong?.playCount ?: 0}x diputar",
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFFB8BECB)
+                                        color = palette.textSecondary
                                     )
                                 }
                             }
@@ -1441,14 +1724,14 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF14161B), CircleShape)
+                                        .background(palette.iconCircleBg, CircleShape)
                                         .border(
                                             width = 1.4.dp,
                                             brush = Brush.linearGradient(
                                                 colors = listOf(
-                                                    Color.White.copy(alpha = 0.55f),
-                                                    Color.White.copy(alpha = 0.18f),
-                                                    Color.White.copy(alpha = 0.45f)
+                                                    palette.textPrimary.copy(alpha = 0.45f),
+                                                    palette.textPrimary.copy(alpha = 0.14f),
+                                                    palette.textPrimary.copy(alpha = 0.35f)
                                                 )
                                             ),
                                             shape = CircleShape
@@ -1466,7 +1749,7 @@ fun ProfileScreen(
                                     Icon(
                                         painter = painterResource(R.drawable.play),
                                         contentDescription = "Putar ${topSong.title}",
-                                        tint = Color.White,
+                                        tint = palette.textPrimary,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -1501,21 +1784,21 @@ fun ProfileScreen(
                                 .padding(horizontal = 14.dp)
                                 .width(1.dp)
                                 .height(44.dp)
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(palette.dividerColor)
                         )
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Kamu berada di",
                                 fontSize = 12.sp,
-                                color = Color(0xFFA0A6B4)
+                                color = palette.textMuted
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Level ${levelSpec.level} – ${levelSpec.title}!",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1523,7 +1806,7 @@ fun ProfileScreen(
                             Text(
                                 text = "Terus dengarkan musik kesukaanmu!",
                                 fontSize = 12.sp,
-                                color = Color(0xFF9096A4),
+                                color = palette.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1560,12 +1843,12 @@ fun ProfileScreen(
                                     text = "Cadangkan & Pulihkan Statistik",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White
+                                    color = palette.textPrimary
                                 )
                                 Text(
                                     text = "Simpan semua statistik (Streak, Level XP, Rekor, & Lagu) ke file",
                                     fontSize = 11.5.sp,
-                                    color = Color(0xFF989EA9)
+                                    color = palette.textMuted
                                 )
                             }
                         }
@@ -1585,18 +1868,18 @@ fun ProfileScreen(
                                     .weight(1f)
                                     .testTag("profile_export_stats_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+                                border = BorderStroke(1.dp, palette.borderStrong)
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.backup),
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = palette.textPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Cadangkan File",
-                                    color = Color.White,
+                                    color = palette.textPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1613,14 +1896,14 @@ fun ProfileScreen(
                                     .testTag("profile_import_stats_button"),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.White,
-                                    contentColor = Color.Black
+                                    containerColor = palette.primaryButtonBg,
+                                    contentColor = palette.primaryButtonFg
                                 )
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.restore),
                                     contentDescription = null,
-                                    tint = Color.Black,
+                                    tint = palette.primaryButtonFg,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -1647,7 +1930,7 @@ fun ProfileScreen(
                 displayName = displayName,
                 displayHandle = displayHandle,
                 bio = localBio,
-                avatarUri = localAvatarUri,
+                avatarUri = displayAvatarUri,
                 bannerUri = localBannerUri,
                 bannerIsVideo = localBannerIsVideo,
                 streakState = streakState,
@@ -1671,9 +1954,13 @@ fun ProfileScreen(
             initialHandle = displayHandle,
             initialBio = localBio,
             currentAvatarUri = localAvatarUri,
+            accountAvatarUri = resolvedAccountAvatarUrl,
             currentBannerUri = localBannerUri,
             currentBannerIsVideo = localBannerIsVideo,
-            isLoggedIn = isLoggedIn,
+            isYtLoggedIn = isYtLoggedIn,
+            isSpotifyLoggedIn = isSpotifyLoggedIn,
+            ytAccountName = resolvedYtName,
+            spotifyAccountName = spotifyName,
             onSave = { newName, newHandle, newBio, newAvatar, newBannerUri, newBannerIsVid ->
                 localName = newName.trim().ifBlank { "User" }
                 localHandle = newHandle.trim().let {
@@ -1686,9 +1973,20 @@ fun ProfileScreen(
                 localBannerIsVideo = newBannerIsVid
                 showEditProfileDialog = false
             },
+            onSyncFromAccount = {
+                localName = "User"
+                localHandle = "@user"
+                localAvatarUri = ""
+                showEditProfileDialog = false
+                Toast.makeText(context, "Profil otomatis disinkronkan dengan akun terhubung", Toast.LENGTH_SHORT).show()
+            },
             onOpenYouTubeLogin = {
                 showEditProfileDialog = false
-                navController.navigate("login")
+                navController.navigate(if (isYtLoggedIn) "account" else "login")
+            },
+            onOpenSpotifyLogin = {
+                showEditProfileDialog = false
+                navController.navigate(if (isSpotifyLoggedIn) "settings" else "spotify_login")
             },
             onDismiss = { showEditProfileDialog = false }
         )
@@ -1903,7 +2201,10 @@ private fun LoopingVideoBanner(
 // =============================================================================
 
 @Composable
-private fun EmptyAvatarSilhouetteIcon(modifier: Modifier = Modifier) {
+private fun EmptyAvatarSilhouetteIcon(
+    tint: Color = rememberProfilePalette().textSecondary.copy(alpha = 0.72f),
+    modifier: Modifier = Modifier,
+) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -1911,7 +2212,7 @@ private fun EmptyAvatarSilhouetteIcon(modifier: Modifier = Modifier) {
 
         // Head circle
         drawCircle(
-            color = Color.White.copy(alpha = 0.65f),
+            color = tint,
             radius = w * 0.21f,
             center = Offset(cx, h * 0.32f),
             style = Stroke(width = 2.2.dp.toPx())
@@ -1928,7 +2229,7 @@ private fun EmptyAvatarSilhouetteIcon(modifier: Modifier = Modifier) {
         }
         drawPath(
             path = shouldersPath,
-            color = Color.White.copy(alpha = 0.65f),
+            color = tint,
             style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
         )
     }
@@ -1936,6 +2237,8 @@ private fun EmptyAvatarSilhouetteIcon(modifier: Modifier = Modifier) {
 
 @Composable
 private fun ProfileWaveformLogoIcon(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val strokeColor = palette.iconTonePrimary
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -1948,7 +2251,7 @@ private fun ProfileWaveformLogoIcon(modifier: Modifier = Modifier) {
             val barH = h * frac
             val top = (h - barH) / 2f
             drawLine(
-                color = Color.White,
+                color = strokeColor,
                 start = Offset(x, top),
                 end = Offset(x, top + barH),
                 strokeWidth = barWidth,
@@ -1958,13 +2261,15 @@ private fun ProfileWaveformLogoIcon(modifier: Modifier = Modifier) {
         val sx = w * 0.88f
         val sy = h * 0.12f
         val sr = w * 0.09f
-        drawLine(Color.White.copy(alpha = 0.85f), Offset(sx - sr, sy), Offset(sx + sr, sy), strokeWidth = 1.2.dp.toPx())
-        drawLine(Color.White.copy(alpha = 0.85f), Offset(sx, sy - sr), Offset(sx, sy + sr), strokeWidth = 1.2.dp.toPx())
+        drawLine(strokeColor.copy(alpha = 0.85f), Offset(sx - sr, sy), Offset(sx + sr, sy), strokeWidth = 1.2.dp.toPx())
+        drawLine(strokeColor.copy(alpha = 0.85f), Offset(sx, sy - sr), Offset(sx, sy + sr), strokeWidth = 1.2.dp.toPx())
     }
 }
 
 @Composable
 private fun ProfileGearIcon(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val strokeColor = palette.iconTonePrimary
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -1981,7 +2286,7 @@ private fun ProfileGearIcon(modifier: Modifier = Modifier) {
             val x2 = cx + cos(angle).toFloat() * (outerR * 1.18f)
             val y2 = cy + sin(angle).toFloat() * (outerR * 1.18f)
             drawLine(
-                color = Color.White,
+                color = strokeColor,
                 start = Offset(x1, y1),
                 end = Offset(x2, y2),
                 strokeWidth = strokeW * 1.25f,
@@ -1989,13 +2294,13 @@ private fun ProfileGearIcon(modifier: Modifier = Modifier) {
             )
         }
         drawCircle(
-            color = Color.White,
+            color = strokeColor,
             radius = outerR * 0.82f,
             center = Offset(cx, cy),
             style = Stroke(width = strokeW)
         )
         drawCircle(
-            color = Color.White,
+            color = strokeColor,
             radius = innerR,
             center = Offset(cx, cy),
             style = Stroke(width = strokeW * 0.9f)
@@ -2004,7 +2309,14 @@ private fun ProfileGearIcon(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun VerifiedSealBadgeIcon(modifier: Modifier = Modifier) {
+private fun VerifiedSealBadgeIcon(
+    forceLightOnDark: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberProfilePalette()
+    val useLightSeal = forceLightOnDark || palette.isDark
+    val sealColor = if (useLightSeal) Color(0xFFE5E9F0) else Color(0xFF181D27)
+    val checkColor = if (useLightSeal) Color(0xFF0A0B0E) else Color.White
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -2024,7 +2336,7 @@ private fun VerifiedSealBadgeIcon(modifier: Modifier = Modifier) {
         sealPath.close()
         drawPath(
             path = sealPath,
-            color = Color(0xFFE5E9F0)
+            color = sealColor
         )
         val checkPath = Path().apply {
             moveTo(w * 0.33f, h * 0.52f)
@@ -2033,7 +2345,7 @@ private fun VerifiedSealBadgeIcon(modifier: Modifier = Modifier) {
         }
         drawPath(
             path = checkPath,
-            color = Color(0xFF0A0B0E),
+            color = checkColor,
             style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
@@ -2183,6 +2495,9 @@ private fun MiniColorfulFlameIcon(
 
 @Composable
 private fun MonochromeClockIcon(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val primary = palette.iconTonePrimary
+    val secondary = palette.iconToneSecondary
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -2191,20 +2506,20 @@ private fun MonochromeClockIcon(modifier: Modifier = Modifier) {
         val r = w * 0.42f
         val strokeW = (w * 0.09f).coerceAtLeast(1.4.dp.toPx())
         drawCircle(
-            color = Color(0xFFE2E8F0),
+            color = secondary,
             radius = r,
             center = Offset(cx, cy),
             style = Stroke(width = strokeW)
         )
         drawLine(
-            color = Color.White,
+            color = primary,
             start = Offset(cx, cy),
             end = Offset(cx, cy - r * 0.55f),
             strokeWidth = strokeW,
             cap = StrokeCap.Round
         )
         drawLine(
-            color = Color.White,
+            color = primary,
             start = Offset(cx, cy),
             end = Offset(cx + r * 0.45f, cy),
             strokeWidth = strokeW,
@@ -2215,6 +2530,9 @@ private fun MonochromeClockIcon(modifier: Modifier = Modifier) {
 
 @Composable
 private fun MonochromeCalendarIcon(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val primary = palette.iconTonePrimary
+    val secondary = palette.iconToneSecondary
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -2225,28 +2543,28 @@ private fun MonochromeCalendarIcon(modifier: Modifier = Modifier) {
         val boxH = h * 0.66f
 
         drawRoundRect(
-            color = Color(0xFFE2E8F0),
+            color = secondary,
             topLeft = Offset(left, top),
             size = Size(boxW, boxH),
             cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
             style = Stroke(width = strokeW)
         )
         drawLine(
-            color = Color.White,
+            color = primary,
             start = Offset(w * 0.32f, h * 0.11f),
             end = Offset(w * 0.32f, h * 0.26f),
             strokeWidth = strokeW,
             cap = StrokeCap.Round
         )
         drawLine(
-            color = Color.White,
+            color = primary,
             start = Offset(w * 0.68f, h * 0.11f),
             end = Offset(w * 0.68f, h * 0.26f),
             strokeWidth = strokeW,
             cap = StrokeCap.Round
         )
         drawLine(
-            color = Color(0xFFE2E8F0),
+            color = secondary,
             start = Offset(left, h * 0.38f),
             end = Offset(left + boxW, h * 0.38f),
             strokeWidth = strokeW * 0.85f
@@ -2255,7 +2573,7 @@ private fun MonochromeCalendarIcon(modifier: Modifier = Modifier) {
         for (row in 0..1) {
             for (col in 0..2) {
                 drawCircle(
-                    color = Color.White,
+                    color = primary,
                     radius = dotR,
                     center = Offset(w * (0.31f + col * 0.19f), h * (0.52f + row * 0.17f))
                 )
@@ -2266,18 +2584,22 @@ private fun MonochromeCalendarIcon(modifier: Modifier = Modifier) {
 
 @Composable
 private fun MonochromeStarIcon(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val fillColor = palette.iconTonePrimary
     Canvas(modifier = modifier) {
         drawStarShape(
             center = Offset(size.width / 2f, size.height / 2f),
             outerRadius = size.width * 0.46f,
             innerRadius = size.width * 0.20f,
-            color = Color(0xFFE2E8F0)
+            color = fillColor
         )
     }
 }
 
 @Composable
 private fun MonochromeCrownIcon(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val fillColor = palette.iconTonePrimary
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -2291,30 +2613,33 @@ private fun MonochromeCrownIcon(modifier: Modifier = Modifier) {
             lineTo(w * 0.88f, h * 0.78f)
             close()
         }
-        drawPath(path = path, color = Color(0xFFE2E8F0))
+        drawPath(path = path, color = fillColor)
     }
 }
 
 @Composable
 private fun MonochromeBarChartIcon(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val primary = palette.iconTonePrimary
+    val secondary = palette.iconToneSecondary
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val barW = w * 0.20f
         drawRoundRect(
-            color = Color(0xFFCBD5E1),
+            color = secondary,
             topLeft = Offset(w * 0.10f, h * 0.42f),
             size = Size(barW, h * 0.48f),
             cornerRadius = CornerRadius(barW / 2f, barW / 2f)
         )
         drawRoundRect(
-            color = Color.White,
+            color = primary,
             topLeft = Offset(w * 0.40f, h * 0.15f),
             size = Size(barW, h * 0.75f),
             cornerRadius = CornerRadius(barW / 2f, barW / 2f)
         )
         drawRoundRect(
-            color = Color(0xFFCBD5E1),
+            color = secondary,
             topLeft = Offset(w * 0.70f, h * 0.55f),
             size = Size(barW, h * 0.35f),
             cornerRadius = CornerRadius(barW / 2f, barW / 2f)
@@ -2328,6 +2653,8 @@ private fun MonochromeWaveformGraph(
     isActive: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val palette = rememberProfilePalette()
+    val barBaseColor = palette.iconTonePrimary
     val infiniteTransition = rememberInfiniteTransition(label = "profileWave")
     val wavePhase by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -2365,7 +2692,7 @@ private fun MonochromeWaveformGraph(
             val topY = h - barH
             val alpha = if (isActive) (0.35f + baseFrac * 0.65f).coerceIn(0.35f, 1f) else 0.24f
             drawLine(
-                color = Color.White.copy(alpha = alpha),
+                color = barBaseColor.copy(alpha = alpha),
                 start = Offset(x, topY),
                 end = Offset(x, h),
                 strokeWidth = strokeW,
@@ -2377,6 +2704,8 @@ private fun MonochromeWaveformGraph(
 
 @Composable
 private fun GeometricLinkinPrismArt(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val strokeColor = palette.iconTonePrimary
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -2390,18 +2719,18 @@ private fun GeometricLinkinPrismArt(modifier: Modifier = Modifier) {
         }
         drawPath(
             path = outerTriangle,
-            color = Color.White,
+            color = strokeColor,
             style = Stroke(width = strokeW, join = StrokeJoin.Round)
         )
         drawLine(
-            color = Color.White.copy(alpha = 0.85f),
+            color = strokeColor.copy(alpha = 0.85f),
             start = Offset(w * 0.55f, h * 0.08f),
             end = Offset(w * 0.28f, h * 0.92f),
             strokeWidth = strokeW,
             cap = StrokeCap.Round
         )
         drawLine(
-            color = Color.White.copy(alpha = 0.75f),
+            color = strokeColor.copy(alpha = 0.75f),
             start = Offset(w * 0.34f, h * 0.45f),
             end = Offset(w * 0.72f, h * 0.56f),
             strokeWidth = strokeW,
@@ -2412,12 +2741,14 @@ private fun GeometricLinkinPrismArt(modifier: Modifier = Modifier) {
 
 @Composable
 private fun MonochromeHeadphoneMiniIcon(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val tone = palette.iconToneSecondary
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val strokeW = 1.5.dp.toPx()
         drawArc(
-            color = Color(0xFFB8BECB),
+            color = tone,
             startAngle = 180f,
             sweepAngle = 180f,
             useCenter = false,
@@ -2426,13 +2757,13 @@ private fun MonochromeHeadphoneMiniIcon(modifier: Modifier = Modifier) {
             style = Stroke(width = strokeW, cap = StrokeCap.Round)
         )
         drawRoundRect(
-            color = Color(0xFFB8BECB),
+            color = tone,
             topLeft = Offset(w * 0.10f, h * 0.48f),
             size = Size(w * 0.20f, h * 0.36f),
             cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
         )
         drawRoundRect(
-            color = Color(0xFFB8BECB),
+            color = tone,
             topLeft = Offset(w * 0.70f, h * 0.48f),
             size = Size(w * 0.20f, h * 0.36f),
             cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
@@ -2442,13 +2773,18 @@ private fun MonochromeHeadphoneMiniIcon(modifier: Modifier = Modifier) {
 
 @Composable
 private fun MonochromeTrophyIcon(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val primary = palette.iconTonePrimary
+    val secondary = palette.iconToneSecondary
+    val muted = palette.textMuted
+    val starAccent = if (palette.isDark) Color(0xFF64748B) else palette.cardTop
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val cx = w / 2f
 
         drawArc(
-            color = Color(0xFFCBD5E1),
+            color = secondary,
             startAngle = 90f,
             sweepAngle = 180f,
             useCenter = false,
@@ -2457,7 +2793,7 @@ private fun MonochromeTrophyIcon(modifier: Modifier = Modifier) {
             style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
         )
         drawArc(
-            color = Color(0xFFCBD5E1),
+            color = secondary,
             startAngle = -90f,
             sweepAngle = 180f,
             useCenter = false,
@@ -2476,19 +2812,19 @@ private fun MonochromeTrophyIcon(modifier: Modifier = Modifier) {
         drawPath(
             path = cupPath,
             brush = Brush.horizontalGradient(
-                colors = listOf(Color(0xFF94A3B8), Color.White, Color(0xFFCBD5E1))
+                colors = listOf(muted, primary, secondary)
             )
         )
 
         drawRoundRect(
-            color = Color(0xFFCBD5E1),
+            color = secondary,
             topLeft = Offset(cx - w * 0.06f, h * 0.58f),
             size = Size(w * 0.12f, h * 0.18f),
             cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
         )
         drawRoundRect(
             brush = Brush.horizontalGradient(
-                colors = listOf(Color(0xFF94A3B8), Color.White, Color(0xFF94A3B8))
+                colors = listOf(muted, primary, muted)
             ),
             topLeft = Offset(w * 0.28f, h * 0.75f),
             size = Size(w * 0.44f, h * 0.11f),
@@ -2499,32 +2835,36 @@ private fun MonochromeTrophyIcon(modifier: Modifier = Modifier) {
             center = Offset(cx, h * 0.34f),
             outerRadius = w * 0.10f,
             innerRadius = w * 0.045f,
-            color = Color(0xFF64748B)
+            color = starAccent
         )
     }
 }
 
 @Composable
 private fun RisingBarsArrowIcon(modifier: Modifier = Modifier) {
+    val palette = rememberProfilePalette()
+    val primary = palette.iconTonePrimary
+    val secondary = palette.iconToneSecondary
+    val muted = palette.textMuted
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val barW = w * 0.17f
 
         drawRoundRect(
-            color = Color(0xFF94A3B8),
+            color = muted,
             topLeft = Offset(w * 0.14f, h * 0.62f),
             size = Size(barW, h * 0.28f),
             cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
         )
         drawRoundRect(
-            color = Color(0xFFCBD5E1),
+            color = secondary,
             topLeft = Offset(w * 0.42f, h * 0.44f),
             size = Size(barW, h * 0.46f),
             cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
         )
         drawRoundRect(
-            color = Color.White,
+            color = primary,
             topLeft = Offset(w * 0.70f, h * 0.26f),
             size = Size(barW, h * 0.64f),
             cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
@@ -2532,21 +2872,21 @@ private fun RisingBarsArrowIcon(modifier: Modifier = Modifier) {
 
         val strokeW = 2.2.dp.toPx()
         drawLine(
-            color = Color.White,
+            color = primary,
             start = Offset(w * 0.16f, h * 0.48f),
             end = Offset(w * 0.74f, h * 0.10f),
             strokeWidth = strokeW,
             cap = StrokeCap.Round
         )
         drawLine(
-            color = Color.White,
+            color = primary,
             start = Offset(w * 0.54f, h * 0.10f),
             end = Offset(w * 0.74f, h * 0.10f),
             strokeWidth = strokeW,
             cap = StrokeCap.Round
         )
         drawLine(
-            color = Color.White,
+            color = primary,
             start = Offset(w * 0.74f, h * 0.10f),
             end = Offset(w * 0.74f, h * 0.28f),
             strokeWidth = strokeW,
@@ -2565,13 +2905,20 @@ private fun EditLocalProfileDialog(
     initialHandle: String,
     initialBio: String,
     currentAvatarUri: String,
+    accountAvatarUri: String,
     currentBannerUri: String,
     currentBannerIsVideo: Boolean,
-    isLoggedIn: Boolean,
+    isYtLoggedIn: Boolean,
+    isSpotifyLoggedIn: Boolean,
+    ytAccountName: String,
+    spotifyAccountName: String,
     onSave: (String, String, String, String, String, Boolean) -> Unit,
+    onSyncFromAccount: () -> Unit,
     onOpenYouTubeLogin: () -> Unit,
+    onOpenSpotifyLogin: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = rememberProfilePalette()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var name by rememberSaveable { mutableStateOf(initialName) }
@@ -2580,6 +2927,7 @@ private fun EditLocalProfileDialog(
     var avatarUri by rememberSaveable { mutableStateOf(currentAvatarUri) }
     var bannerUri by rememberSaveable { mutableStateOf(currentBannerUri) }
     var bannerIsVideo by rememberSaveable { mutableStateOf(currentBannerIsVideo) }
+    val effectivePreviewAvatar = avatarUri.ifBlank { accountAvatarUri }
 
     val avatarPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -2609,6 +2957,16 @@ private fun EditLocalProfileDialog(
         }
     }
 
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary,
+        focusedBorderColor = palette.textPrimary,
+        unfocusedBorderColor = palette.borderStrong,
+        focusedLabelColor = palette.textPrimary,
+        unfocusedLabelColor = palette.textSecondary,
+        cursorColor = palette.textPrimary
+    )
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -2618,8 +2976,8 @@ private fun EditLocalProfileDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 24.dp),
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF101217),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+            color = palette.dialogBg,
+            border = BorderStroke(1.dp, palette.borderStrong)
         ) {
             Column(
                 modifier = Modifier
@@ -2632,13 +2990,13 @@ private fun EditLocalProfileDialog(
                     text = "Edit Profil & Banner",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Atur foto profil, banner foto/video, nama, dan @username",
+                    text = "Atur foto profil, banner foto/video, nama, atau sinkronkan dari akun YT Music & Spotify",
                     fontSize = 12.sp,
-                    color = Color(0xFF9EA4B0),
+                    color = palette.textSecondary,
                     textAlign = TextAlign.Center
                 )
 
@@ -2650,8 +3008,8 @@ private fun EditLocalProfileDialog(
                         .fillMaxWidth()
                         .height(128.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF181B24))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(18.dp)),
+                        .background(palette.dialogCardBg)
+                        .border(1.dp, palette.borderStrong, RoundedCornerShape(18.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (bannerUri.isNotBlank()) {
@@ -2680,8 +3038,12 @@ private fun EditLocalProfileDialog(
                         modifier = Modifier
                             .size(76.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF14161C))
-                            .border(2.dp, Color.White, CircleShape)
+                            .background(palette.surfaceRaised)
+                            .border(
+                                2.dp,
+                                if (bannerUri.isNotBlank()) Color.White else palette.textPrimary,
+                                CircleShape
+                            )
                             .clickable {
                                 avatarPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -2689,15 +3051,18 @@ private fun EditLocalProfileDialog(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (avatarUri.isNotBlank()) {
+                        if (effectivePreviewAvatar.isNotBlank()) {
                             AsyncImage(
-                                model = avatarUri,
+                                model = effectivePreviewAvatar,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
-                            EmptyAvatarSilhouetteIcon(modifier = Modifier.size(38.dp))
+                            EmptyAvatarSilhouetteIcon(
+                                tint = palette.textSecondary.copy(alpha = 0.72f),
+                                modifier = Modifier.size(38.dp)
+                            )
                         }
                     }
                 }
@@ -2716,9 +3081,9 @@ private fun EditLocalProfileDialog(
                             )
                         },
                         modifier = Modifier.weight(1f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+                        border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
-                        Text("Upload Foto Profil", color = Color.White, fontSize = 11.5.sp)
+                        Text("Upload Foto Profil", color = palette.textPrimary, fontSize = 11.5.sp)
                     }
                     OutlinedButton(
                         onClick = {
@@ -2727,9 +3092,9 @@ private fun EditLocalProfileDialog(
                             )
                         },
                         modifier = Modifier.weight(1f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+                        border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
-                        Text("Banner Foto/Video", color = Color.White, fontSize = 11.5.sp)
+                        Text("Banner Foto/Video", color = palette.textPrimary, fontSize = 11.5.sp)
                     }
                 }
 
@@ -2739,7 +3104,11 @@ private fun EditLocalProfileDialog(
                     ) {
                         if (avatarUri.isNotBlank()) {
                             TextButton(onClick = { avatarUri = "" }) {
-                                Text("Kosongkan Foto Profil", color = Color(0xFFB0B6C2), fontSize = 11.5.sp)
+                                Text(
+                                    text = if (accountAvatarUri.isNotBlank()) "Pakai Foto Akun" else "Kosongkan Foto Profil",
+                                    color = palette.textSecondary,
+                                    fontSize = 11.5.sp
+                                )
                             }
                         }
                         if (bannerUri.isNotBlank()) {
@@ -2749,7 +3118,7 @@ private fun EditLocalProfileDialog(
                                     bannerIsVideo = false
                                 }
                             ) {
-                                Text("Hapus Banner", color = Color(0xFFB0B6C2), fontSize = 11.5.sp)
+                                Text("Hapus Banner", color = palette.textSecondary, fontSize = 11.5.sp)
                             }
                         }
                     }
@@ -2763,14 +3132,7 @@ private fun EditLocalProfileDialog(
                     label = { Text("Nama Profil") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color.White,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                        focusedLabelColor = Color.White,
-                        unfocusedLabelColor = Color(0xFF9EA4B0)
-                    )
+                    colors = fieldColors
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -2781,14 +3143,7 @@ private fun EditLocalProfileDialog(
                     label = { Text("Username (@user)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color.White,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                        focusedLabelColor = Color.White,
-                        unfocusedLabelColor = Color(0xFF9EA4B0)
-                    )
+                    colors = fieldColors
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -2799,36 +3154,83 @@ private fun EditLocalProfileDialog(
                     label = { Text("Bio Musik") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color.White,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                        focusedLabelColor = Color.White,
-                        unfocusedLabelColor = Color(0xFF9EA4B0)
-                    )
+                    colors = fieldColors
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                if (isYtLoggedIn || isSpotifyLoggedIn) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TextButton(onClick = onSyncFromAccount) {
+                        Text(
+                            text = "Gunakan Nama, Username & Foto dari Akun Terhubung",
+                            color = palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 OutlinedButton(
                     onClick = onOpenYouTubeLogin,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                    border = BorderStroke(
+                        1.dp,
+                        if (isYtLoggedIn) YtMusicBrandRed.copy(alpha = 0.55f) else palette.borderStrong
+                    )
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.account),
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = if (isYtLoggedIn) YtMusicBrandRed else palette.textPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isLoggedIn) "Akun YouTube Music Terhubung (Kelola)" else "Login YouTube Music (Opsional)",
-                        color = Color.White,
+                        text = if (isYtLoggedIn) {
+                            val label = ytAccountName.ifBlank { "Terhubung" }
+                            "YouTube Music: $label (Kelola)"
+                        } else {
+                            "Login YouTube Music (Opsional)"
+                        },
+                        color = palette.textPrimary,
                         fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = onOpenSpotifyLogin,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSpotifyLoggedIn) SpotifyBrandGreen.copy(alpha = 0.55f) else palette.borderStrong
+                    )
+                ) {
+                    SpotifyLogoIcon(
+                        tint = if (isSpotifyLoggedIn) SpotifyBrandGreen else palette.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isSpotifyLoggedIn) {
+                            val label = spotifyAccountName.ifBlank { "Terhubung" }
+                            "Spotify: $label (Kelola)"
+                        } else {
+                            "Login Spotify (Opsional)"
+                        },
+                        color = palette.textPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -2842,17 +3244,17 @@ private fun EditLocalProfileDialog(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f))
+                        border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
-                        Text("Batal", color = Color.White)
+                        Text("Batal", color = palette.textPrimary)
                     }
                     Button(
                         onClick = { onSave(name, handle, bio, avatarUri, bannerUri, bannerIsVideo) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color.Black
+                            containerColor = palette.primaryButtonBg,
+                            contentColor = palette.primaryButtonFg
                         )
                     ) {
                         Text("Simpan", fontWeight = FontWeight.ExtraBold)
@@ -2872,6 +3274,7 @@ private fun ListenerLevelsModalDialog(
     onPreviewLevelUp: (from: Int, to: Int) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
+    val palette = rememberProfilePalette()
     val context = LocalContext.current
     val isGifEnabled by LevelGifManager.isGifEnabled.collectAsState()
     val downloadStatus by LevelGifManager.downloadStatus.collectAsState()
@@ -2886,6 +3289,16 @@ private fun ListenerLevelsModalDialog(
     var customSongsText by rememberSaveable(journeyState.totalSongsPlayed) { mutableStateOf(journeyState.totalSongsPlayed.toString()) }
     var customStreakText by rememberSaveable(effectiveStreakDays) { mutableStateOf(effectiveStreakDays.toString()) }
 
+    val statFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary,
+        focusedBorderColor = palette.textPrimary,
+        unfocusedBorderColor = palette.borderStrong,
+        focusedLabelColor = palette.textPrimary,
+        unfocusedLabelColor = palette.textSecondary,
+        cursorColor = palette.textPrimary
+    )
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -2895,8 +3308,8 @@ private fun ListenerLevelsModalDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 16.dp),
             shape = RoundedCornerShape(26.dp),
-            color = Color(0xFF0E1015),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f))
+            color = palette.dialogBg,
+            border = BorderStroke(1.dp, palette.borderStrong)
         ) {
             Column(
                 modifier = Modifier
@@ -2920,7 +3333,7 @@ private fun ListenerLevelsModalDialog(
                             text = "Level ${journeyState.levelSpec.level} – ${journeyState.levelSpec.title}",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
+                            color = palette.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2928,7 +3341,7 @@ private fun ListenerLevelsModalDialog(
                             text = "${formatDotNumber(journeyState.xp)} / ${formatDotNumber(journeyState.xpTargetForCurrentBanner)} XP",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFCBD5E1),
+                            color = palette.textSecondary,
                             maxLines = 1
                         )
                     }
@@ -2943,8 +3356,8 @@ private fun ListenerLevelsModalDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF161820))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                        .background(palette.dialogCardBg)
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
                         .padding(14.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2961,7 +3374,7 @@ private fun ListenerLevelsModalDialog(
                                 Icon(
                                     painter = painterResource(R.drawable.star),
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = palette.iconTonePrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Column {
@@ -2969,7 +3382,7 @@ private fun ListenerLevelsModalDialog(
                                         text = "Animasi GIF Transparan",
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = palette.textPrimary
                                     )
                                     Text(
                                         text = if (allDownloaded && isGifEnabled) {
@@ -2980,7 +3393,11 @@ private fun ListenerLevelsModalDialog(
                                             "$downloadedCount/19 File terunduh"
                                         },
                                         fontSize = 11.sp,
-                                        color = if (allDownloaded && isGifEnabled) Color(0xFF86EFAC) else Color(0xFF989EA9)
+                                        color = if (allDownloaded && isGifEnabled) {
+                                            if (palette.isDark) Color(0xFF86EFAC) else Color(0xFF15803D)
+                                        } else {
+                                            palette.textMuted
+                                        }
                                     )
                                 }
                             }
@@ -2992,10 +3409,10 @@ private fun ListenerLevelsModalDialog(
                                         LevelGifManager.setGifIconsEnabled(context, checked)
                                     },
                                     colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.Black,
-                                        checkedTrackColor = Color.White,
-                                        uncheckedThumbColor = Color(0xFF989EA9),
-                                        uncheckedTrackColor = Color(0xFF232732)
+                                        checkedThumbColor = palette.primaryButtonFg,
+                                        checkedTrackColor = palette.primaryButtonBg,
+                                        uncheckedThumbColor = palette.textMuted,
+                                        uncheckedTrackColor = palette.trackBg
                                     )
                                 )
                             }
@@ -3004,7 +3421,7 @@ private fun ListenerLevelsModalDialog(
                         Text(
                             text = "Unduh paket GIF untuk mengganti icon statis dengan animasi transparan berulang (loop) dan menampilkan animasi kenaikan level.",
                             fontSize = 11.5.sp,
-                            color = Color(0xFFA0A6B4),
+                            color = palette.textSecondary,
                             lineHeight = 16.sp
                         )
 
@@ -3017,8 +3434,8 @@ private fun ListenerLevelsModalDialog(
                                             .fillMaxWidth()
                                             .height(6.dp)
                                             .clip(CircleShape),
-                                        color = Color.White,
-                                        trackColor = Color.White.copy(alpha = 0.12f)
+                                        color = palette.primaryButtonBg,
+                                        trackColor = palette.trackBg
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -3027,14 +3444,14 @@ private fun ListenerLevelsModalDialog(
                                         Text(
                                             text = "Mengunduh ${status.currentFile}...",
                                             fontSize = 11.sp,
-                                            color = Color.White,
+                                            color = palette.textPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = "${status.completed}/${status.total} (${(status.progress * 100).toInt()}%)",
                                             fontSize = 11.sp,
-                                            color = Color(0xFFCBD5E1),
+                                            color = palette.textSecondary,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -3043,14 +3460,17 @@ private fun ListenerLevelsModalDialog(
                             is GifDownloadStatus.Error -> {
                                 Text(
                                     text = "Error: ${status.message}",
-                                    color = Color(0xFFF87171),
+                                    color = if (palette.isDark) Color(0xFFF87171) else Color(0xFFDC2626),
                                     fontSize = 11.5.sp
                                 )
                                 Button(
                                     onClick = { LevelGifManager.startDownload(context) },
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.primaryButtonBg,
+                                        contentColor = palette.primaryButtonFg
+                                    )
                                 ) {
                                     Text("Coba Unduh Lagi", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -3061,7 +3481,10 @@ private fun ListenerLevelsModalDialog(
                                         onClick = { LevelGifManager.startDownload(context) },
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.primaryButtonBg,
+                                            contentColor = palette.primaryButtonFg
+                                        )
                                     ) {
                                         Icon(
                                             painter = painterResource(R.drawable.download),
@@ -3085,9 +3508,9 @@ private fun ListenerLevelsModalDialog(
                                             modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(10.dp),
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                                            border = BorderStroke(1.dp, palette.borderStrong)
                                         ) {
-                                            Text("Pratinjau Animasi", fontSize = 11.sp, color = Color.White, maxLines = 1)
+                                            Text("Pratinjau Animasi", fontSize = 11.sp, color = palette.textPrimary, maxLines = 1)
                                         }
 
                                         OutlinedButton(
@@ -3099,7 +3522,12 @@ private fun ListenerLevelsModalDialog(
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                             border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f))
                                         ) {
-                                            Text("Hapus GIF", fontSize = 11.sp, color = Color(0xFFFCA5A5), maxLines = 1)
+                                            Text(
+                                                "Hapus GIF",
+                                                fontSize = 11.sp,
+                                                color = if (palette.isDark) Color(0xFFFCA5A5) else Color(0xFFDC2626),
+                                                maxLines = 1
+                                            )
                                         }
                                     }
                                 }
@@ -3114,7 +3542,7 @@ private fun ListenerLevelsModalDialog(
                     text = "Daftar 10 Level & Gelar Pendengar",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -3129,12 +3557,12 @@ private fun ListenerLevelsModalDialog(
                             .padding(vertical = 3.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
-                                if (isCurrent) Color.White.copy(alpha = 0.14f)
-                                else Color(0xFF161820)
+                                if (isCurrent) palette.textPrimary.copy(alpha = if (palette.isDark) 0.14f else 0.08f)
+                                else palette.dialogCardBg
                             )
                             .border(
                                 width = 1.dp,
-                                color = if (isCurrent) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
+                                color = if (isCurrent) palette.textPrimary.copy(alpha = 0.45f) else palette.borderSubtle,
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable {
@@ -3159,14 +3587,14 @@ private fun ListenerLevelsModalDialog(
                                 text = "Lv.${spec.level} ${spec.title}",
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = spec.subtitle,
                                 fontSize = 11.sp,
-                                color = Color(0xFF989EA9),
+                                color = palette.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -3176,7 +3604,7 @@ private fun ListenerLevelsModalDialog(
                             text = if (isCurrent) "Aktif • $xpLabel" else if (isUnlocked) "✓ $xpLabel" else xpLabel,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isCurrent) Color.White else Color(0xFFB0B6C2),
+                            color = if (isCurrent) palette.textPrimary else palette.textSecondary,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -3195,12 +3623,12 @@ private fun ListenerLevelsModalDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                        border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
                         Text(
                             text = "Cadangkan Statistik",
                             fontSize = 11.sp,
-                            color = Color.White,
+                            color = palette.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -3210,12 +3638,12 @@ private fun ListenerLevelsModalDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                        border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
                         Text(
                             text = "Pulihkan Statistik",
                             fontSize = 11.sp,
-                            color = Color.White,
+                            color = palette.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -3228,7 +3656,7 @@ private fun ListenerLevelsModalDialog(
                 ) {
                     Text(
                         text = if (showStatEditor) "Sembunyikan Kustomisasi Statistik" else "Kustomisasi / Reset Statistik (Mulai dari 0)",
-                        color = Color(0xFFCBD5E1),
+                        color = palette.textSecondary,
                         fontSize = 12.sp
                     )
                 }
@@ -3238,7 +3666,8 @@ private fun ListenerLevelsModalDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF161820))
+                            .background(palette.dialogCardBg)
+                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -3246,7 +3675,7 @@ private fun ListenerLevelsModalDialog(
                             text = "Uji Coba Kondisi Api Streak:",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = palette.textPrimary
                         )
                         val presets = listOf(
                             0 to "0 Hari (Mati)",
@@ -3270,9 +3699,9 @@ private fun ListenerLevelsModalDialog(
                                         },
                                         modifier = Modifier.weight(1f),
                                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                                        border = BorderStroke(1.dp, palette.borderStrong)
                                     ) {
-                                        Text(label, fontSize = 10.sp, color = Color.White, maxLines = 1)
+                                        Text(label, fontSize = 10.sp, color = palette.textPrimary, maxLines = 1)
                                     }
                                 }
                             }
@@ -3285,7 +3714,8 @@ private fun ListenerLevelsModalDialog(
                                 label = { Text("XP") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                colors = statFieldColors
                             )
                             OutlinedTextField(
                                 value = customHoursText,
@@ -3293,7 +3723,8 @@ private fun ListenerLevelsModalDialog(
                                 label = { Text("Total Jam") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                colors = statFieldColors
                             )
                             OutlinedTextField(
                                 value = customSongsText,
@@ -3301,7 +3732,8 @@ private fun ListenerLevelsModalDialog(
                                 label = { Text("Total Lagu") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                colors = statFieldColors
                             )
                         }
 
@@ -3318,7 +3750,10 @@ private fun ListenerLevelsModalDialog(
                                     )
                                 },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.primaryButtonBg,
+                                    contentColor = palette.primaryButtonFg
+                                )
                             ) {
                                 Text("Terapkan", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
@@ -3326,9 +3761,10 @@ private fun ListenerLevelsModalDialog(
                                 onClick = {
                                     MusicJourneyManager.resetAllToZero(context)
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                border = BorderStroke(1.dp, palette.borderStrong)
                             ) {
-                                Text("Reset ke 0", fontSize = 12.sp, color = Color.White)
+                                Text("Reset ke 0", fontSize = 12.sp, color = palette.textPrimary)
                             }
                         }
                     }
@@ -3340,7 +3776,10 @@ private fun ListenerLevelsModalDialog(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.primaryButtonBg,
+                        contentColor = palette.primaryButtonFg
+                    )
                 ) {
                     Text("Tutup", fontWeight = FontWeight.ExtraBold)
                 }
@@ -3354,11 +3793,12 @@ private fun DailyRecordDetailDialog(
     journeyState: MusicJourneyState,
     onDismiss: () -> Unit,
 ) {
+    val palette = rememberProfilePalette()
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF101217),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+            color = palette.dialogBg,
+            border = BorderStroke(1.dp, palette.borderStrong)
         ) {
             Column(
                 modifier = Modifier
@@ -3374,7 +3814,7 @@ private fun DailyRecordDetailDialog(
                         text = "Rekor Harian",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
+                        color = palette.textPrimary
                     )
                 }
 
@@ -3384,28 +3824,28 @@ private fun DailyRecordDetailDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF171A22))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                        .background(palette.dialogCardBg)
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
                         .padding(16.dp)
                 ) {
                     Column {
                         Text(
                             text = "⭐ Rekor Harian Terlama",
                             fontSize = 12.sp,
-                            color = Color(0xFFA0A6B4)
+                            color = palette.textSecondary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = journeyState.dailyRecordFullText,
                             fontSize = 26.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            color = palette.textPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "Mencatat durasi mendengarkan terlama dalam satu hari. Rekor otomatis diperbarui saat kamu mendengarkan lebih lama.",
                             fontSize = 11.5.sp,
-                            color = Color(0xFF989EA9)
+                            color = palette.textMuted
                         )
                     }
                 }
@@ -3416,14 +3856,14 @@ private fun DailyRecordDetailDialog(
                     text = "Riwayat Durasi Harian",
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
                 if (journeyState.dailyHistory.isEmpty()) {
                     Text(
                         text = "Belum ada riwayat harian — putar musik untuk mulai mencatat!",
-                        color = Color(0xFF989EA9),
+                        color = palette.textMuted,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
@@ -3438,19 +3878,19 @@ private fun DailyRecordDetailDialog(
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF161820))
+                                .background(palette.dialogCardBg)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(item.displayDate, color = Color(0xFFD0D5E0), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(item.displayDate, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 text = when {
                                     hrs > 0L && mins > 0L -> "$hrs Jam $mins Menit"
                                     hrs > 0L -> "$hrs Jam"
                                     else -> "$mins Menit"
                                 },
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -3464,7 +3904,10 @@ private fun DailyRecordDetailDialog(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.primaryButtonBg,
+                        contentColor = palette.primaryButtonFg
+                    )
                 ) {
                     Text("Tutup", fontWeight = FontWeight.ExtraBold)
                 }
@@ -3478,11 +3921,12 @@ private fun MonthlyRecordDetailDialog(
     journeyState: MusicJourneyState,
     onDismiss: () -> Unit,
 ) {
+    val palette = rememberProfilePalette()
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF101217),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+            color = palette.dialogBg,
+            border = BorderStroke(1.dp, palette.borderStrong)
         ) {
             Column(
                 modifier = Modifier
@@ -3498,7 +3942,7 @@ private fun MonthlyRecordDetailDialog(
                         text = "Rekor Bulanan",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
+                        color = palette.textPrimary
                     )
                 }
 
@@ -3508,22 +3952,22 @@ private fun MonthlyRecordDetailDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF171A22))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                        .background(palette.dialogCardBg)
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
                         .padding(16.dp)
                 ) {
                     Column {
                         Text(
                             text = "👑 Rekor Bulanan Tertinggi",
                             fontSize = 12.sp,
-                            color = Color(0xFFA0A6B4)
+                            color = palette.textSecondary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = journeyState.monthlyRecordHoursText,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            color = palette.textPrimary
                         )
                     }
                 }
@@ -3534,14 +3978,14 @@ private fun MonthlyRecordDetailDialog(
                     text = "Statistik Berdasarkan Bulan",
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
                 if (journeyState.monthlyHistory.isEmpty()) {
                     Text(
                         text = "Belum ada riwayat bulanan — putar musik untuk mulai mencatat!",
-                        color = Color(0xFF989EA9),
+                        color = palette.textMuted,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
@@ -3554,20 +3998,23 @@ private fun MonthlyRecordDetailDialog(
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (idx == 0) Color.White.copy(alpha = 0.12f) else Color(0xFF161820))
+                                .background(
+                                    if (idx == 0) palette.textPrimary.copy(alpha = if (palette.isDark) 0.12f else 0.08f)
+                                    else palette.dialogCardBg
+                                )
                                 .padding(horizontal = 14.dp, vertical = 11.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = entry.displayTitle,
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 13.5.sp,
                                 fontWeight = if (idx == 0) FontWeight.ExtraBold else FontWeight.Medium
                             )
                             Text(
                                 text = label,
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
@@ -3581,7 +4028,10 @@ private fun MonthlyRecordDetailDialog(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.primaryButtonBg,
+                        contentColor = palette.primaryButtonFg
+                    )
                 ) {
                     Text("Tutup", fontWeight = FontWeight.ExtraBold)
                 }
@@ -3596,6 +4046,7 @@ private fun ListeningSummaryDetailDialog(
     onOpenFullStats: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = rememberProfilePalette()
     val dayNames = listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
     val maxDaySec = (journeyState.weekdaySeconds.maxOrNull() ?: 0L).coerceAtLeast(1L)
 
@@ -3608,8 +4059,8 @@ private fun ListeningSummaryDetailDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp),
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF101217),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+            color = palette.dialogBg,
+            border = BorderStroke(1.dp, palette.borderStrong)
         ) {
             Column(
                 modifier = Modifier
@@ -3625,7 +4076,7 @@ private fun ListeningSummaryDetailDialog(
                         text = "Pola & Ringkasan Mendengarkan",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
+                        color = palette.textPrimary
                     )
                 }
 
@@ -3635,7 +4086,8 @@ private fun ListeningSummaryDetailDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF161820))
+                        .background(palette.dialogCardBg)
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -3643,7 +4095,7 @@ private fun ListeningSummaryDetailDialog(
                         text = "Pola Mendengarkan Mingguan (Sen – Min)",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = palette.textPrimary
                     )
 
                     dayNames.forEachIndexed { idx, dayLabel ->
@@ -3659,7 +4111,7 @@ private fun ListeningSummaryDetailDialog(
                                 text = dayLabel,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFD0D5E0),
+                                color = palette.textSecondary,
                                 modifier = Modifier.width(30.dp)
                             )
                             Box(
@@ -3667,7 +4119,7 @@ private fun ListeningSummaryDetailDialog(
                                     .weight(1f)
                                     .height(12.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .background(palette.trackBg)
                             ) {
                                 if (fraction > 0f) {
                                     Box(
@@ -3677,7 +4129,7 @@ private fun ListeningSummaryDetailDialog(
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(
                                                 Brush.horizontalGradient(
-                                                    colors = listOf(Color(0xFFCBD5E1), Color.White)
+                                                    colors = listOf(palette.trackFillStart, palette.trackFillEnd)
                                                 )
                                             )
                                     )
@@ -3687,7 +4139,7 @@ private fun ListeningSummaryDetailDialog(
                                 text = String.format(Locale.US, "%.1fj", hrs),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = palette.textPrimary,
                                 modifier = Modifier.width(38.dp),
                                 textAlign = TextAlign.End
                             )
@@ -3705,15 +4157,18 @@ private fun ListeningSummaryDetailDialog(
                         onClick = onOpenFullStats,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                        border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
-                        Text("Statistik Lengkap", color = Color.White, fontSize = 12.5.sp)
+                        Text("Statistik Lengkap", color = palette.textPrimary, fontSize = 12.5.sp)
                     }
                     Button(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primaryButtonBg,
+                            contentColor = palette.primaryButtonFg
+                        )
                     ) {
                         Text("Tutup", fontWeight = FontWeight.ExtraBold)
                     }
@@ -3729,6 +4184,7 @@ private fun Top10SongsModalDialog(
     onPlaySong: (TopSongStatItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = rememberProfilePalette()
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -3738,8 +4194,8 @@ private fun Top10SongsModalDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 24.dp),
             shape = RoundedCornerShape(26.dp),
-            color = Color(0xFF0E1015),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f))
+            color = palette.dialogBg,
+            border = BorderStroke(1.dp, palette.borderStrong)
         ) {
             Column(
                 modifier = Modifier
@@ -3756,12 +4212,12 @@ private fun Top10SongsModalDialog(
                             text = "Top 10 Lagu Paling Sering Didengar",
                             fontSize = 17.5.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            color = palette.textPrimary
                         )
                         Text(
                             text = "Berdasarkan jumlah pemutaran (play count)",
                             fontSize = 12.sp,
-                            color = Color(0xFF9EA4B0)
+                            color = palette.textSecondary
                         )
                     }
                 }
@@ -3777,7 +4233,7 @@ private fun Top10SongsModalDialog(
                     ) {
                         Text(
                             text = "Belum ada lagu yang diputar.\nMulai dengarkan musik untuk melihat Top 10 lagumu!",
-                            color = Color(0xFF9EA4B0),
+                            color = palette.textSecondary,
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center
                         )
@@ -3801,11 +4257,12 @@ private fun Top10SongsModalDialog(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(
-                                        if (index < 3) Color.White.copy(alpha = 0.10f) else Color(0xFF15171F)
+                                        if (index < 3) palette.textPrimary.copy(alpha = if (palette.isDark) 0.10f else 0.07f)
+                                        else palette.dialogCardBg
                                     )
                                     .border(
                                         width = 1.dp,
-                                        color = if (index == 0) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.06f),
+                                        color = if (index == 0) palette.borderStrong else palette.borderSubtle,
                                         shape = RoundedCornerShape(14.dp)
                                     )
                                     .clickable { onPlaySong(item) }
@@ -3816,7 +4273,7 @@ private fun Top10SongsModalDialog(
                                     text = rankBadge,
                                     fontSize = if (index < 3) 18.sp else 13.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White,
+                                    color = palette.textPrimary,
                                     modifier = Modifier.width(32.dp)
                                 )
 
@@ -3825,14 +4282,14 @@ private fun Top10SongsModalDialog(
                                         text = item.title,
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
+                                        color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = item.artist,
                                         fontSize = 12.sp,
-                                        color = Color(0xFFA0A6B4),
+                                        color = palette.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -3842,7 +4299,7 @@ private fun Top10SongsModalDialog(
                                     text = "${item.playCount}x diputar",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = palette.textPrimary,
                                     modifier = Modifier.padding(end = 10.dp)
                                 )
 
@@ -3850,14 +4307,14 @@ private fun Top10SongsModalDialog(
                                     modifier = Modifier
                                         .size(32.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .background(palette.iconCircleBg)
                                         .clickable { onPlaySong(item) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.play),
                                         contentDescription = "Putar",
-                                        tint = Color.White,
+                                        tint = palette.textPrimary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -3872,7 +4329,10 @@ private fun Top10SongsModalDialog(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.primaryButtonBg,
+                        contentColor = palette.primaryButtonFg
+                    )
                 ) {
                     Text("Tutup", fontWeight = FontWeight.ExtraBold)
                 }
@@ -3891,11 +4351,12 @@ private fun QuickProfileToolsDialog(
     onNavigateSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val palette = rememberProfilePalette()
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF101217),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+            color = palette.dialogBg,
+            border = BorderStroke(1.dp, palette.borderStrong)
         ) {
             Column(
                 modifier = Modifier
@@ -3907,7 +4368,7 @@ private fun QuickProfileToolsDialog(
                     text = "Pintasan & Fitur Musik",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -3953,7 +4414,10 @@ private fun QuickProfileToolsDialog(
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.primaryButtonBg,
+                        contentColor = palette.primaryButtonFg
+                    )
                 ) {
                     Text("Tutup", fontWeight = FontWeight.ExtraBold)
                 }
@@ -3969,11 +4433,13 @@ private fun QuickToolItemRow(
     subtitle: String,
     onClick: () -> Unit,
 ) {
+    val palette = rememberProfilePalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF161820))
+            .background(palette.dialogCardBg)
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3982,17 +4448,17 @@ private fun QuickToolItemRow(
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = Color.White,
+            tint = palette.iconTonePrimary,
             modifier = Modifier.size(20.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Text(subtitle, fontSize = 11.5.sp, color = Color(0xFF989EA9))
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            Text(subtitle, fontSize = 11.5.sp, color = palette.textMuted)
         }
         Icon(
             painter = painterResource(R.drawable.navigate_next),
             contentDescription = null,
-            tint = Color(0xFF989EA9),
+            tint = palette.textMuted,
             modifier = Modifier.size(18.dp)
         )
     }

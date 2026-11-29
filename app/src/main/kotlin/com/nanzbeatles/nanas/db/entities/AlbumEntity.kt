@@ -50,8 +50,13 @@ data class AlbumEntity(
 
     fun toggleLike() = localToggleLike().also {
         CoroutineScope(Dispatchers.IO).launch {
-            if (playlistId != null)
-                YouTube.likePlaylist(playlistId, bookmarkedAt == null)
+            com.nanzbeatles.nanas.spotify.ProviderSyncBridge.syncSaveAlbum(
+                albumId = id,
+                playlistId = playlistId,
+                albumTitle = title,
+                artistName = null,
+                saved = bookmarkedAt == null,
+            )
         }
     }
 }

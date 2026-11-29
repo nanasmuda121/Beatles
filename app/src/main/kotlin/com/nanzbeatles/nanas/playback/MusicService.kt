@@ -770,11 +770,39 @@ class MusicService :
                     if (!player.isPlaying && DiscordRpcManager.isReady()) {
                         DiscordRpcManager.disconnect()
                     }
+                    val lockScreenEnabled = dataStore.get(
+                        com.nanzbeatles.nanas.constants.LockScreenPlayerEnabledKey,
+                        false
+                    )
+                    if (lockScreenEnabled && (player.isPlaying || (player.playWhenReady && currentMediaMetadata.value != null))) {
+                        com.nanzbeatles.nanas.lockscreen.LockScreenHelper.launchLockScreenPlayer(
+                            context = this@MusicService,
+                            isPreview = false,
+                            useFullScreenFallback = true
+                        )
+                    }
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     if (player.isPlaying) {
                         syncDiscordState()
                     }
+                    val lockScreenEnabled = dataStore.get(
+                        com.nanzbeatles.nanas.constants.LockScreenPlayerEnabledKey,
+                        false
+                    )
+                    if (lockScreenEnabled && (player.isPlaying || (player.playWhenReady && currentMediaMetadata.value != null))) {
+                        val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                        if (km?.isKeyguardLocked == true && !com.nanzbeatles.nanas.lockscreen.LockScreenPlayerActivity.isActivityActive) {
+                            com.nanzbeatles.nanas.lockscreen.LockScreenHelper.launchLockScreenPlayer(
+                                context = this@MusicService,
+                                isPreview = false,
+                                useFullScreenFallback = true
+                            )
+                        }
+                    }
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    com.nanzbeatles.nanas.lockscreen.LockScreenHelper.cancelLockScreenNotification(this@MusicService)
                 }
             }
         }
@@ -1016,6 +1044,7 @@ class MusicService :
         val screenStateFilter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         registerReceiver(screenStateReceiver, screenStateFilter)
         

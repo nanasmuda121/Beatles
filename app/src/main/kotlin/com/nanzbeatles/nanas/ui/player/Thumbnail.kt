@@ -261,6 +261,7 @@ fun Thumbnail(
     isLandscape: Boolean = false,
     isListenTogetherGuest: Boolean = false,
     showHeader: Boolean = false,
+    isCanvasActive: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val context = LocalContext.current
@@ -469,6 +470,7 @@ fun Thumbnail(
                                 isPlaying = isPlaying,
                                 isPlayerExpanded = isPlayerExpanded,
                                 videoModeEnabled = videoModeEnabled,
+                                isCanvasActive = isCanvasActive,
                             )
                         }
                     }
@@ -554,6 +556,7 @@ private fun ThumbnailItem(
     isPlaying: Boolean = false,
     isPlayerExpanded: () -> Boolean = { true },
     videoModeEnabled: Boolean = false,
+    isCanvasActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val incrementalSeekSkipEnabled by rememberPreference(SeekExtraSeconds, defaultValue = false)
@@ -561,6 +564,7 @@ private fun ThumbnailItem(
     var lastTapTime by remember { mutableLongStateOf(0L) }
     val isCurrentSong = item.mediaId == currentMediaId || currentMediaId == null
     val isCurrentVideoMode = videoModeEnabled && isCurrentSong
+    val hideForCanvas = isCanvasActive && !videoModeEnabled && !isLandscape
 
     Box(
         modifier = modifier
@@ -620,7 +624,7 @@ private fun ThumbnailItem(
                 )
                 .clip(effectiveCornerShape)
                 .then(
-                    if (isEditorial && !isCurrentVideoMode) {
+                    if (isEditorial && !isCurrentVideoMode && !hideForCanvas) {
                         Modifier.border(
                             width = 1.dp,
                             color = textBackgroundColor.copy(alpha = 0.20f),
@@ -629,40 +633,47 @@ private fun ThumbnailItem(
                     } else Modifier
                 )
         ) {
-            if (hidePlayerThumbnail && !isCurrentVideoMode) {
-                HiddenThumbnailPlaceholder(textBackgroundColor = textBackgroundColor)
-            } else {
-                val resolvedMediaId = (if (isCurrentSong) currentMediaId else null) ?: item.mediaId
-                val rawArtworkUri = if (isCurrentSong && !currentMediaThumbnail.isNullOrBlank()) {
-                    currentMediaThumbnail
+            AnimatedVisibility(
+                visible = !hideForCanvas,
+                enter = fadeIn(tween(240)),
+                exit = fadeOut(tween(220)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (hidePlayerThumbnail && !isCurrentVideoMode) {
+                    HiddenThumbnailPlaceholder(textBackgroundColor = textBackgroundColor)
                 } else {
-                    item.mediaMetadata.artworkUri?.toString()
-                } ?: item.mediaMetadata.artworkUri?.toString()
-                val artworkUriToUse = resolveArtworkUrl(rawArtworkUri, resolvedMediaId)
+                    val resolvedMediaId = (if (isCurrentSong) currentMediaId else null) ?: item.mediaId
+                    val rawArtworkUri = if (isCurrentSong && !currentMediaThumbnail.isNullOrBlank()) {
+                        currentMediaThumbnail
+                    } else {
+                        item.mediaMetadata.artworkUri?.toString()
+                    } ?: item.mediaMetadata.artworkUri?.toString()
+                    val artworkUriToUse = resolveArtworkUrl(rawArtworkUri, resolvedMediaId)
 
-                val resolvedTitle = (if (isCurrentSong) currentMediaTitle else null)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: item.mediaMetadata.title?.toString()
-                val resolvedArtist = (if (isCurrentSong) currentMediaArtist else null)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: item.mediaMetadata.artist?.toString()
-                val resolvedAlbum = (if (isCurrentSong) currentMediaAlbum else null)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: item.mediaMetadata.albumTitle?.toString()
+                    val resolvedTitle = (if (isCurrentSong) currentMediaTitle else null)
+                        ?.takeIf { it.isNotBlank() }
+                        ?: item.mediaMetadata.title?.toString()
+                    val resolvedArtist = (if (isCurrentSong) currentMediaArtist else null)
+                        ?.takeIf { it.isNotBlank() }
+                        ?: item.mediaMetadata.artist?.toString()
+                    val resolvedAlbum = (if (isCurrentSong) currentMediaAlbum else null)
+                        ?.takeIf { it.isNotBlank() }
+                        ?: item.mediaMetadata.albumTitle?.toString()
 
-                ThumbnailImage(
-                    artworkUri = artworkUriToUse,
-                    cropArtwork = cropAlbumArt,
-                    videoModeEnabled = isCurrentVideoMode,
-                    isCurrentSong = isCurrentSong,
-                    currentMediaId = (if (isCurrentSong) currentMediaId else null) ?: item.mediaId,
-                    currentMediaTitle = resolvedTitle,
-                    currentMediaArtist = resolvedArtist,
-                    currentMediaAlbum = resolvedAlbum,
-                    currentMediaDurationMs = if (isCurrentSong) currentMediaDurationMs else null,
-                    isPlaying = isPlaying && isCurrentSong,
-                    isPlayerExpanded = isPlayerExpanded,
-                )
+                    ThumbnailImage(
+                        artworkUri = artworkUriToUse,
+                        cropArtwork = cropAlbumArt,
+                        videoModeEnabled = isCurrentVideoMode,
+                        isCurrentSong = isCurrentSong,
+                        currentMediaId = (if (isCurrentSong) currentMediaId else null) ?: item.mediaId,
+                        currentMediaTitle = resolvedTitle,
+                        currentMediaArtist = resolvedArtist,
+                        currentMediaAlbum = resolvedAlbum,
+                        currentMediaDurationMs = if (isCurrentSong) currentMediaDurationMs else null,
+                        isPlaying = isPlaying && isCurrentSong,
+                        isPlayerExpanded = isPlayerExpanded,
+                    )
+                }
             }
 
             // Cast button at top corner of thumbnail
@@ -670,7 +681,7 @@ private fun ThumbnailItem(
                 modifier = Modifier
                     .align(if (isCurrentVideoMode) Alignment.TopStart else Alignment.TopEnd)
                     .padding(8.dp),
-                tintColor = textBackgroundColor
+                tintColor = if (hideForCanvas) Color.White else textBackgroundColor
             )
         }
     }

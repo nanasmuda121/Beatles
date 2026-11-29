@@ -646,7 +646,10 @@ fun OriginalLyrics(
 
     // Use Material 3 expressive accents and keep glow/text colors unified
     val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
-    val expressiveAccent = if (isEditorial) {
+    val isCanvasArtActive = com.nanzbeatles.nanas.canvas.LocalCanvasArtActive.current
+    val expressiveAccent = if (isCanvasArtActive) {
+        Color.White
+    } else if (isEditorial) {
         MaterialTheme.colorScheme.onSurface
     } else if (!useDarkTheme) {
         when (playerBackground) {

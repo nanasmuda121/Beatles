@@ -52,6 +52,8 @@ fun SpeedDialGridItem(
     val isArtist = item is ArtistItem
     val cardShape = RoundedCornerShape(20.dp)
     val accentColor = MaterialTheme.colorScheme.primary
+    val isDark = MaterialTheme.colorScheme.surface.let { (it.red * 0.299f + it.green * 0.587f + it.blue * 0.114f) < 0.5f }
+    val rimHighlight = if (isDark) Color.White else Color.Black
 
     Card(
         modifier = modifier
@@ -60,10 +62,10 @@ fun SpeedDialGridItem(
                 width = if (isActive) 1.4.dp else 1.1.dp,
                 brush = Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = if (isActive) 0.62f else 0.36f),
+                        rimHighlight.copy(alpha = if (isActive) 0.52f else if (isDark) 0.36f else 0.16f),
                         accentColor.copy(alpha = if (isActive) 0.44f else 0.22f),
-                        Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = if (isActive) 0.30f else 0.18f)
+                        rimHighlight.copy(alpha = 0.08f),
+                        rimHighlight.copy(alpha = if (isActive) 0.28f else if (isDark) 0.18f else 0.10f)
                     )
                 ),
                 shape = cardShape
@@ -74,7 +76,7 @@ fun SpeedDialGridItem(
             ),
         shape = cardShape,
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF0E121B).copy(alpha = 0.48f)
+            containerColor = if (isDark) Color(0xFF0E121B).copy(alpha = 0.48f) else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
         ),
         elevation = CardDefaults.cardElevation(
             defaultElevation = if (isActive) 8.dp else 2.dp

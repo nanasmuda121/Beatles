@@ -25,6 +25,8 @@ import com.nanzbeatles.innertube.utils.parseCookieString
 import com.nanzbeatles.nanas.constants.HideExplicitKey
 import com.nanzbeatles.nanas.constants.HideVideoSongsKey
 import com.nanzbeatles.nanas.constants.InnerTubeCookieKey
+import com.nanzbeatles.nanas.constants.AccountChannelHandleKey
+import com.nanzbeatles.nanas.constants.AccountEmailKey
 import com.nanzbeatles.nanas.constants.AccountNameKey
 import com.nanzbeatles.nanas.constants.AudiobookIdsKey
 import com.nanzbeatles.nanas.constants.AudiobookPositionsKey
@@ -82,6 +84,7 @@ class HomeViewModel @Inject constructor(
     val syncUtils: SyncUtils,
     val wrappedManager: WrappedManager,
     private val wrappedAudioService: WrappedAudioService,
+    private val spotifyEngineAdapter: com.nanzbeatles.nanas.spotify.SpotifyEngineAdapter,
 ) : ViewModel() {
     val isRefreshing = MutableStateFlow(false)
     val isLoading = MutableStateFlow(false)
@@ -619,14 +622,19 @@ fun markWrappedAsSeen() {
         viewModelScope.launch(Dispatchers.IO) {
             context.dataStore.data
                 .map { prefs ->
-                    Triple(
+                    listOf(
                         prefs[InnerTubeCookieKey],
                         prefs[VisitorDataKey],
-                        normalizedDataSyncId(prefs[DataSyncIdKey])
+                        normalizedDataSyncId(prefs[DataSyncIdKey]),
+                        prefs[com.nanzbeatles.nanas.constants.SpotifyCookieKey],
+                        prefs[com.nanzbeatles.nanas.constants.SpotifyAccessTokenKey],
                     )
                 }
                 .distinctUntilChanged()
-                .collectLatest { (cookie, visitorData, dataSyncId) ->
+                .collectLatest { values ->
+                    val cookie = values[0]
+                    val visitorData = values[1]
+                    val dataSyncId = values[2]
                     YouTube.cookie = cookie
                     YouTube.visitorData = visitorData?.takeIf { it.isNotBlank() && it != "null" } ?: YouTube.visitorData
                     YouTube.dataSyncId = dataSyncId
@@ -664,48 +672,71 @@ fun markWrappedAsSeen() {
         viewModelScope.launch(Dispatchers.IO) {
             context.dataStore.data
                 .map { prefs ->
-                    Triple(
+                    listOf(
                         prefs[InnerTubeCookieKey],
                         prefs[VisitorDataKey],
-                        normalizedDataSyncId(prefs[DataSyncIdKey])
+                        normalizedDataSyncId(prefs[DataSyncIdKey]),
+                        prefs[com.nanzbeatles.nanas.constants.SpotifyCookieKey],
+                        prefs[com.nanzbeatles.nanas.constants.SpotifyAccessTokenKey],
                     )
                 }
                 .distinctUntilChanged()
-                .collectLatest { (cookie, visitorData, dataSyncId) ->
-                    val isLoggedIn = cookie?.let { "SAPISID" in parseCookieString(it) } == true
-                    if (!isLoggedIn) {
-                        accountName.value = "Tamu"
-                        accountImageUrl.value = null
-                        accountPlaylists.value = null
-                        return@collectLatest
-                    }
+                .collectLatest { values ->
+                    val cookie = values[0]
+                    val visitorData = values[1]
+                    val dataSyncId = values[2]
+                    val isYtLoggedIn = cookie?.let { "SAPISID" in parseCookieString(it) } == true
+                    val isSpLoggedIn = !values[3].isNullOrBlank() || !values[4].isNullOrBlank()
 
-                    // Show the last verified identity immediately while refreshing it. Without
-                    // this hydration every ViewModel recreation incorrectly displayed "Guest".
-                    accountName.value = context.dataStore.get(AccountNameKey, "")
-                        .takeIf { it.isNotBlank() }
-                        ?: accountName.value.takeUnless { it == "Guest" || it == "Tamu" }
-                        ?: "Telah Masuk"
+                    val mergedPlaylists = mutableListOf<PlaylistItem>()
 
-                    YouTube.cookie = cookie
-                    YouTube.visitorData = visitorData?.takeIf { it.isNotBlank() }
-                    YouTube.dataSyncId = dataSyncId
+                    if (isYtLoggedIn) {
+                        accountName.value = context.dataStore.get(AccountNameKey, "")
+                            .takeIf { it.isNotBlank() }
+                            ?: accountName.value.takeUnless { it == "Guest" || it == "Tamu" }
+                            ?: "Telah Masuk"
 
-                    YouTube.accountInfo().onSuccess { info ->
-                        accountName.value = info.name
-                        accountImageUrl.value = info.thumbnailUrl
-                        context.dataStore.edit { prefs ->
-                            prefs[AccountNameKey] = info.name
+                        YouTube.cookie = cookie
+                        YouTube.visitorData = visitorData?.takeIf { it.isNotBlank() }
+                        YouTube.dataSyncId = dataSyncId
+
+                        YouTube.accountInfo().onSuccess { info ->
+                            accountName.value = info.name
+                            val spImg = context.dataStore.get(com.nanzbeatles.nanas.constants.SpotifyAccountImageKey, "")
+                            accountImageUrl.value = info.thumbnailUrl?.takeIf { it.isNotBlank() }
+                                ?: if (isSpLoggedIn && spImg.isNotBlank()) spImg else null
+                            context.dataStore.edit { prefs ->
+                                prefs[AccountNameKey] = info.name
+                                info.email?.takeIf { it.isNotBlank() }?.let { prefs[AccountEmailKey] = it }
+                                info.channelHandle?.takeIf { it.isNotBlank() }?.let { prefs[AccountChannelHandleKey] = it }
+                            }
+                        }.onFailure {
+                            reportException(it)
+                            val spImg = context.dataStore.get(com.nanzbeatles.nanas.constants.SpotifyAccountImageKey, "")
+                            if (accountImageUrl.value.isNullOrBlank() && isSpLoggedIn && spImg.isNotBlank()) {
+                                accountImageUrl.value = spImg
+                            }
                         }
-                    }.onFailure {
-                        reportException(it)
+
+                        YouTube.library("FEmusic_liked_playlists").completed().onSuccess {
+                            mergedPlaylists.addAll(
+                                it.items.filterIsInstance<PlaylistItem>().filterNot { playlist -> playlist.id == "SE" }
+                            )
+                        }.onFailure {
+                            reportException(it)
+                        }
+                    } else {
+                        val spName = context.dataStore.get(com.nanzbeatles.nanas.constants.SpotifyAccountNameKey, "")
+                        val spImg = context.dataStore.get(com.nanzbeatles.nanas.constants.SpotifyAccountImageKey, "")
+                        accountName.value = if (isSpLoggedIn && spName.isNotBlank()) spName else "Tamu"
+                        accountImageUrl.value = if (isSpLoggedIn && spImg.isNotBlank()) spImg else null
                     }
 
-                    YouTube.library("FEmusic_liked_playlists").completed().onSuccess {
-                        accountPlaylists.value = it.items.filterIsInstance<PlaylistItem>().filterNot { playlist -> playlist.id == "SE" }
-                    }.onFailure {
-                        reportException(it)
+                    if (isSpLoggedIn) {
+                        mergedPlaylists.addAll(spotifyEngineAdapter.getSpotifyUserPlaylistItems())
                     }
+
+                    accountPlaylists.value = mergedPlaylists.takeIf { it.isNotEmpty() }
                 }
         }
     }

@@ -670,22 +670,27 @@ internal fun DynamicIslandCapsuleSurface(
                 .width(IntrinsicSize.Max)
                 .height(IntrinsicSize.Max)
         ) {
-            // Tema Liquid Glass: Frosted glass backdrop + blurred artwork + inner glow & specular reflection
+            // Tema Liquid Glass: Lightweight frosted glass backdrop (24x24 bilinear upscaled art, zero RenderEffect blur)
             if (isLiquidGlass) {
-                val safeBlurDp = blurRadius.coerceIn(8, 40).dp
+                val context = LocalContext.current
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .clip(shape)
                 ) {
                     if (!thumbnailUrl.isNullOrBlank()) {
+                        val tinyArtRequest = remember(thumbnailUrl) {
+                            coil3.request.ImageRequest.Builder(context)
+                                .data(thumbnailUrl)
+                                .size(24, 24)
+                                .build()
+                        }
                         AsyncImage(
-                            model = thumbnailUrl,
+                            model = tinyArtRequest,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .blur(safeBlurDp)
                                 .alpha(0.55f)
                         )
                     } else {
@@ -701,7 +706,6 @@ internal fun DynamicIslandCapsuleSurface(
                                         )
                                     )
                                 )
-                                .blur(safeBlurDp)
                         )
                     }
                     // Crystal-Clear ("Bening") Liquid Glass tint + top meniscus catchlight
@@ -1779,18 +1783,11 @@ fun DynamicIslandSettingsDialog(
                         baseTint = Color(0xFF0A1120).copy(alpha = 0.44f)
                     )
             ) {
-                // Translucent Liquid Glass backdrop with hardware blur & refractive light orbs
+                // Translucent Liquid Glass backdrop (smooth gradient needs no expensive GPU blur pass)
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .clip(permDialogShape)
-                        .then(
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Modifier.blur(28.dp)
-                            } else {
-                                Modifier
-                            }
-                        )
                         .background(
                             Brush.linearGradient(
                                 colors = listOf(
@@ -2057,18 +2054,11 @@ fun DynamicIslandSettingsDialog(
                     baseTint = Color(0xFF0A1222).copy(alpha = 0.38f)
                 )
         ) {
-            // Frosted 3D Liquid Glass translucent backdrop layer with hardware blur & prismatic sheen
+            // Frosted 3D Liquid Glass translucent backdrop layer (smooth gradient, zero RenderEffect blur pass)
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .clip(mainDialogShape)
-                    .then(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Modifier.blur(blurRadius.dp.coerceIn(16.dp, 36.dp))
-                        } else {
-                            Modifier
-                        }
-                    )
                     .background(
                         Brush.linearGradient(
                             colors = listOf(

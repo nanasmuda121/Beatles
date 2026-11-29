@@ -10,8 +10,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.nanzbeatles.nanas.R
 import android.net.ConnectivityManager
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.getSystemService
+import androidx.core.graphics.drawable.toBitmap
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
@@ -35,6 +37,8 @@ import com.nanzbeatles.nanas.constants.VideoLyricsCardStyle
 import com.nanzbeatles.nanas.constants.VideoLyricsCardStyleKey
 import com.nanzbeatles.nanas.constants.VideoLyricsEffectStyle
 import com.nanzbeatles.nanas.constants.VideoLyricsEffectStyleKey
+import com.nanzbeatles.nanas.constants.VideoLyricsFloatAnimation
+import com.nanzbeatles.nanas.constants.VideoLyricsFloatAnimationKey
 import com.nanzbeatles.nanas.constants.VideoLyricsHideInactiveKey
 import com.nanzbeatles.nanas.constants.VideoLyricsJedagJedugKey
 import com.nanzbeatles.nanas.constants.VideoLyricsShowUpcomingKey
@@ -53,6 +57,8 @@ import com.nanzbeatles.nanas.utils.YTPlayerUtils
 import com.nanzbeatles.nanas.utils.dataStore
 import com.nanzbeatles.nanas.utils.enumPreference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -778,6 +784,7 @@ object LyricVideoShareUtils {
         try {
             val request = ImageRequest.Builder(context)
                 .data(thumbnailUrl)
+                .size(512, 512)
                 .allowHardware(false)
                 .build()
 
@@ -803,6 +810,7 @@ object LyricVideoShareUtils {
         durationMs: Long,
         cardStyle: VideoLyricsCardStyle? = null,
         effectStyle: VideoLyricsEffectStyle? = null,
+        floatAnimation: VideoLyricsFloatAnimation? = null,
         jedagJedugEnabled: Boolean? = null,
         snowEnabled: Boolean? = null,
         waveAmplitudeScale: Float? = null,
@@ -825,33 +833,56 @@ object LyricVideoShareUtils {
                 effectiveAudioStyle.label
             }
 
-            onProgress("Menyiapkan segmen audio ($audioBadge)...", 0.05f)
-            val audioFile = resolveAudioClip(
-                context = context,
-                mediaId = mediaMetadata.id,
-                startTimeMs = startTimeMs,
-                durationMs = durationMs,
-                downloadCache = downloadCache,
-                playerCache = playerCache,
-                audioStyleMode = effectiveAudioStyle,
-                onProgress = onProgress
-            )
+            lateinit var audioFile: File
+            lateinit var amplitudes: FloatArray
+            var coverBitmap: Bitmap? = null
+            var caseBitmap: Bitmap? = null
+            var appLogoBitmap: Bitmap? = null
 
-            onProgress("Menganalisis amplitudo musik...", 0.22f)
-            val amplitudes = AudioAmplitudeAnalyzer.analyzeAmplitudes(
-                audioFile = audioFile,
-                fps = 30,
-                totalDurationMs = durationMs
-            ) { progress ->
-                onProgress("Menganalisis amplitudo musik...", 0.22f + 0.15f * progress)
-            }
+            coroutineScope {
+                val coverDeferred = async(Dispatchers.IO) {
+                    loadCoverBitmap(context, mediaMetadata.thumbnailUrl)
+                }
+                val caseDeferred = async(Dispatchers.IO) {
+                    try {
+                        BitmapFactory.decodeResource(context.resources, R.drawable.lyric_video_cd_case)
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+                val appLogoDeferred = async(Dispatchers.IO) {
+                    try {
+                        ContextCompat.getDrawable(context, R.drawable.app_logo)?.toBitmap(128, 128)
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
 
-            onProgress("Memuat gambar cover...", 0.38f)
-            val coverBitmap = loadCoverBitmap(context, mediaMetadata.thumbnailUrl)
-            val caseBitmap = try {
-                BitmapFactory.decodeResource(context.resources, R.drawable.lyric_video_cd_case)
-            } catch (e: Exception) {
-                null
+                onProgress("Menyiapkan segmen audio ($audioBadge)...", 0.05f)
+                audioFile = resolveAudioClip(
+                    context = context,
+                    mediaId = mediaMetadata.id,
+                    startTimeMs = startTimeMs,
+                    durationMs = durationMs,
+                    downloadCache = downloadCache,
+                    playerCache = playerCache,
+                    audioStyleMode = effectiveAudioStyle,
+                    onProgress = onProgress
+                )
+
+                onProgress("Menganalisis amplitudo musik...", 0.22f)
+                amplitudes = AudioAmplitudeAnalyzer.analyzeAmplitudes(
+                    audioFile = audioFile,
+                    fps = 30,
+                    totalDurationMs = durationMs
+                ) { progress ->
+                    onProgress("Menganalisis amplitudo musik...", 0.22f + 0.15f * progress)
+                }
+
+                onProgress("Menyiapkan gambar & aset...", 0.38f)
+                coverBitmap = coverDeferred.await()
+                caseBitmap = caseDeferred.await()
+                appLogoBitmap = appLogoDeferred.await()
             }
 
             val outputDir = File(context.cacheDir, "lyric_videos").apply { mkdirs() }
@@ -868,6 +899,12 @@ object LyricVideoShareUtils {
                 VideoLyricsEffectStyle.valueOf(effectStr)
             } catch (e: Exception) {
                 VideoLyricsEffectStyle.KINETIC_SHAKE
+            }
+            val floatAnimStr = prefs[VideoLyricsFloatAnimationKey] ?: VideoLyricsFloatAnimation.AUTO_CINEMATIC.name
+            val effectiveFloatAnimation = floatAnimation ?: try {
+                VideoLyricsFloatAnimation.valueOf(floatAnimStr)
+            } catch (e: Exception) {
+                VideoLyricsFloatAnimation.AUTO_CINEMATIC
             }
             val showUpcoming = prefs[VideoLyricsShowUpcomingKey] ?: true
             val hideInactive = prefs[VideoLyricsHideInactiveKey] ?: (!showUpcoming)
@@ -887,8 +924,10 @@ object LyricVideoShareUtils {
                 durationMs = durationMs,
                 amplitudes = amplitudes,
                 caseBitmap = caseBitmap,
+                appLogoBitmap = appLogoBitmap,
                 cardStyle = effectiveCardStyle,
                 effectStyle = effectiveEffectStyle,
+                floatAnimation = effectiveFloatAnimation,
                 lyricsScale = 1.0f,
                 lyricsOffsetX = 0f,
                 lyricsOffsetY = 0f,
@@ -908,7 +947,13 @@ object LyricVideoShareUtils {
                 audioSpeed = effectiveAudioStyle.speed
             )
 
-            LyricVideoEncoder.encodeLyricVideo(config, onProgress)
+            try {
+                LyricVideoEncoder.encodeLyricVideo(config, onProgress)
+            } finally {
+                try { coverBitmap?.let { if (!it.isRecycled) it.recycle() } } catch (_: Exception) {}
+                try { caseBitmap?.let { if (!it.isRecycled) it.recycle() } } catch (_: Exception) {}
+                try { appLogoBitmap?.let { if (!it.isRecycled) it.recycle() } } catch (_: Exception) {}
+            }
 
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed to generate lyric video")

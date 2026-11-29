@@ -100,6 +100,73 @@ object YTPlayerUtils {
         poTokenProvider: PoTokenProvider?,
         preferMp4Audio: Boolean = false,
     ): Result<PlaybackData> = runCatching {
+        // Resolve Spotify-sourced track IDs (`sp_tr_<spotifyId>`) dynamically to a playable audio stream
+        val registry = com.nanzbeatles.nanas.spotify.ProviderRegistryHolder.instance
+        val effectiveVideoId = if (com.nanzbeatles.nanas.spotify.ProviderSyncBridge.isSpotifyTrackId(videoId)) {
+            val spId = videoId.removePrefix(com.nanzbeatles.nanas.spotify.ProviderSyncBridge.SPOTIFY_TRACK_PREFIX)
+            val cachedYtId = registry?.getLocalSongIdForSpotifyTrack(spId)
+            if (!cachedYtId.isNullOrBlank()) {
+                cachedYtId
+            } else {
+                val api = com.nanzbeatles.nanas.spotify.SpotifyApiHolder.instance
+                val spTrack = registry?.getCachedSpotifyTrack(spId) ?: api?.getTrack(spId)
+                val matched = if (spTrack != null && api != null) {
+                    api.resolveSpotifyTrackToYtSongItem(spTrack)
+                } else null
+                if (matched != null) {
+                    registry?.registerSong(
+                        matched.id,
+                        com.nanzbeatles.nanas.constants.MusicProvider.SPOTIFY,
+                        spotifyTrackId = spId,
+                    )
+                    matched.id
+                } else if (!spTrack?.previewUrl.isNullOrBlank()) {
+                    val previewFormat = PlayerResponse.StreamingData.Format(
+                        itag = 140,
+                        url = spTrack!!.previewUrl,
+                        mimeType = "audio/mpeg",
+                        bitrate = 128000,
+                        width = null,
+                        height = null,
+                        lastModified = null,
+                        contentLength = null,
+                        quality = "tiny",
+                        fps = null,
+                        qualityLabel = null,
+                        averageBitrate = 128000,
+                        audioQuality = "AUDIO_QUALITY_MEDIUM",
+                        approxDurationMs = "30000",
+                        audioSampleRate = 44100,
+                        audioChannels = 2,
+                        loudnessDb = null,
+                        signatureCipher = null,
+                        cipher = null,
+                        audioTrack = null,
+                    )
+                    return@runCatching PlaybackData(
+                        audioConfig = null,
+                        videoDetails = null,
+                        playbackTracking = null,
+                        format = previewFormat,
+                        streamUrl = spTrack.previewUrl!!,
+                        streamExpiresInSeconds = 3600,
+                        streamClient = "SPOTIFY_PREVIEW",
+                        streamHeaders = emptyMap(),
+                    )
+                } else {
+                    throw PlaybackException(
+                        "Tidak dapat menyelesaikan stream untuk lagu Spotify ini",
+                        null,
+                        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                    )
+                }
+            }
+        } else {
+            videoId
+        }
+
+        @Suppress("NAME_SHADOWING")
+        val videoId = effectiveVideoId
         Timber.tag(logTag).d("Fetching player response for videoId: $videoId, playlistId: $playlistId")
         val isLoggedIn = YouTube.cookie != null
         Timber.tag(logTag).d("Session authentication status: ${if (isLoggedIn) "Logged in" else "Not logged in"}")

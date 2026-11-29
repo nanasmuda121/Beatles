@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.nanzbeatles.nanas.MainActivity
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.db.InternalDatabase
@@ -23,11 +24,16 @@ import com.nanzbeatles.nanas.extensions.zipOutputStream
 import com.nanzbeatles.nanas.playback.MusicService
 import com.nanzbeatles.nanas.streak.MusicJourneyManager
 import com.nanzbeatles.nanas.streak.StreakManager
+import com.nanzbeatles.nanas.utils.RestoredSessionsSummary
+import com.nanzbeatles.nanas.utils.SessionBackupManager
+import com.nanzbeatles.nanas.utils.SyncUtils
 import com.nanzbeatles.nanas.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
@@ -50,133 +56,378 @@ data class ConvertedSongLog(
 @HiltViewModel
 class BackupRestoreViewModel @Inject constructor(
     val database: MusicDatabase,
+    private val syncUtils: SyncUtils,
 ) : ViewModel() {
-    fun backup(context: Context, uri: Uri) {
-        runCatching {
-            context.applicationContext.contentResolver.openOutputStream(uri)?.use {
-                it.buffered().zipOutputStream().use { outputStream ->
-                    val settingsFile = context.filesDir / "datastore" / SETTINGS_FILENAME
-                    if (settingsFile.exists()) {
-                        settingsFile.inputStream().buffered().use { inputStream ->
-                            outputStream.putNextEntry(ZipEntry(SETTINGS_FILENAME))
-                            inputStream.copyTo(outputStream)
+
+    fun backup(
+        context: Context,
+        uri: Uri,
+        includeLoginCookies: Boolean = true,
+        passphrase: String? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cleanPassphrase = passphrase?.trim().orEmpty()
+            val shouldSanitizeSettings = !includeLoginCookies || cleanPassphrase.isNotEmpty()
+            var sanitizedSettingsFile: File? = null
+
+            val result = runCatching {
+                val sessionJson = if (includeLoginCookies) {
+                    SessionBackupManager.exportSessionsJson(context)
+                } else {
+                    null
+                }
+                if (shouldSanitizeSettings) {
+                    sanitizedSettingsFile = SessionBackupManager.createSanitizedSettingsBackupFile(context)
+                }
+
+                context.applicationContext.contentResolver.openOutputStream(uri)?.use { rawOut ->
+                    rawOut.buffered().zipOutputStream().use { outputStream ->
+                        val settingsSource = if (shouldSanitizeSettings) {
+                            sanitizedSettingsFile
+                        } else {
+                            context.filesDir / "datastore" / SETTINGS_FILENAME
                         }
-                    }
-                    val streakFile = StreakManager.writeBackupFileSync(context)
-                    if (streakFile.exists()) {
-                        streakFile.inputStream().buffered().use { inputStream ->
-                            outputStream.putNextEntry(ZipEntry(StreakManager.STREAK_FILENAME))
-                            inputStream.copyTo(outputStream)
-                        }
-                    }
-                    val journeyFile = MusicJourneyManager.writeBackupFileSync(context)
-                    if (journeyFile.exists()) {
-                        journeyFile.inputStream().buffered().use { inputStream ->
-                            outputStream.putNextEntry(ZipEntry(MusicJourneyManager.JOURNEY_FILENAME))
-                            inputStream.copyTo(outputStream)
-                        }
-                    }
-                    listOf(
-                        "profile_avatar_media.jpg",
-                        "profile_banner_media.jpg",
-                        "profile_banner_media.mp4",
-                    ).forEach { mediaName ->
-                        val mediaFile = context.filesDir.resolve(mediaName)
-                        if (mediaFile.exists()) {
-                            mediaFile.inputStream().buffered().use { inputStream ->
-                                outputStream.putNextEntry(ZipEntry(mediaName))
+                        if (settingsSource != null && settingsSource.exists()) {
+                            settingsSource.inputStream().buffered().use { inputStream ->
+                                outputStream.putNextEntry(ZipEntry(SETTINGS_FILENAME))
                                 inputStream.copyTo(outputStream)
                             }
                         }
-                    }
-                    runBlocking(Dispatchers.IO) {
+
+                        if (sessionJson != null) {
+                            if (cleanPassphrase.isNotEmpty()) {
+                                val encrypted = SessionBackupManager.encryptPayload(sessionJson, cleanPassphrase)
+                                outputStream.putNextEntry(ZipEntry(SessionBackupManager.SESSION_ENCRYPTED_FILENAME))
+                                outputStream.write(encrypted.toByteArray(Charsets.UTF_8))
+                            } else {
+                                outputStream.putNextEntry(ZipEntry(SessionBackupManager.SESSION_PLAIN_FILENAME))
+                                outputStream.write(sessionJson.toByteArray(Charsets.UTF_8))
+                            }
+                        }
+
+                        val streakFile = StreakManager.writeBackupFileSync(context)
+                        if (streakFile.exists()) {
+                            streakFile.inputStream().buffered().use { inputStream ->
+                                outputStream.putNextEntry(ZipEntry(StreakManager.STREAK_FILENAME))
+                                inputStream.copyTo(outputStream)
+                            }
+                        }
+                        val journeyFile = MusicJourneyManager.writeBackupFileSync(context)
+                        if (journeyFile.exists()) {
+                            journeyFile.inputStream().buffered().use { inputStream ->
+                                outputStream.putNextEntry(ZipEntry(MusicJourneyManager.JOURNEY_FILENAME))
+                                inputStream.copyTo(outputStream)
+                            }
+                        }
+                        listOf(
+                            "profile_avatar_media.jpg",
+                            "profile_banner_media.jpg",
+                            "profile_banner_media.mp4",
+                        ).forEach { mediaName ->
+                            val mediaFile = context.filesDir.resolve(mediaName)
+                            if (mediaFile.exists()) {
+                                mediaFile.inputStream().buffered().use { inputStream ->
+                                    outputStream.putNextEntry(ZipEntry(mediaName))
+                                    inputStream.copyTo(outputStream)
+                                }
+                            }
+                        }
                         database.checkpoint()
+                        FileInputStream(database.openHelper.writableDatabase.path).use { inputStream ->
+                            outputStream.putNextEntry(ZipEntry(InternalDatabase.DB_NAME))
+                            inputStream.copyTo(outputStream)
+                        }
                     }
-                    FileInputStream(database.openHelper.writableDatabase.path).use { inputStream ->
-                        outputStream.putNextEntry(ZipEntry(InternalDatabase.DB_NAME))
-                        inputStream.copyTo(outputStream)
+                } ?: error("Tidak dapat membuka lokasi tujuan file backup")
+            }
+
+            runCatching { sanitizedSettingsFile?.delete() }
+
+            withContext(Dispatchers.Main) {
+                result.onSuccess {
+                    val msg = when {
+                        includeLoginCookies && cleanPassphrase.isNotEmpty() ->
+                            "Backup berhasil (termasuk cookie login terenkripsi)"
+                        includeLoginCookies ->
+                            "Backup berhasil (termasuk cookie login YouTube Music & Spotify)"
+                        else ->
+                            context.getString(R.string.backup_create_success)
                     }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }.onFailure {
+                    reportException(it)
+                    Toast.makeText(context, R.string.backup_create_failed, Toast.LENGTH_SHORT).show()
                 }
             }
-        }.onSuccess {
-            Toast.makeText(context, R.string.backup_create_success, Toast.LENGTH_SHORT).show()
-        }.onFailure {
-            reportException(it)
-            Toast.makeText(context, R.string.backup_create_failed, Toast.LENGTH_SHORT).show()
         }
     }
 
-    fun restore(context: Context, uri: Uri) {
-        runCatching {
-            Timber.tag("RESTORE").i("Starting restore from URI: $uri")
-            context.applicationContext.contentResolver.openInputStream(uri)?.use { raw ->
-                raw.zipInputStream().use { inputStream ->
-                    var entry = tryOrNull { inputStream.nextEntry } // prevent ZipException
-                    var foundAny = false
-                    while (entry != null) {
-                        Timber.tag("RESTORE").i("Found zip entry: ${entry.name}")
-                        when (entry.name) {
-                            SETTINGS_FILENAME -> {
-                                Timber.tag("RESTORE").i("Restoring settings to datastore")
-                                foundAny = true
-                                (context.filesDir / "datastore" / SETTINGS_FILENAME).outputStream()
-                                    .use { outputStream ->
+    fun restore(
+        context: Context,
+        uri: Uri,
+        passphrase: String? = null,
+        onRequiresPassphrase: () -> Unit = {},
+        onWrongPassphrase: () -> Unit = {},
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                Timber.tag("RESTORE").i("Starting restore from URI")
+                // Pre-flight pass: check encrypted login_sessions.enc BEFORE mutating local files
+                var encryptedSessionEnvelope: String? = null
+                var plainSessionPayload: String? = null
+
+                context.applicationContext.contentResolver.openInputStream(uri)?.use { raw ->
+                    raw.zipInputStream().use { zipIn ->
+                        var entry = tryOrNull { zipIn.nextEntry }
+                        while (entry != null) {
+                            if (SessionBackupManager.isSafeZipEntryName(entry.name)) {
+                                when (entry.name) {
+                                    SessionBackupManager.SESSION_ENCRYPTED_FILENAME -> {
+                                        encryptedSessionEnvelope = zipIn.readBytes().toString(Charsets.UTF_8)
+                                    }
+                                    SessionBackupManager.SESSION_PLAIN_FILENAME -> {
+                                        plainSessionPayload = zipIn.readBytes().toString(Charsets.UTF_8)
+                                    }
+                                }
+                            }
+                            entry = tryOrNull { zipIn.nextEntry }
+                        }
+                    }
+                } ?: error("Tidak dapat membaca file backup")
+
+                var decryptedSessionPayload: String? = plainSessionPayload
+                if (!encryptedSessionEnvelope.isNullOrBlank()) {
+                    val pass = passphrase?.trim().orEmpty()
+                    if (pass.isEmpty()) {
+                        withContext(Dispatchers.Main) { onRequiresPassphrase() }
+                        return@launch
+                    }
+                    val decrypted = SessionBackupManager.decryptPayload(encryptedSessionEnvelope!!, pass)
+                    if (decrypted == null) {
+                        withContext(Dispatchers.Main) { onWrongPassphrase() }
+                        return@launch
+                    }
+                    decryptedSessionPayload = decrypted
+                }
+
+                // Second pass: restore verified entries safely
+                context.applicationContext.contentResolver.openInputStream(uri)?.use { raw ->
+                    raw.zipInputStream().use { inputStream ->
+                        var entry = tryOrNull { inputStream.nextEntry }
+                        var foundAny = false
+                        while (entry != null) {
+                            val name = entry.name
+                            if (!SessionBackupManager.isSafeZipEntryName(name)) {
+                                Timber.tag("RESTORE").w("Blocked unsafe zip entry")
+                                entry = tryOrNull { inputStream.nextEntry }
+                                continue
+                            }
+                            when (name) {
+                                SETTINGS_FILENAME -> {
+                                    Timber.tag("RESTORE").i("Restoring settings to datastore")
+                                    foundAny = true
+                                    val target = context.filesDir / "datastore" / SETTINGS_FILENAME
+                                    target.parentFile?.mkdirs()
+                                    target.outputStream().use { outputStream ->
                                         inputStream.copyTo(outputStream)
                                     }
-                            }
-                            InternalDatabase.DB_NAME -> {
-                                Timber.tag("RESTORE").i("Restoring DB (entry = ${entry.name})")
-                                foundAny = true
-                                // capture path before closing DB to avoid reopening race
-                                val dbPath = database.openHelper.writableDatabase.path
-                                runBlocking(Dispatchers.IO) { database.checkpoint() }
-                                database.close()
-                                Timber.tag("RESTORE").i("Overwriting DB at path: $dbPath")
-                                FileOutputStream(dbPath).use { outputStream ->
-                                    inputStream.copyTo(outputStream)
                                 }
-                                Timber.tag("RESTORE").i("DB overwrite complete")
-                            }
-                            StreakManager.STREAK_FILENAME -> {
-                                Timber.tag("RESTORE").i("Restoring Streak data from archive")
-                                foundAny = true
-                                val rawStreakJson = inputStream.readBytes().toString(Charsets.UTF_8)
-                                StreakManager.restoreFromBackupJsonSync(context, rawStreakJson)
-                            }
-                            MusicJourneyManager.JOURNEY_FILENAME, "profile_journey_data.json" -> {
-                                Timber.tag("RESTORE").i("Restoring MusicJourney statistics from archive")
-                                foundAny = true
-                                val rawJourneyJson = inputStream.readBytes().toString(Charsets.UTF_8)
-                                MusicJourneyManager.restoreFromBackupJsonSync(context, rawJourneyJson)
-                            }
-                            "profile_avatar_media.jpg", "profile_banner_media.jpg", "profile_banner_media.mp4" -> {
-                                foundAny = true
-                                context.filesDir.resolve(entry.name).outputStream().use { outputStream ->
-                                    inputStream.copyTo(outputStream)
+                                InternalDatabase.DB_NAME -> {
+                                    Timber.tag("RESTORE").i("Restoring DB")
+                                    foundAny = true
+                                    val dbPath = database.openHelper.writableDatabase.path
+                                    database.checkpoint()
+                                    database.close()
+                                    FileOutputStream(dbPath).use { outputStream ->
+                                        inputStream.copyTo(outputStream)
+                                    }
+                                }
+                                StreakManager.STREAK_FILENAME -> {
+                                    foundAny = true
+                                    val rawStreakJson = inputStream.readBytes().toString(Charsets.UTF_8)
+                                    StreakManager.restoreFromBackupJsonSync(context, rawStreakJson)
+                                }
+                                MusicJourneyManager.JOURNEY_FILENAME, "profile_journey_data.json" -> {
+                                    foundAny = true
+                                    val rawJourneyJson = inputStream.readBytes().toString(Charsets.UTF_8)
+                                    MusicJourneyManager.restoreFromBackupJsonSync(context, rawJourneyJson)
+                                }
+                                "profile_avatar_media.jpg", "profile_banner_media.jpg", "profile_banner_media.mp4" -> {
+                                    foundAny = true
+                                    context.filesDir.resolve(name).outputStream().use { outputStream ->
+                                        inputStream.copyTo(outputStream)
+                                    }
+                                }
+                                SessionBackupManager.SESSION_PLAIN_FILENAME,
+                                SessionBackupManager.SESSION_ENCRYPTED_FILENAME -> {
+                                    foundAny = true
+                                }
+                                else -> {
+                                    Timber.tag("RESTORE").i("Skipping unexpected entry")
                                 }
                             }
-                            else -> {
-                                Timber.tag("RESTORE").i("Skipping unexpected entry: ${entry.name}")
-                            }
+                            entry = tryOrNull { inputStream.nextEntry }
                         }
-                        entry = tryOrNull { inputStream.nextEntry } // prevent ZipException
+                        if (!foundAny) {
+                            error("File backup tidak valid atau kosong")
+                        }
                     }
-                    if (!foundAny) {
-                        Timber.tag("RESTORE").w("No expected entries found in archive")
-                    }
+                } ?: error("Tidak dapat membuka file backup")
+
+                // Stage restored cookies & sessions for fresh process startup + immediate WebView restore
+                if (!decryptedSessionPayload.isNullOrBlank()) {
+                    SessionBackupManager.stagePendingSessionRestore(context, decryptedSessionPayload!!)
                 }
-            } ?: run {
-                Timber.tag("RESTORE").e("Could not open input stream for uri: $uri")
+
+                context.stopService(Intent(context, MusicService::class.java))
+                context.filesDir.resolve(MusicService.PERSISTENT_QUEUE_FILE).delete()
+                val restartIntent = Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                }
+                context.startActivity(restartIntent)
+                exitProcess(0)
+            }.onFailure {
+                reportException(it)
+                Timber.tag("RESTORE").e(it, "Restore failed")
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, R.string.restore_failed, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun backupSessionsOnly(
+        context: Context,
+        uri: Uri,
+        passphrase: String? = null,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cleanPassphrase = passphrase?.trim().orEmpty()
+            val result = runCatching {
+                val plainJson = SessionBackupManager.exportSessionsJson(context)
+                val finalContent = if (cleanPassphrase.isNotEmpty()) {
+                    SessionBackupManager.encryptPayload(plainJson, cleanPassphrase)
+                } else {
+                    plainJson
+                }
+                context.applicationContext.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(finalContent.toByteArray(Charsets.UTF_8))
+                } ?: error("Tidak dapat menulis file sesi login")
             }
 
-            context.stopService(Intent(context, MusicService::class.java))
-            context.filesDir.resolve(MusicService.PERSISTENT_QUEUE_FILE).delete()
-            context.startActivity(Intent(context, MainActivity::class.java))
-            exitProcess(0)
-        }.onFailure {
-            reportException(it)
-            Timber.tag("RESTORE").e(it, "Restore failed")
-            Toast.makeText(context, R.string.restore_failed, Toast.LENGTH_SHORT).show()
+            withContext(Dispatchers.Main) {
+                result.onSuccess {
+                    val msg = if (cleanPassphrase.isNotEmpty()) {
+                        "Cookie & sesi login berhasil dicadangkan (terenkripsi)"
+                    } else {
+                        "Cookie & sesi login berhasil dicadangkan ke file"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }.onFailure {
+                    reportException(it)
+                    Toast.makeText(context, "Gagal mencadangkan cookie login", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun restoreSessionsOnly(
+        context: Context,
+        uri: Uri,
+        passphrase: String? = null,
+        onRequiresPassphrase: () -> Unit = {},
+        onWrongPassphrase: () -> Unit = {},
+        onSuccess: (RestoredSessionsSummary) -> Unit = {},
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val rawBytes = context.applicationContext.contentResolver.openInputStream(uri)?.use {
+                    it.readBytes()
+                } ?: error("Tidak dapat membaca file")
+
+                // Detect ZIP (.backup) vs standalone JSON (.auth)
+                val isZip = rawBytes.size >= 4 &&
+                    rawBytes[0] == 0x50.toByte() &&
+                    rawBytes[1] == 0x4B.toByte() &&
+                    rawBytes[2] == 0x03.toByte() &&
+                    rawBytes[3] == 0x04.toByte()
+
+                val rawSessionText: String? = if (isZip) {
+                    var foundEnc: String? = null
+                    var foundPlain: String? = null
+                    rawBytes.inputStream().zipInputStream().use { zipIn ->
+                        var entry = tryOrNull { zipIn.nextEntry }
+                        while (entry != null) {
+                            if (SessionBackupManager.isSafeZipEntryName(entry.name)) {
+                                when (entry.name) {
+                                    SessionBackupManager.SESSION_ENCRYPTED_FILENAME -> {
+                                        foundEnc = zipIn.readBytes().toString(Charsets.UTF_8)
+                                    }
+                                    SessionBackupManager.SESSION_PLAIN_FILENAME -> {
+                                        foundPlain = zipIn.readBytes().toString(Charsets.UTF_8)
+                                    }
+                                }
+                            }
+                            entry = tryOrNull { zipIn.nextEntry }
+                        }
+                    }
+                    foundEnc ?: foundPlain
+                } else {
+                    rawBytes.toString(Charsets.UTF_8)
+                }
+
+                if (rawSessionText.isNullOrBlank()) {
+                    error("File ini tidak berisi data cookie login")
+                }
+
+                val plainPayload = if (SessionBackupManager.isEncryptedEnvelope(rawSessionText)) {
+                    val pass = passphrase?.trim().orEmpty()
+                    if (pass.isEmpty()) {
+                        withContext(Dispatchers.Main) { onRequiresPassphrase() }
+                        return@launch
+                    }
+                    val decrypted = SessionBackupManager.decryptPayload(rawSessionText, pass)
+                    if (decrypted == null) {
+                        withContext(Dispatchers.Main) { onWrongPassphrase() }
+                        return@launch
+                    }
+                    decrypted
+                } else {
+                    rawSessionText
+                }
+
+                val summary = SessionBackupManager.applySessionPayloadToApp(context, plainPayload)
+                if (summary.hasAnyRestored) {
+                    runCatching { syncUtils.performFullSync() }
+                }
+                summary
+            }
+
+            withContext(Dispatchers.Main) {
+                result.onSuccess { summary ->
+                    if (summary.hasAnyRestored) {
+                        Toast.makeText(
+                            context,
+                            "Sesi login dipulihkan: ${summary.toDisplayText()}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        onSuccess(summary)
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Tidak ditemukan cookie login aktif di file tersebut",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }.onFailure {
+                    reportException(it)
+                    Toast.makeText(
+                        context,
+                        it.message ?: "Gagal memulihkan sesi login",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
 

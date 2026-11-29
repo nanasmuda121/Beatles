@@ -220,12 +220,7 @@ fun SongMenu(
 
     AddToPlaylistDialog(
         isVisible = showChoosePlaylistDialog,
-        onGetSong = { playlist ->
-            coroutineScope.launch(Dispatchers.IO) {
-                playlist.playlist.browseId?.let { browseId ->
-                    YouTube.addToPlaylist(browseId, song.id)
-                }
-            }
+        onGetSong = {
             listOf(song.id)
         },
         onDismiss = {
@@ -568,15 +563,15 @@ fun SongMenu(
                                 },
                                 onClick = {
                                     database.transaction {
-                                        coroutineScope.launch {
+                                        coroutineScope.launch(Dispatchers.IO) {
                                             playlistBrowseId?.let { playlistId ->
-                                                if (playlistSong.map.setVideoId != null) {
-                                                    YouTube.removeFromPlaylist(
-                                                        playlistId,
-                                                        playlistSong.map.songId,
-                                                        playlistSong.map.setVideoId
-                                                    )
-                                                }
+                                                com.nanzbeatles.nanas.spotify.ProviderSyncBridge.removeSongFromRemotePlaylist(
+                                                    browseId = playlistId,
+                                                    songId = playlistSong.map.songId,
+                                                    setVideoId = playlistSong.map.setVideoId,
+                                                    songTitle = song.song.title,
+                                                    artistName = song.artists.firstOrNull()?.name,
+                                                )
                                             }
                                         }
                                         move(
