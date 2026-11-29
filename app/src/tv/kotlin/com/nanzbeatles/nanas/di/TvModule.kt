@@ -6,6 +6,9 @@ package com.nanzbeatles.nanas.di
 
 import android.content.Context
 import com.nanzbeatles.nanas.db.MusicDatabase
+import com.nanzbeatles.nanas.spotify.ProviderRegistry
+import com.nanzbeatles.nanas.spotify.SpotifyAuthManager
+import com.nanzbeatles.nanas.spotify.SpotifySyncManager
 import com.nanzbeatles.nanas.utils.SyncUtils
 import dagger.Module
 import dagger.Provides
@@ -28,5 +31,14 @@ object TvModule {
     fun provideSyncUtils(
         @ApplicationContext context: Context,
         database: MusicDatabase,
-    ): SyncUtils = SyncUtils(context, database)
+        spotifyAuthManager: SpotifyAuthManager,
+        spotifySyncManager: SpotifySyncManager,
+        providerRegistry: ProviderRegistry,
+    ): SyncUtils = SyncUtils(
+        context,
+        database,
+        spotifyAuthManager,
+        spotifySyncManager,
+        providerRegistry,
+    )
 }
