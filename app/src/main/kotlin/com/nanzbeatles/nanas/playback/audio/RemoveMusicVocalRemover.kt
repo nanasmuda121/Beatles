@@ -39,6 +39,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
@@ -53,6 +54,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class VocalSeparationStatus {
     IDLE,
@@ -114,6 +116,22 @@ object RemoveMusicVocalRemover {
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
         .followRedirects(true)
+        .addInterceptor { chain ->
+            val orig = chain.request()
+            val res = chain.proceed(orig)
+            if (res.isRedirect) {
+                val loc = res.header("Location")
+                if (!loc.isNullOrBlank()) {
+                    val nextUrl = orig.url.resolve(loc)
+                    if (nextUrl != null) {
+                        res.close()
+                        val newReq = orig.newBuilder().url(nextUrl).build()
+                        return@addInterceptor chain.proceed(newReq)
+                    }
+                }
+            }
+            res
+        }
         .build()
 
     fun isSessionCached(songId: String?): Boolean {
@@ -638,6 +656,7 @@ object RemoveMusicVocalRemover {
             .header("Origin", ORIGIN_URL)
             .header("Referer", REFERER_URL)
             .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
             .post(multipartBody)
             .build()
 
@@ -697,6 +716,53 @@ object RemoveMusicVocalRemover {
         val ext = sourcePair.second
 
         try {
+            // Priority 1: High-speed GPU cluster (InverseAI VMS 5.0)
+            val vmsOk = runVmsCloudSeparation(
+                sourceFile = sourceFile,
+                ext = ext,
+                songId = songId,
+                outVocalFile = outVocalFile,
+                outInstrumentFile = outInstrumentFile,
+            )
+            if (vmsOk && outVocalFile.exists() && outVocalFile.length() > 4096L &&
+                outInstrumentFile.exists() && outInstrumentFile.length() > 4096L
+            ) {
+                return@withContext true
+            }
+
+            // Priority 2: Secondary Cloud Separation Gateway
+            Timber.tag(TAG).w("Primary separation failed or timed out, switching to secondary cloud separation API...")
+            _state.update {
+                it.copy(
+                    progress = 30,
+                    message = "Menghubungkan ke server pemisah cadangan...",
+                )
+            }
+            val altOk = runSongDonkeySeparation(
+                songId = songId,
+                sourceFile = sourceFile,
+                ext = ext,
+                outVocalFile = outVocalFile,
+                outInstrumentFile = outInstrumentFile,
+            )
+            altOk && outVocalFile.exists() && outVocalFile.length() > 4096L &&
+                outInstrumentFile.exists() && outInstrumentFile.length() > 4096L
+        } catch (t: Throwable) {
+            Timber.tag(TAG).w(t, "Cloud separation failed across all providers")
+            false
+        } finally {
+            runCatching { sourceFile.delete() }
+        }
+    }
+
+    private suspend fun runVmsCloudSeparation(
+        sourceFile: File,
+        ext: String,
+        songId: String,
+        outVocalFile: File,
+        outInstrumentFile: File,
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
             _state.update {
                 it.copy(
                     progress = 24,
@@ -704,7 +770,7 @@ object RemoveMusicVocalRemover {
                 )
             }
 
-            // Step 1: Fetch server_time from https://api.vms.inverseai.com/core/v1/server-time
+            // Step 1: Fetch server_time
             val serverTime = fetchServerTime() ?: formatIsoUtcNow()
 
             // Step 2: Upload audio
@@ -715,7 +781,7 @@ object RemoveMusicVocalRemover {
                 serverTime = serverTime,
             )
 
-            // If initial upload failed (e.g. server disliked direct M4A) and file was not WAV, retry as WAV:
+            // If initial upload failed and file was not WAV, retry as WAV:
             if ((accessToken.isNullOrBlank() || separationId <= 0) && ext != "wav") {
                 Timber.tag(TAG).w("Initial upload with format $ext failed, retrying with normalized WAV")
                 _state.update {
@@ -750,8 +816,7 @@ object RemoveMusicVocalRemover {
                 )
             }
 
-            // Step 3: Poll separation status at /separator/v1/vocal-music-separations/{id}
-            // Full songs on VMS 5.0 typically take 15-75 seconds depending on queue load.
+            // Step 3: Poll separation status with proper trailing slash
             var vocalUrl: String? = null
             var instrumentUrl: String? = null
 
@@ -760,11 +825,12 @@ object RemoveMusicVocalRemover {
                 delay(1500)
 
                 val pollReq = Request.Builder()
-                    .url("$BASE_API/separator/v1/vocal-music-separations/$separationId")
+                    .url("$BASE_API/separator/v1/vocal-music-separations/$separationId/")
                     .header("Origin", ORIGIN_URL)
                     .header("Referer", REFERER_URL)
                     .header("User-Agent", USER_AGENT)
                     .header("Access-Token", accessToken!!)
+                    .header("Accept", "application/json")
                     .get()
                     .build()
 
@@ -822,20 +888,156 @@ object RemoveMusicVocalRemover {
                 outVocalFile.exists() && outVocalFile.length() > 4096L &&
                 outInstrumentFile.exists() && outInstrumentFile.length() > 4096L
         } catch (t: Throwable) {
-            Timber.tag(TAG).w(t, "Cloud separation via remove.music failed")
+            Timber.tag(TAG).w(t, "VMS Cloud separation error")
             false
-        } finally {
-            runCatching { sourceFile.delete() }
+        }
+    }
+
+    private suspend fun runSongDonkeySeparation(
+        songId: String,
+        sourceFile: File,
+        ext: String,
+        outVocalFile: File,
+        outInstrumentFile: File,
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val presignedUrlEndpoint = com.nanzbeatles.nanas.utils.SecurityGuard.vocalRemoverAltPresignedUrl
+            val optionsUrl = com.nanzbeatles.nanas.utils.SecurityGuard.vocalRemoverAltOptionsUrl
+            val splitUrl = com.nanzbeatles.nanas.utils.SecurityGuard.vocalRemoverAltSplitUrl
+            val bucketBase = com.nanzbeatles.nanas.utils.SecurityGuard.vocalRemoverAltBucketUrl
+
+            val mimeType = if (ext == "wav") "audio/wav" else "audio/mpeg"
+            val reqBody = JSONObject().put("fileType", mimeType).toString()
+                .toRequestBody("application/json".toMediaType())
+
+            val presignedReq = Request.Builder()
+                .url(presignedUrlEndpoint)
+                .header("User-Agent", USER_AGENT)
+                .post(reqBody)
+                .build()
+
+            val pair = httpClient.newCall(presignedReq).execute().use { res ->
+                if (!res.isSuccessful) return@withContext false
+                val json = JSONObject(res.body?.string().orEmpty())
+                val u = json.optString("uploadURL")
+                val o = json.optString("audioFilename")
+                if (u.isBlank() || o.isBlank()) return@withContext false
+                u to o
+            }
+            val uploadUrl = pair.first
+            val objectKey = pair.second
+
+            _state.update {
+                it.copy(
+                    progress = 38,
+                    message = "Mengunggah audio ke server cadangan...",
+                )
+            }
+            val putReq = Request.Builder()
+                .url(uploadUrl)
+                .put(sourceFile.asRequestBody(mimeType.toMediaType()))
+                .build()
+
+            val uploadSuccess = httpClient.newCall(putReq).execute().use { res ->
+                res.isSuccessful
+            }
+            if (!uploadSuccess) return@withContext false
+
+            _state.update {
+                it.copy(
+                    progress = 52,
+                    message = "Memproses pemisahan vokal & instrumen (Cadangan)...",
+                )
+            }
+            val sizeMb = ((sourceFile.length().toDouble() / 1_000_000.0) * 100.0).roundToInt() / 100.0
+            val optionsBody = JSONObject()
+                .put("tracks", "2")
+                .put("outputFormat", ".mp3")
+                .put("objectKey", objectKey)
+                .put("audioFileSizeMB", sizeMb)
+                .put("audioLengthMinutes", 3.5)
+                .toString()
+                .toRequestBody("application/json".toMediaType())
+
+            val optReq = Request.Builder()
+                .url(optionsUrl)
+                .header("User-Agent", USER_AGENT)
+                .post(optionsBody)
+                .build()
+            httpClient.newCall(optReq).execute().close()
+
+            val splitReq = Request.Builder()
+                .url(splitUrl)
+                .header("User-Agent", USER_AGENT)
+                .post(JSONObject.quote(objectKey).toRequestBody("application/json".toMediaType()))
+                .build()
+            runCatching { httpClient.newCall(splitReq).execute().close() }
+
+            val keyPrefix = objectKey.substringBeforeLast(".")
+            val vocalStemUrl = "$bucketBase/tmp/fullaudiofolder/$keyPrefix/vocals.mp3"
+            val instStemUrl = "$bucketBase/tmp/fullaudiofolder/$keyPrefix/accompaniment.mp3"
+
+            var ready = false
+            for (attempt in 1..40) {
+                if (!isActive) return@withContext false
+                delay(3000)
+                val currentPct = (52 + attempt).coerceAtMost(86)
+                _state.update {
+                    it.copy(
+                        progress = currentPct,
+                        message = "Memisahkan vokal & instrumen (Cadangan)... $currentPct%",
+                    )
+                }
+
+                val headVocal = Request.Builder().url(vocalStemUrl).head().build()
+                val vocalOk = runCatching {
+                    httpClient.newCall(headVocal).execute().use { it.isSuccessful }
+                }.getOrDefault(false)
+
+                if (vocalOk) {
+                    val headInst = Request.Builder().url(instStemUrl).head().build()
+                    val instOk = runCatching {
+                        httpClient.newCall(headInst).execute().use { it.isSuccessful }
+                    }.getOrDefault(false)
+                    if (instOk) {
+                        ready = true
+                        break
+                    }
+                }
+            }
+
+            if (!ready) return@withContext false
+
+            _state.update {
+                it.copy(
+                    progress = 88,
+                    message = "Mengunduh hasil vokal & instrumen...",
+                )
+            }
+
+            val (vocalDl, instDl) = coroutineScope {
+                val v = async { downloadFile(vocalStemUrl, outVocalFile) }
+                val i = async { downloadFile(instStemUrl, outInstrumentFile) }
+                v.await() to i.await()
+            }
+
+            vocalDl && instDl &&
+                outVocalFile.exists() && outVocalFile.length() > 4096L &&
+                outInstrumentFile.exists() && outInstrumentFile.length() > 4096L
+        } catch (t: Throwable) {
+            Timber.tag(TAG).w(t, "SongDonkey separation failed")
+            false
         }
     }
 
     private fun fetchServerTime(): String? {
         return runCatching {
             val req = Request.Builder()
-                .url("$BASE_API/core/v1/server-time")
+                .url("$BASE_API/core/v1/server-time/")
                 .header("Origin", ORIGIN_URL)
                 .header("Referer", REFERER_URL)
                 .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
                 .get()
                 .build()
             httpClient.newCall(req).execute().use { res ->
@@ -966,6 +1168,22 @@ object RemoveMusicVocalRemover {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // 2b. If authentic YouTube stream is throttled, bot-blocked, or unauthenticated, fallback to FallbackAudioResolver
+        if (!rawFile.exists() || rawFile.length() <= 16_384L) {
+            onProgress?.invoke(16, "Menyiapkan audio dari sumber cadangan...")
+            runCatching {
+                val fallbackFile = com.nanzbeatles.innertube.FallbackAudioResolver.resolveMp3FileForSeparation(
+                    videoId = songId,
+                    fallbackTitle = songTitle,
+                    fallbackAuthor = songArtist,
+                    fallbackDurationSec = songDurationSec,
+                )
+                if (fallbackFile != null && fallbackFile.exists() && fallbackFile.length() > 16_384L) {
+                    fallbackFile.copyTo(rawFile, overwrite = true)
                 }
             }
         }
