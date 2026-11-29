@@ -4157,10 +4157,13 @@ class MusicService :
     private fun shareSong() {
         val songData = currentSong.value
         val songId = songData?.song?.id ?: return
+        val title = songData.song.title
+        val artist = songData.artists.joinToString { it.name }
+        val shareText = com.nanzbeatles.nanas.utils.ShareLinks.songShareText(title, artist, songId)
         
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=$songId")
+            putExtra(Intent.EXTRA_TEXT, shareText)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         startActivity(Intent.createChooser(shareIntent, null).apply {

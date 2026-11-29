@@ -134,7 +134,7 @@ object NewReleaseNotificationChecker {
 
         return Intent(Intent.ACTION_VIEW).apply {
             setClass(context, MainActivity::class.java)
-            data = Uri.parse(albums.firstOrNull()?.shareLink ?: "auramusic://home")
+            data = Uri.parse(albums.firstOrNull()?.shareLink ?: "nanzbeatles://home")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
     }

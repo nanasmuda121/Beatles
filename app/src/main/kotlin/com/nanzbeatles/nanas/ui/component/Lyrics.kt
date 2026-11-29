@@ -2200,7 +2200,7 @@ fun OriginalLyrics(
                                     action = Intent.ACTION_SEND
                                     type = "text/plain"
                                     val songLink =
-                                        "https://music.youtube.com/watch?v=${mediaMetadata?.id}"
+                                        com.nanzbeatles.nanas.utils.ShareLinks.playUrl(mediaMetadata?.id ?: "")
                                     // Use the potentially multi-line lyricsText here
                                     putExtra(
                                         Intent.EXTRA_TEXT,

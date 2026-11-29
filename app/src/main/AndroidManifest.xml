@@ -200,7 +200,7 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
             
-            <!-- Deep link for shared songs: auramusic.site/play/{videoId} -->
+            <!-- Deep links for beatles-app.gt.tc -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 
@@ -208,19 +208,25 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 
                 <data android:scheme="https" />
-                <data android:host="www.auramusic.site" />
-                <data android:pathPrefix="/play/" />
+                <data android:host="beatles-app.gt.tc" />
+                <data android:host="www.beatles-app.gt.tc" />
+                <data android:pathPrefix="/play" />
+                <data android:pathPrefix="/album" />
+                <data android:pathPrefix="/playlist" />
+                <data android:pathPrefix="/artist" />
             </intent-filter>
 
-            <!-- Custom scheme deep link: auramusic://play/{videoId} -->
+            <!-- Custom scheme deep links: nanzbeatles://play/{id}, album/{id}, playlist/{id}, artist/{id} -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="auramusic" android:host="play" />
                 <data android:scheme="nanzbeatles" android:host="play" />
+                <data android:scheme="nanzbeatles" android:host="album" />
+                <data android:scheme="nanzbeatles" android:host="playlist" />
+                <data android:scheme="nanzbeatles" android:host="artist" />
             </intent-filter>
             
             <meta-data

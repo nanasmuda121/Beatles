@@ -690,6 +690,49 @@ fun AlbumScreen(
                         contentDescription = null
                     )
                 }
+            } else {
+                val albumEntity = resolvedAlbumWithSongs?.album
+                val albumId = albumEntity?.id ?: albumPage?.album?.browseId
+                val plId = albumEntity?.playlistId ?: albumPage?.album?.playlistId
+                val albumTitle = albumEntity?.title ?: albumPage?.album?.title.orEmpty()
+                val albumArtists = resolvedAlbumWithSongs?.artists?.joinToString { it.name }
+                    ?: albumPage?.album?.artists?.joinToString { it.name }
+
+                val canShare = com.nanzbeatles.nanas.utils.ShareLinks.canShareAlbum(albumId, plId)
+                val shareId = albumId?.takeIf { it.startsWith("MPREb_") } ?: plId ?: albumId.orEmpty()
+
+                IconButton(
+                    enabled = canShare && albumTitle.isNotBlank(),
+                    onClick = {
+                        val shareText = com.nanzbeatles.nanas.utils.ShareLinks.albumShareText(
+                            albumTitle,
+                            albumArtists,
+                            shareId
+                        )
+                        com.nanzbeatles.nanas.utils.ShareLinks.shareText(context, shareText)
+                    }
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.share),
+                        contentDescription = stringResource(R.string.share)
+                    )
+                }
+
+                IconButton(
+                    enabled = canShare && shareId.isNotBlank(),
+                    onClick = {
+                        com.nanzbeatles.nanas.utils.ShareLinks.copyText(
+                            context,
+                            "Tautan Album",
+                            com.nanzbeatles.nanas.utils.ShareLinks.albumUrl(shareId)
+                        )
+                    }
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.link),
+                        contentDescription = stringResource(R.string.copy_link)
+                    )
+                }
             }
         }
     )

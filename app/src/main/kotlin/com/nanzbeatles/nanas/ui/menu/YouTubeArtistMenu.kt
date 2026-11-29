@@ -119,28 +119,28 @@ fun YouTubeArtistMenu(
                         }
                     }
 
-                    add(
-                        NewAction(
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.share),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(28.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            text = stringResource(R.string.share),
-                            onClick = {
-                                val intent = Intent().apply {
-                                    action = Intent.ACTION_SEND
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, artist.shareLink)
+                    val channelId = artist.channelId ?: artist.id
+                    val canShare = com.nanzbeatles.nanas.utils.ShareLinks.canShareArtist(channelId)
+                    if (canShare) {
+                        add(
+                            NewAction(
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.share),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(28.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                text = stringResource(R.string.share),
+                                onClick = {
+                                    onDismiss()
+                                    val shareText = com.nanzbeatles.nanas.utils.ShareLinks.artistShareText(artist.title, channelId)
+                                    com.nanzbeatles.nanas.utils.ShareLinks.shareText(context, shareText)
                                 }
-                                context.startActivity(Intent.createChooser(intent, null))
-                                onDismiss()
-                            }
+                            )
                         )
-                    )
+                    }
                 },
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
                 columns = if (isGuest) 1 else 3
@@ -148,8 +148,10 @@ fun YouTubeArtistMenu(
         }
 
         item {
+            val channelId = artist.channelId ?: artist.id
+            val canShare = com.nanzbeatles.nanas.utils.ShareLinks.canShareArtist(channelId)
             Material3MenuGroup(
-                items = listOf(
+                items = listOfNotNull(
                     Material3MenuItemData(
                         title = {
                             Text(text = if (libraryArtist?.artist?.bookmarkedAt != null) stringResource(R.string.subscribed) else stringResource(R.string.subscribe))
@@ -183,7 +185,27 @@ fun YouTubeArtistMenu(
                                 }
                             }
                         }
-                    )
+                    ),
+                    if (canShare) {
+                        Material3MenuItemData(
+                            title = { Text(text = stringResource(R.string.copy_link)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.link),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                com.nanzbeatles.nanas.utils.ShareLinks.copyText(
+                                    context,
+                                    "Tautan Artis",
+                                    com.nanzbeatles.nanas.utils.ShareLinks.artistUrl(channelId)
+                                )
+                            }
+                        )
+                    } else null
                 )
             )
         }

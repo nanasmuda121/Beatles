@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.view.View
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -1603,6 +1604,71 @@ class MainActivity : ComponentActivity() {
             intent.action = null
         }
 
+        // 0. Beatles App links (https://beatles-app.gt.tc/play|album|playlist|artist or nanzbeatles://...)
+        val beatlesUri = com.nanzbeatles.nanas.utils.ShareLinks.extractBeatlesUrl(rawTarget)
+            ?: runCatching { rawTarget.trim().toUri() }.getOrNull()
+        val beatlesTarget = com.nanzbeatles.nanas.utils.ShareLinks.parseShareUri(beatlesUri)
+
+        if (beatlesTarget != null) {
+            val coroutineScope = lifecycle.coroutineScope
+            when (beatlesTarget) {
+                is com.nanzbeatles.nanas.utils.ShareLinks.ShareTarget.Play -> {
+                    val videoId = beatlesTarget.videoId
+                    coroutineScope.launch(Dispatchers.IO) {
+                        YouTube.queue(listOf(videoId), null).onSuccess { queue ->
+                            val firstItem = queue.firstOrNull()
+                            withContext(Dispatchers.Main) {
+                                if (firstItem != null) {
+                                    playerConnection?.playQueue(
+                                        YouTubeQueue(
+                                            WatchEndpoint(videoId = firstItem.id, playlistId = null),
+                                            firstItem.toMediaMetadata()
+                                        )
+                                    )
+                                } else {
+                                    Toast.makeText(this@MainActivity, "Lagu tidak ditemukan", Toast.LENGTH_SHORT).show()
+                                    navController.navigate(Screens.Home.route)
+                                }
+                            }
+                        }.onFailure {
+                            reportException(it)
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(this@MainActivity, "Gagal memuat lagu", Toast.LENGTH_SHORT).show()
+                                navController.navigate(Screens.Home.route)
+                            }
+                        }
+                    }
+                }
+                is com.nanzbeatles.nanas.utils.ShareLinks.ShareTarget.Album -> {
+                    val albumId = beatlesTarget.albumId
+                    if (albumId.startsWith("OLAK5uy_")) {
+                        coroutineScope.launch(Dispatchers.IO) {
+                            YouTube.albumSongs(albumId).onSuccess { songs ->
+                                val browseId = songs.firstOrNull()?.album?.id ?: albumId
+                                withContext(Dispatchers.Main) {
+                                    navController.navigate("album/$browseId")
+                                }
+                            }.onFailure {
+                                reportException(it)
+                                withContext(Dispatchers.Main) {
+                                    navController.navigate("album/$albumId")
+                                }
+                            }
+                        }
+                    } else {
+                        navController.navigate("album/$albumId")
+                    }
+                }
+                is com.nanzbeatles.nanas.utils.ShareLinks.ShareTarget.Playlist -> {
+                    navController.navigate("online_playlist/${beatlesTarget.playlistId}")
+                }
+                is com.nanzbeatles.nanas.utils.ShareLinks.ShareTarget.Artist -> {
+                    navController.navigate("artist/${beatlesTarget.artistId}")
+                }
+            }
+            return
+        }
+
         // Extract clean URL if user shared descriptive text containing a link (e.g. from Spotify or YT Music share sheet)
         val extractedSupportedUrl = com.nanzbeatles.nanas.utils.SpotifyPlaylistImporter.extractSupportedUrl(rawTarget)
         val effectiveUrlString = extractedSupportedUrl ?: rawTarget.trim()
@@ -1686,8 +1752,6 @@ class MainActivity : ComponentActivity() {
                 val videoId = when {
                     path == "watch" -> uri.getQueryParameter("v")
                     uri.host == "youtu.be" -> uri.pathSegments.firstOrNull()
-                    path == "play" && uri.host == "www.auramusic.site" -> uri.pathSegments.getOrNull(1)
-                    (uri.scheme == "auramusic" || uri.scheme == "nanzbeatles") && uri.host == "play" -> uri.pathSegments.firstOrNull()
                     else -> null
                 }
 

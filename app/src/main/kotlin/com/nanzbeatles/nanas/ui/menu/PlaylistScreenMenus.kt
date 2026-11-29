@@ -178,6 +178,9 @@ fun LocalPlaylistMenu(
 
         add(downloadMenuItem)
 
+        val browseId = playlist.playlist.browseId
+        val canShareYt = isYouTubePlaylist && browseId != null && com.nanzbeatles.nanas.utils.ShareLinks.canSharePlaylist(browseId)
+
         add(
             Material3MenuItemData(
                 title = { Text(stringResource(R.string.share)) },
@@ -189,22 +192,48 @@ fun LocalPlaylistMenu(
                     )
                 },
                 onClick = {
-                    val shareText = if (isYouTubePlaylist) {
-                        "https://music.youtube.com/playlist?list=${playlist.playlist.browseId}"
-                    } else {
-                        songs.joinToString("\n") { it.song.song.title }
-                    }
-                    val sendIntent: Intent = Intent().apply {
-                        action = Intent.ACTION_SEND
-                        putExtra(Intent.EXTRA_TEXT, shareText)
-                        type = "text/plain"
-                    }
-                    val shareIntent = Intent.createChooser(sendIntent, null)
-                    context.startActivity(shareIntent)
                     onDismiss()
+                    if (canShareYt) {
+                        val shareText = com.nanzbeatles.nanas.utils.ShareLinks.playlistShareText(
+                            playlist.playlist.name,
+                            browseId!!
+                        )
+                        com.nanzbeatles.nanas.utils.ShareLinks.shareText(context, shareText)
+                    } else {
+                        val shareText = songs.joinToString("\n") { it.song.song.title }
+                        val sendIntent = Intent().apply {
+                            action = Intent.ACTION_SEND
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                            type = "text/plain"
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, null))
+                    }
                 }
             )
         )
+
+        if (canShareYt && browseId != null) {
+            add(
+                Material3MenuItemData(
+                    title = { Text(stringResource(R.string.copy_link)) },
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.link),
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = {
+                        onDismiss()
+                        com.nanzbeatles.nanas.utils.ShareLinks.copyText(
+                            context,
+                            "Tautan Playlist",
+                            com.nanzbeatles.nanas.utils.ShareLinks.playlistUrl(browseId)
+                        )
+                    }
+                )
+            )
+        }
 
         add(
             Material3MenuItemData(

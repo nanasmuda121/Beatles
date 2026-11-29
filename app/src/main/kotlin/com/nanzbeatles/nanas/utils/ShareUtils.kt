@@ -262,7 +262,7 @@ object ShareUtils {
 
             // Modern footer with deep link
             val footerY = cardHeight - 80
-            val deepLink = "auramusic.site/play/${songData.id}"
+            val deepLink = "beatles-app.gt.tc/play/${songData.id}"
 
             // Footer background bar
             val footerBgPaint = Paint().apply {
@@ -312,12 +312,7 @@ object ShareUtils {
         platform: SharePlatform,
         cardFile: File? = null
     ) {
-        val deepLink = "https://www.auramusic.site/play/${songData.id}"
-
-        val shareText = buildString {
-            append("🎵 ${songData.title} - ${songData.artist}\n")
-            append("Ketuk untuk memutar di Beatles: $deepLink")
-        }
+        val shareText = ShareLinks.songShareText(songData.title, songData.artist, songData.id)
 
         val intent = Intent().apply {
             action = Intent.ACTION_SEND
@@ -360,8 +355,7 @@ object ShareUtils {
         songData: SongShareData,
         cardFile: File? = null
     ) {
-        val shareLink = "https://www.auramusic.site/play/${songData.id}"
-        val shareText = "🎵 ${songData.title} - ${songData.artist}\nKetuk untuk memutar di Beatles: $shareLink"
+        val shareText = ShareLinks.songShareText(songData.title, songData.artist, songData.id)
 
         val intent = Intent().apply {
             action = Intent.ACTION_SEND

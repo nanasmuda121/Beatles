@@ -284,15 +284,12 @@ fun QueueMenu(
                         text = stringResource(R.string.share),
                         onClick = {
                             onDismiss()
-                            val intent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                type = "text/plain"
-                                putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    "https://music.youtube.com/watch?v=${mediaMetadata.id}"
-                                )
-                            }
-                            context.startActivity(Intent.createChooser(intent, null))
+                            val shareText = com.nanzbeatles.nanas.utils.ShareLinks.songShareText(
+                                mediaMetadata.title,
+                                mediaMetadata.artists.joinToString { it.name },
+                                mediaMetadata.id
+                            )
+                            com.nanzbeatles.nanas.utils.ShareLinks.shareText(context, shareText)
                         }
                     )
                 ),

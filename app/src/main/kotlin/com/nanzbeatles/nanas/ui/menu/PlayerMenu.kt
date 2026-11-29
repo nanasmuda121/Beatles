@@ -400,10 +400,11 @@ fun PlayerMenu(
                             },
                             text = stringResource(R.string.copy_link),
                             onClick = {
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                val clip = android.content.ClipData.newPlainText("Tautan Lagu", "https://music.youtube.com/watch?v=${mediaMetadata.id}")
-                                clipboard.setPrimaryClip(clip)
-                                android.widget.Toast.makeText(context, R.string.link_copied, android.widget.Toast.LENGTH_SHORT).show()
+                                com.nanzbeatles.nanas.utils.ShareLinks.copyText(
+                                    context,
+                                    "Tautan Lagu",
+                                    com.nanzbeatles.nanas.utils.ShareLinks.playUrl(mediaMetadata.id)
+                                )
                                 onDismiss()
                             }
                         )
@@ -546,10 +547,11 @@ fun PlayerMenu(
                                         )
                                     },
                                     onClick = {
-                                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                        val clip = android.content.ClipData.newPlainText("Tautan Lagu", "https://music.youtube.com/watch?v=${mediaMetadata.id}")
-                                        clipboard.setPrimaryClip(clip)
-                                        android.widget.Toast.makeText(context, R.string.link_copied, android.widget.Toast.LENGTH_SHORT).show()
+                                        com.nanzbeatles.nanas.utils.ShareLinks.copyText(
+                                            context,
+                                            "Tautan Lagu",
+                                            com.nanzbeatles.nanas.utils.ShareLinks.playUrl(mediaMetadata.id)
+                                        )
                                         onDismiss()
                                     }
                                 )

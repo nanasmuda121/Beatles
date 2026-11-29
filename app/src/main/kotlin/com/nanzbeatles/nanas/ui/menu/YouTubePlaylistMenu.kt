@@ -582,27 +582,47 @@ fun YouTubePlaylistMenu(
                             }
                         )
                     }
-                    add(
-                        Material3MenuItemData(
-                            title = { Text(text = stringResource(R.string.share)) },
-                            description = { Text(text = stringResource(R.string.share_desc)) },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.share),
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                val intent = Intent().apply {
-                                    action = Intent.ACTION_SEND
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, playlist.shareLink)
+                    if (com.nanzbeatles.nanas.utils.ShareLinks.canSharePlaylist(playlist.id)) {
+                        add(
+                            Material3MenuItemData(
+                                title = { Text(text = stringResource(R.string.share)) },
+                                description = { Text(text = stringResource(R.string.share_desc)) },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.share),
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    onDismiss()
+                                    val shareText = com.nanzbeatles.nanas.utils.ShareLinks.playlistShareText(
+                                        playlist.title,
+                                        playlist.id
+                                    )
+                                    com.nanzbeatles.nanas.utils.ShareLinks.shareText(context, shareText)
                                 }
-                                context.startActivity(Intent.createChooser(intent, null))
-                                onDismiss()
-                            }
+                            )
                         )
-                    )
+                        add(
+                            Material3MenuItemData(
+                                title = { Text(text = stringResource(R.string.copy_link)) },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.link),
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    onDismiss()
+                                    com.nanzbeatles.nanas.utils.ShareLinks.copyText(
+                                        context,
+                                        "Tautan Playlist",
+                                        com.nanzbeatles.nanas.utils.ShareLinks.playlistUrl(playlist.id)
+                                    )
+                                }
+                            )
+                        )
+                    }
                     if (canSelect) {
                         add(
                             Material3MenuItemData(

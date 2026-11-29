@@ -151,7 +151,7 @@ fun ArtistMenu(
                         }
                     }
 
-                    if (artist.artist.isYouTubeArtist) {
+                    if (artist.artist.isYouTubeArtist && com.nanzbeatles.nanas.utils.ShareLinks.canShareArtist(artist.id)) {
                         add(
                             NewAction(
                                 icon = {
@@ -165,15 +165,11 @@ fun ArtistMenu(
                                 text = stringResource(R.string.share),
                                 onClick = {
                                     onDismiss()
-                                val intent = Intent().apply {
-                                        action = Intent.ACTION_SEND
-                                        type = "text/plain"
-                                        putExtra(
-                                            Intent.EXTRA_TEXT,
-                                            "https://music.youtube.com/channel/${artist.id}"
-                                        )
-                                    }
-                                    context.startActivity(Intent.createChooser(intent, null))
+                                    val shareText = com.nanzbeatles.nanas.utils.ShareLinks.artistShareText(
+                                        artist.artist.name,
+                                        artist.id
+                                    )
+                                    com.nanzbeatles.nanas.utils.ShareLinks.shareText(context, shareText)
                                 }
                             )
                         )
@@ -185,8 +181,9 @@ fun ArtistMenu(
         }
 
         item {
+            val canShare = artist.artist.isYouTubeArtist && com.nanzbeatles.nanas.utils.ShareLinks.canShareArtist(artist.id)
             Material3MenuGroup(
-                items = listOf(
+                items = listOfNotNull(
                     Material3MenuItemData(
                         title = {
                             Text(text = if (artist.artist.bookmarkedAt != null) stringResource(R.string.subscribed) else stringResource(R.string.subscribe))
@@ -202,7 +199,27 @@ fun ArtistMenu(
                                 update(artist.artist.toggleLike())
                             }
                         }
-                    )
+                    ),
+                    if (canShare) {
+                        Material3MenuItemData(
+                            title = { Text(text = stringResource(R.string.copy_link)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.link),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                com.nanzbeatles.nanas.utils.ShareLinks.copyText(
+                                    context,
+                                    "Tautan Artis",
+                                    com.nanzbeatles.nanas.utils.ShareLinks.artistUrl(artist.id)
+                                )
+                            }
+                        )
+                    } else null
                 )
             )
         }

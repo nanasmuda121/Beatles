@@ -49,7 +49,7 @@ data class PlaylistEntity(
                 browseId == null -> null
                 com.nanzbeatles.nanas.spotify.ProviderSyncBridge.isSpotifyPlaylistBrowseId(browseId) ->
                     "https://open.spotify.com/playlist/${com.nanzbeatles.nanas.spotify.ProviderSyncBridge.spotifyPlaylistId(browseId)}"
-                else -> "https://music.youtube.com/playlist?list=$browseId"
+                else -> com.nanzbeatles.nanas.utils.ShareLinks.playlistUrl(browseId)
             }
         }
 

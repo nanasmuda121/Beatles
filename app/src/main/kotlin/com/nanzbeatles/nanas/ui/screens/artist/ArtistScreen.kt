@@ -1050,19 +1050,41 @@ fun ArtistScreen(
             }
         },
         actions = {
+            val currentArtist = artistPage?.artist ?: viewModel.artistPage?.artist
+            val channelId = currentArtist?.channelId ?: currentArtist?.id
+            val artistName = currentArtist?.title.orEmpty()
+            val canShare = com.nanzbeatles.nanas.utils.ShareLinks.canShareArtist(channelId)
+
             IconButton(
+                enabled = canShare && artistName.isNotBlank(),
                 onClick = {
-                    viewModel.artistPage?.artist?.shareLink?.let { link ->
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = ClipData.newPlainText("Tautan Artis", link)
-                        clipboard.setPrimaryClip(clip)
-                        Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()
+                    if (channelId != null && artistName.isNotBlank()) {
+                        val shareText = com.nanzbeatles.nanas.utils.ShareLinks.artistShareText(artistName, channelId)
+                        com.nanzbeatles.nanas.utils.ShareLinks.shareText(context, shareText)
+                    }
+                },
+            ) {
+                Icon(
+                    painterResource(R.drawable.share),
+                    contentDescription = stringResource(R.string.share),
+                )
+            }
+
+            IconButton(
+                enabled = canShare,
+                onClick = {
+                    if (channelId != null) {
+                        com.nanzbeatles.nanas.utils.ShareLinks.copyText(
+                            context,
+                            "Tautan Artis",
+                            com.nanzbeatles.nanas.utils.ShareLinks.artistUrl(channelId)
+                        )
                     }
                 },
             ) {
                 Icon(
                     painterResource(R.drawable.link),
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.copy_link),
                 )
             }
         },

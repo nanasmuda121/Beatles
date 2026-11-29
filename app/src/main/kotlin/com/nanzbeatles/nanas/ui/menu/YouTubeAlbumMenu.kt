@@ -317,34 +317,60 @@ fun YouTubeAlbumMenu(
                             }
                         )
                     } else null,
-                    NewAction(
-                        icon = {
-                            Icon(
-                                painter = painterResource(R.drawable.share),
-                                contentDescription = null,
-                                modifier = Modifier.size(28.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        text = stringResource(R.string.share),
-                        onClick = {
-                            onDismiss()
-                            val intent = Intent().apply {
-                                action = Intent.ACTION_SEND
-                                type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, albumItem.shareLink)
+                    val albumShareId = albumItem.browseId.ifBlank { albumItem.playlistId }
+                    val canShare = com.nanzbeatles.nanas.utils.ShareLinks.canShareAlbum(albumItem.browseId, albumItem.playlistId)
+                    if (canShare) {
+                        NewAction(
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.share),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            text = stringResource(R.string.share),
+                            onClick = {
+                                onDismiss()
+                                val shareText = com.nanzbeatles.nanas.utils.ShareLinks.albumShareText(
+                                    albumItem.title,
+                                    albumItem.artists?.joinToString { it.name },
+                                    albumShareId
+                                )
+                                com.nanzbeatles.nanas.utils.ShareLinks.shareText(context, shareText)
                             }
-                            context.startActivity(Intent.createChooser(intent, null))
-                        }
-                    )
+                        )
+                    } else null
                 ),
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
                 columns = if (isGuest) 1 else 3
             )
         }
         item {
+            val albumShareId = albumItem.browseId.ifBlank { albumItem.playlistId }
+            val canShare = com.nanzbeatles.nanas.utils.ShareLinks.canShareAlbum(albumItem.browseId, albumItem.playlistId)
             Material3MenuGroup(
                 items = listOfNotNull(
+                    if (canShare) {
+                        Material3MenuItemData(
+                            title = { Text(text = stringResource(R.string.copy_link)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.link),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                com.nanzbeatles.nanas.utils.ShareLinks.copyText(
+                                    context,
+                                    "Tautan Album",
+                                    com.nanzbeatles.nanas.utils.ShareLinks.albumUrl(albumShareId)
+                                )
+                            }
+                        )
+                    } else null,
                     if (!isGuest) {
                         Material3MenuItemData(
                             title = { Text(text = stringResource(R.string.play_next)) },
