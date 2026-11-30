@@ -1417,7 +1417,7 @@ fun BottomSheetPlayer(
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 AudioStyleMode.entries.forEach { mode ->
-                    val isSelectedMode = !isVocalSeparationForCurrentSong && audioStyleMode == mode
+                    val isSelectedMode = audioStyleMode == mode
                     val modeFgColor = if (isSelectedMode) {
                         if (isEditorial) iconButtonColor else TextBackgroundColor
                     } else {
