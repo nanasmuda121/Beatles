@@ -179,6 +179,15 @@ fun ListenTogetherScreen(
     val isInRoom = listenTogetherManager.isInRoom
     val isHost = roomState?.hostId == userId
 
+    androidx.compose.runtime.DisposableEffect(listenTogetherManager, isInRoom) {
+        if (!isInRoom) {
+            listenTogetherManager.startLanDiscovery()
+        }
+        onDispose {
+            listenTogetherManager.stopLanDiscovery()
+        }
+    }
+
     // User action menu dialog
     if (selectedUserForMenu != null && selectedUsername != null) {
         UserActionDialog(
@@ -250,20 +259,32 @@ fun ListenTogetherScreen(
         item {
             ConnectionStatusCard(
                 connectionState = connectionState,
+                isInRoom = isInRoom,
                 onConnect = { listenTogetherManager.connect() },
                 onDisconnect = { listenTogetherManager.disconnect() },
                 onReconnect = { listenTogetherManager.forceReconnect() }
             )
         }
 
-        if (connectionState == ConnectionState.CONNECTED && !isInRoom) {
+        val discoveredLanRooms by listenTogetherManager.discoveredLanRooms.collectAsState()
+        if (!isInRoom && discoveredLanRooms.isNotEmpty()) {
             item {
-                Text(
-                    text = stringResource(R.string.listen_together_background_disconnect_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
+                DiscoveredRoomsCard(
+                    rooms = discoveredLanRooms,
+                    onJoinRoom = { room ->
+                        val username = usernameInput.takeIf { it.isNotBlank() } ?: savedUsername
+                        val finalUsername = username.trim().ifBlank { "Guest" }
+                        savedUsername = finalUsername
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.joining_room, room.roomCode),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        isJoiningRoom = true
+                        isCreatingRoom = false
+                        joinErrorMessage = null
+                        listenTogetherManager.joinRoom(room.roomCode, finalUsername, "${room.hostAddress}:${room.port}")
+                    }
                 )
             }
         }
@@ -415,7 +436,6 @@ fun ListenTogetherScreen(
                             isCreatingRoom = true
                             isJoiningRoom = false
                             joinErrorMessage = null
-                            listenTogetherManager.connect()
                             listenTogetherManager.createRoom(finalUsername)
                         } else {
                             Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
@@ -434,7 +454,6 @@ fun ListenTogetherScreen(
                             isJoiningRoom = true
                             isCreatingRoom = false
                             joinErrorMessage = null
-                            listenTogetherManager.connect()
                             listenTogetherManager.joinRoom(roomCodeInput, finalUsername)
                         } else {
                             Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
@@ -533,10 +552,13 @@ private fun HeaderSection() {
 @Composable
 private fun ConnectionStatusCard(
     connectionState: ConnectionState,
+    isInRoom: Boolean = false,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onReconnect: () -> Unit
 ) {
+    val localIp = remember { com.nanzbeatles.nanas.listentogether.LanRoomDiscovery.getLocalIpAddress() }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -548,11 +570,11 @@ private fun ConnectionStatusCard(
             ),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = when (connectionState) {
-                ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primaryContainer
-                ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.secondaryContainer
-                ConnectionState.ERROR -> MaterialTheme.colorScheme.errorContainer
-                ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = when {
+                isInRoom || connectionState == ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primaryContainer
+                connectionState == ConnectionState.CONNECTING || connectionState == ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.secondaryContainer
+                connectionState == ConnectionState.ERROR -> MaterialTheme.colorScheme.errorContainer
+                else -> MaterialTheme.colorScheme.surfaceContainerHigh
             }
         )
     ) {
@@ -570,33 +592,42 @@ private fun ConnectionStatusCard(
                         .size(10.dp)
                         .clip(CircleShape)
                         .background(
-                            color = when (connectionState) {
-                                ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primary
-                                ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.tertiary
-                                ConnectionState.ERROR -> MaterialTheme.colorScheme.error
-                                ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.outline
+                            color = when {
+                                isInRoom || connectionState == ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primary
+                                connectionState == ConnectionState.CONNECTING || connectionState == ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.tertiary
+                                connectionState == ConnectionState.ERROR -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.outline
                             }
                         )
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = when (connectionState) {
-                        ConnectionState.CONNECTED -> stringResource(R.string.listen_together_connected)
-                        ConnectionState.CONNECTING -> stringResource(R.string.listen_together_connecting)
-                        ConnectionState.RECONNECTING -> stringResource(R.string.listen_together_reconnecting)
-                        ConnectionState.ERROR -> stringResource(R.string.listen_together_error)
-                        ConnectionState.DISCONNECTED -> stringResource(R.string.listen_together_disconnected)
+                    text = when {
+                        isInRoom -> "Aktif di Ruang Musik (LAN)"
+                        connectionState == ConnectionState.CONNECTED -> stringResource(R.string.listen_together_connected)
+                        connectionState == ConnectionState.CONNECTING -> stringResource(R.string.listen_together_connecting)
+                        connectionState == ConnectionState.RECONNECTING -> stringResource(R.string.listen_together_reconnecting)
+                        connectionState == ConnectionState.ERROR -> stringResource(R.string.listen_together_error)
+                        else -> "Siap di Jaringan Lokal (Wi-Fi / Hotspot)"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = when (connectionState) {
-                        ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primary
-                        ConnectionState.CONNECTING, ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.tertiary
-                        ConnectionState.ERROR -> MaterialTheme.colorScheme.error
-                        ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        isInRoom || connectionState == ConnectionState.CONNECTED -> MaterialTheme.colorScheme.primary
+                        connectionState == ConnectionState.CONNECTING || connectionState == ConnectionState.RECONNECTING -> MaterialTheme.colorScheme.tertiary
+                        connectionState == ConnectionState.ERROR -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                 )
             }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "IP Anda: $localIp (Port: ${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                textAlign = TextAlign.Center
+            )
 
             if (connectionState == ConnectionState.CONNECTING || connectionState == ConnectionState.RECONNECTING) {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -701,9 +732,18 @@ private fun RoomStatusCard(
             )
 
             if (isHost) {
+                val localIp = remember { com.nanzbeatles.nanas.listentogether.LanRoomDiscovery.getLocalIpAddress() }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Host LAN: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
                 Spacer(modifier = Modifier.height(16.dp))
-                val inviteLink = remember(roomCode) {
-                    "https://api.auramusic.site/listen?code=$roomCode"
+                val inviteLink = remember(roomCode, localIp) {
+                    "Beatles LAN - Kode Ruang: $roomCode (Host: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})"
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1106,12 +1146,12 @@ private fun JoinCreateRoomSection(
                     .onFocusChanged { if (it.isFocused) onFieldFocused() }
             )
 
-            // Room code input
+            // Room code / host IP input
             OutlinedTextField(
                 value = roomCodeInput,
-                onValueChange = { if (it.length <= 8) onRoomCodeChange(it.uppercase()) },
-                label = { Text(stringResource(R.string.room_code)) },
-                placeholder = { Text(stringResource(R.string.enter_room_code)) },
+                onValueChange = { if (it.length <= 28) onRoomCodeChange(it) },
+                label = { Text("Kode Ruang / IP Host") },
+                placeholder = { Text("Kode atau IP Host (cth: 192.168.1.15)") },
                 leadingIcon = {
                     Icon(
                         painterResource(R.drawable.group),
@@ -1219,8 +1259,7 @@ private fun JoinCreateRoomSection(
                 Button(
                     onClick = onCreateRoom,
                     modifier = Modifier.weight(1f),
-                    enabled = (usernameInput.trim().isNotBlank() || savedUsername.isNotBlank()) &&
-                            connectionState == ConnectionState.CONNECTED,
+                    enabled = usernameInput.trim().isNotBlank() || savedUsername.isNotBlank(),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary
@@ -1235,13 +1274,13 @@ private fun JoinCreateRoomSection(
                     Text(stringResource(R.string.create_room), fontWeight = FontWeight.SemiBold)
                 }
 
-                // Join Room button (visible when room code is complete)
-                AnimatedVisibility(visible = roomCodeInput.length == 8) {
+                // Join Room button (visible when room code / IP is entered)
+                AnimatedVisibility(visible = roomCodeInput.trim().length >= 4) {
                     Button(
                         onClick = onJoinRoom,
                         modifier = Modifier.weight(1f),
                         enabled = (usernameInput.trim().isNotBlank() || savedUsername.isNotBlank()) &&
-                                connectionState == ConnectionState.CONNECTED,
+                                roomCodeInput.trim().isNotBlank(),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.tertiary
@@ -1666,6 +1705,78 @@ private fun UserActionDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoveredRoomsCard(
+    rooms: List<com.nanzbeatles.nanas.listentogether.DiscoveredLanRoom>,
+    onJoinRoom: (com.nanzbeatles.nanas.listentogether.DiscoveredLanRoom) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.group),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Ruang Ditemukan di Wi-Fi / Hotspot",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            rooms.forEach { room ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${room.hostName}'s Room (${room.roomCode})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "IP: ${room.hostAddress}:${room.port}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        onClick = { onJoinRoom(room) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Text("Gabung")
                     }
                 }
             }

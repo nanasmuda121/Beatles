@@ -100,17 +100,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 
-            <!-- Listen Together invite link -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
 
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="https" />
-                <data android:host="api.auramusic.site" />
-                <data android:pathPrefix="/listen" />
-            </intent-filter>
 
             <!-- Youtube filter -->
             <intent-filter android:autoVerify="true">

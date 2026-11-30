@@ -101,6 +101,27 @@ class ListenTogetherManager @Inject constructor(
     val blockedUsernames = client.blockedUsernames
     val pendingSuggestions = client.pendingSuggestions
 
+    // Local Area Network (LAN) embedded server & discovery
+    val lanRoomDiscovery = LanRoomDiscovery(context)
+    private var lanServer: LanListenTogetherServer? = null
+    val discoveredLanRooms = lanRoomDiscovery.discoveredRooms
+
+    fun startLanDiscovery() = lanRoomDiscovery.startDiscovery()
+    fun stopLanDiscovery() = lanRoomDiscovery.stopDiscovery()
+    fun getLocalIpAddress(): String = LanRoomDiscovery.getLocalIpAddress()
+
+    fun stopLanServer() {
+        lanRoomDiscovery.stopBroadcasting()
+        lanServer?.let { server ->
+            try {
+                server.stop(1000)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Error stopping LAN server")
+            }
+            lanServer = null
+        }
+    }
+
     // Collaborative playlist - tracks played/approved during a session
     private val _collabPlaylistTracks = MutableStateFlow<List<TrackInfo>>(emptyList())
     val collabPlaylistTracks: StateFlow<List<TrackInfo>> = _collabPlaylistTracks.asStateFlow()
@@ -662,6 +683,7 @@ class ListenTogetherManager @Inject constructor(
     }
     
     private fun cleanup() {
+        stopLanServer()
         if (lastRole == RoomRole.GUEST) {
             restoreGuestMuteState()
         }
@@ -1240,19 +1262,48 @@ class ListenTogetherManager @Inject constructor(
     }
 
     /**
-     * Create a new room
+     * Create a new LAN listening room
      */
     fun createRoom(username: String) {
-        Timber.tag(TAG).d("Creating room with username: $username")
-        client.createRoom(username)
+        Timber.tag(TAG).d("Creating LAN room with username: $username")
+        stopLanServer()
+        try {
+            val server = LanListenTogetherServer(LanListenTogetherServer.DEFAULT_PORT)
+            server.start()
+            lanServer = server
+            lanRoomDiscovery.startBroadcasting(server.roomCode, username, LanListenTogetherServer.DEFAULT_PORT)
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Failed to start local LAN WebSocket server")
+        }
+        client.createRoom(username, "ws://127.0.0.1:${LanListenTogetherServer.DEFAULT_PORT}")
     }
 
     /**
-     * Join an existing room
+     * Join an existing LAN room
      */
-    fun joinRoom(roomCode: String, username: String) {
-        Timber.tag(TAG).d("Joining room $roomCode as $username")
-        client.joinRoom(roomCode, username)
+    fun joinRoom(roomCode: String, username: String, hostAddress: String? = null) {
+        Timber.tag(TAG).d("Joining LAN room $roomCode as $username at host: $hostAddress")
+        val targetUrl = formatLanServerUrl(hostAddress ?: roomCode)
+        client.joinRoom(roomCode, username, targetUrl)
+    }
+
+    fun formatLanServerUrl(raw: String): String {
+        var host = raw.trim()
+        if (host.startsWith("ws://", ignoreCase = true) || host.startsWith("wss://", ignoreCase = true)) {
+            return host
+        }
+        if (!host.contains(":")) {
+            if (host.matches(Regex("""^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$"""))) {
+                host = "$host:${LanListenTogetherServer.DEFAULT_PORT}"
+            } else {
+                val matched = lanRoomDiscovery.discoveredRooms.value.firstOrNull { it.roomCode.equals(host, ignoreCase = true) }
+                if (matched != null) {
+                    return "ws://${matched.hostAddress}:${matched.port}"
+                }
+                host = "127.0.0.1:${LanListenTogetherServer.DEFAULT_PORT}"
+            }
+        }
+        return "ws://$host"
     }
 
     /**
@@ -1261,6 +1312,7 @@ class ListenTogetherManager @Inject constructor(
     fun leaveRoom() {
         Timber.tag(TAG).d("Leaving room")
         cleanup()
+        stopLanServer()
         client.leaveRoom()
     }
 

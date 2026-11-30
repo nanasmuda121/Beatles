@@ -404,6 +404,7 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.json)
+    implementation(libs.java.websocket)
 
     // VOSK offline speech recognition (wake word detection)
     implementation("com.alphacephei:vosk-android:0.3.75") {

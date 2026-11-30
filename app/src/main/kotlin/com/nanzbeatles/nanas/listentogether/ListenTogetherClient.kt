@@ -408,8 +408,10 @@ class ListenTogetherClient @Inject constructor(
         .pingInterval(30, TimeUnit.SECONDS)
         .build()
 
+    @Volatile var customServerUrl: String? = null
+
     private fun getServerUrl(): String {
-        return context.dataStore.get(ListenTogetherServerUrlKey, DEFAULT_SERVER_URL)
+        return customServerUrl ?: context.dataStore.get(ListenTogetherServerUrlKey, DEFAULT_SERVER_URL)
     }
     
     /**
@@ -444,7 +446,10 @@ class ListenTogetherClient @Inject constructor(
     /**
      * Connect to the Listen Together server
      */
-    fun connect() {
+    fun connect(customUrl: String? = null) {
+        if (customUrl != null) {
+            customServerUrl = customUrl
+        }
         if (_connectionState.value == ConnectionState.CONNECTED || 
             _connectionState.value == ConnectionState.CONNECTING) {
             log(LogLevel.WARNING, "Already connected or connecting")
@@ -452,10 +457,11 @@ class ListenTogetherClient @Inject constructor(
         }
 
         _connectionState.value = ConnectionState.CONNECTING
-        log(LogLevel.INFO, "Connecting to server", getServerUrl())
+        val targetUrl = getServerUrl()
+        log(LogLevel.INFO, "Connecting to server", targetUrl)
 
         val request = Request.Builder()
-            .url(getServerUrl())
+            .url(targetUrl)
             .build()
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
@@ -1146,7 +1152,10 @@ class ListenTogetherClient @Inject constructor(
      * Create a new listening room.
      * If not connected, will queue the action and connect first.
      */
-    fun createRoom(username: String) {
+    fun createRoom(username: String, customUrl: String? = null) {
+        if (customUrl != null) {
+            customServerUrl = customUrl
+        }
         // Clear any existing session to ensure we create a new room instead of reconnecting
         clearPersistedSession()
         sessionToken = null
@@ -1162,7 +1171,7 @@ class ListenTogetherClient @Inject constructor(
             pendingAction = PendingAction.CreateRoom(username)
             if (_connectionState.value == ConnectionState.DISCONNECTED || 
                 _connectionState.value == ConnectionState.ERROR) {
-                connect()
+                connect(customUrl)
             }
             // If CONNECTING or RECONNECTING, the action will be executed when connected
         }
@@ -1172,7 +1181,10 @@ class ListenTogetherClient @Inject constructor(
      * Join an existing room.
      * If not connected, will queue the action and connect first.
      */
-    fun joinRoom(roomCode: String, username: String) {
+    fun joinRoom(roomCode: String, username: String, customUrl: String? = null) {
+        if (customUrl != null) {
+            customServerUrl = customUrl
+        }
         // Clear any existing session to ensure we join the new room instead of reconnecting
         clearPersistedSession()
         sessionToken = null
@@ -1188,7 +1200,7 @@ class ListenTogetherClient @Inject constructor(
             pendingAction = PendingAction.JoinRoom(roomCode, username)
             if (_connectionState.value == ConnectionState.DISCONNECTED || 
                 _connectionState.value == ConnectionState.ERROR) {
-                connect()
+                connect(customUrl)
             }
             // If CONNECTING or RECONNECTING, the action will be executed when connected
         }

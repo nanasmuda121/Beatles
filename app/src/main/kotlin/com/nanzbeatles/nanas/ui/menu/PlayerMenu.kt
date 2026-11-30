@@ -1586,7 +1586,7 @@ fun ListenTogetherDialog(
                             if (isHost) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 val inviteLink = remember(room.roomCode) {
-                                    "https://api.auramusic.site/listen?code=${room.roomCode}"
+                                    "Beatles LAN: Kode Ruang ${room.roomCode}"
                                 }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
