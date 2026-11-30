@@ -433,50 +433,7 @@ object FallbackAudioResolver {
             Triple(format, url, resolvedDetails)
         }
 
-    /**
-     * Resolves a standard full-length MP3 file for [videoId] suitable for uploading to
-     * vocal & instrument stem separation endpoints that reject fragmented fMP4 or WebM containers.
-     */
-    suspend fun resolveMp3FileForSeparation(
-        videoId: String,
-        fallbackTitle: String? = null,
-        fallbackAuthor: String? = null,
-        fallbackDurationSec: Int = 0,
-    ): File? = withContext(Dispatchers.IO) {
-        val safeId = videoId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val dedicatedMp3 = File(cacheDir, "${safeId}_sep.mp3")
-        if (dedicatedMp3.exists() && dedicatedMp3.length() > 16_384L) {
-            return@withContext dedicatedMp3
-        }
-        streamFileCache[videoId]?.file?.let { cachedFile ->
-            if (cachedFile.exists() && cachedFile.length() > 16_384L && cachedFile.name.endsWith(".mp3", ignoreCase = true)) {
-                return@withContext cachedFile
-            }
-        }
 
-        val resolvedDetails = resolveVideoDetails(videoId)
-        val title = resolvedDetails?.title?.takeIf { it.isNotBlank() }
-            ?: fallbackTitle?.takeIf { it.isNotBlank() }
-            ?: return@withContext streamFileCache[videoId]?.file?.takeIf { it.exists() && it.length() > 16_384L }
-        val author = resolvedDetails?.author?.takeIf { it.isNotBlank() && it != "Unknown Artist" }
-            ?: fallbackAuthor?.takeIf { it.isNotBlank() }
-            ?: ""
-        val durSec = resolvedDetails?.lengthSeconds?.toIntOrNull()?.takeIf { it > 0 } ?: fallbackDurationSec
-        val targetDurationMs = durSec.toLong() * 1000L
-
-        val downloadedMp3 = downloadTrackFromSoundCloud(
-            videoId = "${safeId}_sep",
-            title = title,
-            author = author,
-            targetDurationMs = targetDurationMs,
-            preferMp3Only = true,
-        )
-        if (downloadedMp3 != null && downloadedMp3.file.exists() && downloadedMp3.file.length() > 16_384L) {
-            return@withContext downloadedMp3.file
-        }
-
-        streamFileCache[videoId]?.file?.takeIf { it.exists() && it.length() > 16_384L }
-    }
 
     private fun buildFormat(
         entry: CachedStreamEntry,

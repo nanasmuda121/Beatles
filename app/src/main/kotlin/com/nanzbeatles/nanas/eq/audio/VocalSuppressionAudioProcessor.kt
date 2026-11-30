@@ -58,10 +58,6 @@ class VocalSuppressionAudioProcessor : BaseAudioProcessor() {
 
     @Volatile private var vocalSuppressionEnabled = false
     @Volatile private var suppressionStrength = 1.0f
-    @Volatile private var stemMixerEnabled = false
-    @Volatile private var vocalVolume = 1.0f
-    @Volatile private var instrumentVolume = 1.0f
-    @Volatile private var muteMainForExternalStems = false
 
     private var sampleRate = 44100
     private var channelCount = 2
@@ -118,22 +114,7 @@ class VocalSuppressionAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        // When external AI-separated stems (from remove.music) are playing in sync,
-        // output silence on the main player so timeline/lyrics/notification stay active without double audio.
-        if (muteMainForExternalStems) {
-            val out = replaceOutputBuffer(remaining)
-            while (out.remaining() >= 2) {
-                out.putShort(0)
-            }
-            while (out.hasRemaining()) {
-                out.put(0)
-            }
-            inputBuffer.position(inputBuffer.limit())
-            out.flip()
-            return
-        }
-
-        val active = vocalSuppressionEnabled || stemMixerEnabled
+        val active = vocalSuppressionEnabled
         if (!active || channelCount != 2) {
             val out = replaceOutputBuffer(remaining)
             out.put(inputBuffer)
@@ -157,12 +138,11 @@ class VocalSuppressionAudioProcessor : BaseAudioProcessor() {
 
         val lpB = lpBass!!
         val lpP = lpPresence!!
-        val isDualStem = stemMixerEnabled
-        val vVol = if (isDualStem) vocalVolume else (1f - suppressionStrength).coerceIn(0f, 1f)
-        val iVol = if (isDualStem) instrumentVolume else 1f
+        val vVol = (1f - suppressionStrength).coerceIn(0f, 1f)
+        val iVol = 1f
 
         // Side make-up gain when vocals are suppressed
-        val sideLift = if (iVol > vVol) 1f + 0.32f * (iVol - vVol).coerceIn(0f, 1f) else 1f
+        val sideLift = 1f + 0.32f * (1f - vVol).coerceIn(0f, 1f)
 
         val gSmooth = gainSmoothCoeff
         val invNorm = 1f / 32768f
@@ -250,27 +230,11 @@ class VocalSuppressionAudioProcessor : BaseAudioProcessor() {
 
     fun disable() {
         vocalSuppressionEnabled = false
-        stemMixerEnabled = false
-        muteMainForExternalStems = false
-        vocalVolume = 1.0f
-        instrumentVolume = 1.0f
         flush()
     }
 
-    fun setStemMixer(enabled: Boolean, vocalVol: Float, instrumentVol: Float) {
-        stemMixerEnabled = enabled
-        vocalVolume = vocalVol.coerceIn(0f, 1.5f)
-        instrumentVolume = instrumentVol.coerceIn(0f, 1.5f)
-    }
-
-    fun setMuteMainForExternalStems(mute: Boolean) {
-        muteMainForExternalStems = mute
-    }
-
-    fun isEnabled(): Boolean = vocalSuppressionEnabled || stemMixerEnabled
+    fun isEnabled(): Boolean = vocalSuppressionEnabled
     fun getSuppressionStrength(): Float = suppressionStrength
-    fun getVocalVolume(): Float = vocalVolume
-    fun getInstrumentVolume(): Float = instrumentVolume
 
     private fun smoothstep(x: Float, e0: Float, e1: Float): Float {
         val t = ((x - e0) / (e1 - e0)).coerceIn(0f, 1f)
