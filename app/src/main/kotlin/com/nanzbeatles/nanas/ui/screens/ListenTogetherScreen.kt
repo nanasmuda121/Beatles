@@ -126,6 +126,7 @@ fun ListenTogetherScreen(
     val pendingSuggestions by listenTogetherManager.pendingSuggestions.collectAsState()
     val collabPlaylistName by listenTogetherManager.collabPlaylistName.collectAsState()
     val collabPlaylistTracks by listenTogetherManager.collabPlaylistTracks.collectAsState()
+    val discoveredLanRooms by listenTogetherManager.discoveredLanRooms.collectAsState()
 
     var savedUsername by rememberPreference(ListenTogetherUsernameKey, "")
     var roomCodeInput by rememberSaveable { mutableStateOf("") }
@@ -266,7 +267,6 @@ fun ListenTogetherScreen(
             )
         }
 
-        val discoveredLanRooms by listenTogetherManager.discoveredLanRooms.collectAsState()
         if (!isInRoom && discoveredLanRooms.isNotEmpty()) {
             item {
                 DiscoveredRoomsCard(
