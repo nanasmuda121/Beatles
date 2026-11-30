@@ -296,6 +296,8 @@ fun AlbumMenu(
         ),
     ) {
         item {
+            val canShare = com.nanzbeatles.nanas.utils.ShareLinks.canShareAlbum(album.album.id, album.album.playlistId)
+            val shareId = album.album.id.takeIf { it.startsWith("MPREb_") } ?: album.album.playlistId ?: album.album.id
             NewActionGrid(
                 actions = listOfNotNull(
                     if (!isGuest) {
@@ -348,8 +350,6 @@ fun AlbumMenu(
                             }
                         )
                     } else null,
-                    val canShare = com.nanzbeatles.nanas.utils.ShareLinks.canShareAlbum(album.album.id, album.album.playlistId)
-                    val shareId = album.album.id.takeIf { it.startsWith("MPREb_") } ?: album.album.playlistId ?: album.album.id
                     if (canShare) {
                         NewAction(
                             icon = {

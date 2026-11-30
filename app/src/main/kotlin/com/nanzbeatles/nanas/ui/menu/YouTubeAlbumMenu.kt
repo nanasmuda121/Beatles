@@ -275,6 +275,8 @@ fun YouTubeAlbumMenu(
         ),
     ) {
         item {
+            val albumShareId = albumItem.browseId.ifBlank { albumItem.playlistId }
+            val canShare = com.nanzbeatles.nanas.utils.ShareLinks.canShareAlbum(albumItem.browseId, albumItem.playlistId)
             NewActionGrid(
                 actions = listOfNotNull(
                     if (!isGuest) {
@@ -317,8 +319,6 @@ fun YouTubeAlbumMenu(
                             }
                         )
                     } else null,
-                    val albumShareId = albumItem.browseId.ifBlank { albumItem.playlistId }
-                    val canShare = com.nanzbeatles.nanas.utils.ShareLinks.canShareAlbum(albumItem.browseId, albumItem.playlistId)
                     if (canShare) {
                         NewAction(
                             icon = {

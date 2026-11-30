@@ -292,6 +292,8 @@ fun PlaylistMenu(
         ),
     ) {
         item {
+            val plBrowseId = dbPlaylist?.playlist?.browseId ?: playlist.playlist.browseId
+            val canSharePl = com.nanzbeatles.nanas.utils.ShareLinks.canSharePlaylist(plBrowseId)
             NewActionGrid(
                 actions = listOfNotNull(
                     if (!isGuest) {
@@ -340,8 +342,6 @@ fun PlaylistMenu(
                             }
                         )
                     } else null,
-                    val plBrowseId = dbPlaylist?.playlist?.browseId ?: playlist.playlist.browseId
-                    val canSharePl = com.nanzbeatles.nanas.utils.ShareLinks.canSharePlaylist(plBrowseId)
                     if (canSharePl && plBrowseId != null) {
                         NewAction(
                             icon = {
