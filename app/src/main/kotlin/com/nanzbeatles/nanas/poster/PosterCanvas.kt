@@ -1743,6 +1743,8 @@ fun PosterContent(
     livePhotoTimeSec: Float? = null,
     animDurationSec: Float = PosterLivePhotoSpec.DURATION_SEC,
     loopContinuous: Boolean = false,
+    waveSpeed: Float = 1.0f,
+    flipSpeed: Float = 1.0f,
     videoBgFrame: Bitmap? = null,
     frameSeq: Int = 0,
     onFrameRecorded: ((Int) -> Unit)? = null,
@@ -1803,6 +1805,9 @@ fun PosterContent(
                         animMode = fotoLiveAnimMode,
                         totalDurationSec = animDurationSec,
                         loopContinuous = loopContinuous,
+                        waveSpeed = waveSpeed,
+                        flipSpeed = flipSpeed,
+                        totalCardCount = cardElementsOrder.size,
                     )
                     if (anim.visible) {
                         val cardData = cards.getOrNull(el.refIndex)
@@ -2105,6 +2110,8 @@ fun PosterEditorSurface(
     livePhotoTimeSec: Float? = null,
     animDurationSec: Float = PosterLivePhotoSpec.DURATION_SEC,
     loopContinuous: Boolean = false,
+    waveSpeed: Float = 1.0f,
+    flipSpeed: Float = 1.0f,
     videoBgFrame: Bitmap? = null,
     frameSeq: Int = 0,
     onFrameRecorded: ((Int) -> Unit)? = null,
@@ -2139,6 +2146,8 @@ fun PosterEditorSurface(
             livePhotoTimeSec = livePhotoTimeSec,
             animDurationSec = animDurationSec,
             loopContinuous = loopContinuous,
+            waveSpeed = vm.waveSpeed,
+            flipSpeed = vm.flipSpeed,
             videoBgFrame = videoBgFrame,
             frameSeq = frameSeq,
             onFrameRecorded = onFrameRecorded,

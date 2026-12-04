@@ -1323,6 +1323,7 @@ private fun EditorStep(vm: PosterViewModel) {
     var liveExportProgress by remember { mutableFloatStateOf(0f) }
     var exportStageText by remember { mutableStateOf<String?>(null) }
     var showVideoAudioDialog by remember { mutableStateOf(false) }
+    var showAnimSpeedDialog by remember { mutableStateOf(false) }
     var previewJob by remember { mutableStateOf<Job?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -1841,6 +1842,21 @@ private fun EditorStep(vm: PosterViewModel) {
                                 label = { Text(anim.label) },
                             )
                         }
+                        val speedLabel = when (vm.fotoLiveAnimMode) {
+                            FotoLiveAnimMode.WAVE -> "Wave ${formatSpeedX(vm.waveSpeed)}"
+                            FotoLiveAnimMode.FLIPPED -> "Flip ${formatSpeedX(vm.flipSpeed)}"
+                            FotoLiveAnimMode.WAVE_AND_FLIP ->
+                                "W ${formatSpeedX(vm.waveSpeed)} • F ${formatSpeedX(vm.flipSpeed)}"
+                        }
+                        FilterChip(
+                            selected = vm.waveSpeed != 1.0f || vm.flipSpeed != 1.0f,
+                            onClick = { showAnimSpeedDialog = true },
+                            enabled = !busy,
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = { Text(speedLabel) },
+                        )
                     }
                     if (isVideoMode) {
                         val audioBadge = when (vm.videoAudioSource) {
@@ -1881,6 +1897,7 @@ private fun EditorStep(vm: PosterViewModel) {
         EditorPanel(
             vm = vm,
             onOpenVideoAudioDialog = { showVideoAudioDialog = true },
+            onReplayPreview = ::playLivePhotoPreview,
         )
         Surface(
             tonalElevation = 4.dp,
@@ -1958,6 +1975,17 @@ private fun EditorStep(vm: PosterViewModel) {
         )
     }
 
+    if (showAnimSpeedDialog) {
+        AnimSpeedDialog(
+            vm = vm,
+            onDismiss = { showAnimSpeedDialog = false },
+            onApplyAndPreview = {
+                showAnimSpeedDialog = false
+                playLivePhotoPreview()
+            },
+        )
+    }
+
     if (message != null) {
         AlertDialog(
             onDismissRequest = { message = null },
@@ -1971,6 +1999,121 @@ private fun EditorStep(vm: PosterViewModel) {
 private fun formatSecMmSs(sec: Int): String {
     val s = sec.coerceAtLeast(0)
     return "%d:%02d".format(s / 60, s % 60)
+}
+
+private fun formatSpeedX(speed: Float): String =
+    String.format(java.util.Locale.US, "%.1fx", speed)
+
+private val SPEED_PRESETS = listOf(0.5f, 1.0f, 1.5f, 2.0f)
+
+@Composable
+private fun AnimSpeedDialog(
+    vm: PosterViewModel,
+    onDismiss: () -> Unit,
+    onApplyAndPreview: () -> Unit,
+) {
+    val showWave = vm.fotoLiveAnimMode != FotoLiveAnimMode.FLIPPED
+    val showFlip = vm.fotoLiveAnimMode != FotoLiveAnimMode.WAVE
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Kecepatan Wave & Flip") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Atur seberapa pelan atau cepat gerakan animasi kartu (berlaku untuk pratinjau, Foto Live, dan ekspor Video).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                if (showWave) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Kecepatan Wave", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                formatSpeedX(vm.waveSpeed),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                        Slider(
+                            value = vm.waveSpeed.coerceIn(0.3f, 2.5f),
+                            onValueChange = { vm.waveSpeed = (kotlin.math.round(it * 10f) / 10f).coerceIn(0.3f, 2.5f) },
+                            valueRange = 0.3f..2.5f,
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SPEED_PRESETS.forEach { preset ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(vm.waveSpeed - preset) < 0.05f,
+                                    onClick = { vm.waveSpeed = preset },
+                                    label = { Text(formatSpeedX(preset)) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (showFlip) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Kecepatan Flip 3D", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                formatSpeedX(vm.flipSpeed),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                        Slider(
+                            value = vm.flipSpeed.coerceIn(0.4f, 2.5f),
+                            onValueChange = { vm.flipSpeed = (kotlin.math.round(it * 10f) / 10f).coerceIn(0.4f, 2.5f) },
+                            valueRange = 0.4f..2.5f,
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SPEED_PRESETS.forEach { preset ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(vm.flipSpeed - preset) < 0.05f,
+                                    onClick = { vm.flipSpeed = preset },
+                                    label = { Text(formatSpeedX(preset)) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    vm.waveSpeed = 1.0f
+                    vm.flipSpeed = 1.0f
+                }
+            ) { Text("Reset 1.0x") }
+        },
+        confirmButton = {
+            TextButton(onClick = onApplyAndPreview) { Text("Pratinjau") }
+        },
+    )
 }
 
 @Composable
@@ -2146,6 +2289,7 @@ private fun kindShort(kind: ElementKind): String = when (kind) {
 private fun EditorPanel(
     vm: PosterViewModel,
     onOpenVideoAudioDialog: () -> Unit = {},
+    onReplayPreview: () -> Unit = {},
 ) {
     val sel = vm.selected
     var selectedTab by remember { mutableStateOf(EditorTab.ELEMENT) }
@@ -2498,9 +2642,60 @@ private fun EditorPanel(
                                     FotoLiveAnimMode.entries.forEach { anim ->
                                         FilterChip(
                                             selected = vm.fotoLiveAnimMode == anim,
-                                            onClick = { vm.fotoLiveAnimMode = anim },
+                                            onClick = {
+                                                vm.fotoLiveAnimMode = anim
+                                                onReplayPreview()
+                                            },
                                             label = { Text(anim.label) },
                                         )
+                                    }
+                                }
+                                if (vm.fotoLiveAnimMode != FotoLiveAnimMode.FLIPPED) {
+                                    SliderRow(
+                                        label = "Kecepatan Wave (${formatSpeedX(vm.waveSpeed)})",
+                                        value = vm.waveSpeed.coerceIn(0.3f, 2.5f),
+                                        range = 0.3f..2.5f,
+                                        onChange = { vm.waveSpeed = (kotlin.math.round(it * 10f) / 10f).coerceIn(0.3f, 2.5f) },
+                                        onFinished = onReplayPreview,
+                                    )
+                                    Row(
+                                        Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        SPEED_PRESETS.forEach { preset ->
+                                            FilterChip(
+                                                selected = kotlin.math.abs(vm.waveSpeed - preset) < 0.05f,
+                                                onClick = {
+                                                    vm.waveSpeed = preset
+                                                    onReplayPreview()
+                                                },
+                                                label = { Text(formatSpeedX(preset)) },
+                                            )
+                                        }
+                                    }
+                                }
+                                if (vm.fotoLiveAnimMode != FotoLiveAnimMode.WAVE) {
+                                    SliderRow(
+                                        label = "Kecepatan Flip (${formatSpeedX(vm.flipSpeed)})",
+                                        value = vm.flipSpeed.coerceIn(0.4f, 2.5f),
+                                        range = 0.4f..2.5f,
+                                        onChange = { vm.flipSpeed = (kotlin.math.round(it * 10f) / 10f).coerceIn(0.4f, 2.5f) },
+                                        onFinished = onReplayPreview,
+                                    )
+                                    Row(
+                                        Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        SPEED_PRESETS.forEach { preset ->
+                                            FilterChip(
+                                                selected = kotlin.math.abs(vm.flipSpeed - preset) < 0.05f,
+                                                onClick = {
+                                                    vm.flipSpeed = preset
+                                                    onReplayPreview()
+                                                },
+                                                label = { Text(formatSpeedX(preset)) },
+                                            )
+                                        }
                                     }
                                 }
                             }

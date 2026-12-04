@@ -109,6 +109,10 @@ class PosterViewModel @Inject constructor(
 
     var mode2CardTheme by mutableStateOf(Mode2CardTheme.GLASSMORPHISM)
     var fotoLiveAnimMode by mutableStateOf(FotoLiveAnimMode.WAVE)
+    /** Pengali kecepatan animasi Wave (0.3x – 2.5x, default 1.0x). */
+    var waveSpeed by mutableFloatStateOf(1.0f)
+    /** Pengali kecepatan animasi Flip 3D (0.4x – 2.5x, default 1.0x). */
+    var flipSpeed by mutableFloatStateOf(1.0f)
     var sparkle by mutableStateOf(true)
     /** Efek pancaran cahaya (shine) khusus di kartu kaca (tidak menutupi gambar/video background asli). */
     var posterShine by mutableStateOf(true)
@@ -152,6 +156,8 @@ class PosterViewModel @Inject constructor(
             videoAudioStartSec = 0f
             videoAudioSource = VideoAudioSource.SONG
             videoDurationSec = 10
+            waveSpeed = 1.0f
+            flipSpeed = 1.0f
             elements = emptyList()
             selectedId = null
             undoStack.clear()

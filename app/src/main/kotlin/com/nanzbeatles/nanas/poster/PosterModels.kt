@@ -415,6 +415,9 @@ object PosterLivePhotoSpec {
         animMode: FotoLiveAnimMode = FotoLiveAnimMode.WAVE_AND_FLIP,
         totalDurationSec: Float = DURATION_SEC,
         loopContinuous: Boolean = false,
+        waveSpeed: Float = 1.0f,
+        flipSpeed: Float = 1.0f,
+        totalCardCount: Int = 4,
     ): PosterLiveCardAnimState {
         // Jika tidak sedang animasi atau (khusus FotoLive non-loop) sudah melewati fase akhir,
         // kembalikan nilai statis 100% identik dengan poster asli tanpa perubahan apa pun.
@@ -439,19 +442,21 @@ object PosterLivePhotoSpec {
 
         val isLeft = el.cx < 0.5f
         val durSec = totalDurationSec.coerceAtLeast(1.5f)
+        val safeWaveSpeed = waveSpeed.coerceIn(0.3f, 2.5f)
+        val safeFlipSpeed = flipSpeed.coerceIn(0.4f, 2.5f)
         val basePeriod = CARD_BASE_PERIODS[cardOrderIndex % CARD_BASE_PERIODS.size]
         val phaseOffset = CARD_PHASE_OFFSETS[cardOrderIndex % CARD_PHASE_OFFSETS.size]
         val ampScale = CARD_AMP_SCALES[cardOrderIndex % CARD_AMP_SCALES.size]
-        val sparklePulse = computeSparklePulse(timeSec, cardOrderIndex, durSec, loopContinuous)
+        val sparkleSpeedFactor = 0.7f + 0.3f * safeWaveSpeed
+        val sparklePulse = computeSparklePulse(timeSec * sparkleSpeedFactor, cardOrderIndex, durSec, loopContinuous)
 
         // =========================================================================================
         // MODE 1: WAVE SAJA (Gelombang mengapung tenang bergaya elips + tilt kaca 3D + kilau kartu)
         // =========================================================================================
         if (animMode == FotoLiveAnimMode.WAVE) {
             if (loopContinuous) {
-                // Loop mulus tanpa putus untuk Video (.MP4): jumlah siklus bilangan bulat selama durasi video
-                val cycles = kotlin.math.max(1f, kotlin.math.round(durSec / basePeriod))
-                val angle = (timeSec / durSec) * cycles * (2f * Math.PI.toFloat()) + phaseOffset
+                // Kecepatan gelombang langsung mengikuti safeWaveSpeed (pada 1.0x & 10s, periode 5.0s / 3.33s loop mulus)
+                val angle = (timeSec * safeWaveSpeed / basePeriod) * (2f * Math.PI.toFloat()) + phaseOffset
                 val waveSin = kotlin.math.sin(angle.toDouble()).toFloat()
                 val waveCos = kotlin.math.cos(angle.toDouble()).toFloat()
                 val driftSin = kotlin.math.sin((angle + 0.55f).toDouble()).toFloat()
@@ -462,7 +467,7 @@ object PosterLivePhotoSpec {
                 val waveRotX = 3.2f * ampScale * waveSin
                 val waveRotY = (if (isLeft) 2.6f else -2.6f) * ampScale * waveCos
                 val edgeShimmer = (0.28f * ((waveSin + 1f) * 0.5f)).coerceIn(0f, 0.36f)
-                val shineProg = computeContinuousShine(timeSec, cardOrderIndex)
+                val shineProg = computeContinuousShine(timeSec * safeWaveSpeed, cardOrderIndex)
 
                 return PosterLiveCardAnimState(
                     visible = true,
@@ -486,7 +491,7 @@ object PosterLivePhotoSpec {
                 val w = (timeSec / waveDur).coerceIn(0f, 1f)
                 val sinEnv = kotlin.math.sin(w * Math.PI).toFloat()
                 val env = sinEnv * sinEnv
-                val waveAngle = (w * 1.35f * 2f * Math.PI.toFloat()) + phaseOffset
+                val waveAngle = (w * 1.35f * safeWaveSpeed * 2f * Math.PI.toFloat()) + phaseOffset
                 val waveSin = kotlin.math.sin(waveAngle.toDouble()).toFloat()
                 val waveCos = kotlin.math.cos(waveAngle.toDouble()).toFloat()
                 val waveDy = -0.022f * ampScale * env * waveSin
@@ -497,9 +502,9 @@ object PosterLivePhotoSpec {
                 val edgeShimmer = (0.32f * env * ((waveSin + 1f) * 0.5f)).coerceIn(0f, 0.40f)
 
                 val shineStart1 = 0.16f + (cardOrderIndex % 4) * 0.14f
-                val shineDur1 = 1.05f
+                val shineDur1 = (1.05f / safeWaveSpeed).coerceIn(0.45f, 1.45f)
                 val shineStart2 = 1.58f + (cardOrderIndex % 4) * 0.14f
-                val shineDur2 = 1.02f
+                val shineDur2 = (1.02f / safeWaveSpeed).coerceIn(0.45f, 1.45f)
                 val shineProg = when {
                     timeSec in shineStart1..(shineStart1 + shineDur1) ->
                         smoothStep01((timeSec - shineStart1) / shineDur1)
@@ -531,8 +536,27 @@ object PosterLivePhotoSpec {
         // MODE 2 (FLIPPED SAJA) & MODE 3 (WAVE + FLIP GABUNGAN)
         // =========================================================================================
         val isFlippedOnly = (animMode == FotoLiveAnimMode.FLIPPED)
-        val stagger = if (isFlippedOnly) 0.24f else STAGGER_SEC
-        val flightDur = if (isFlippedOnly) 1.75f else FLIGHT_DURATION_SEC
+        val baseStagger = if (isFlippedOnly) 0.24f else STAGGER_SEC
+        val baseFlightDur = if (isFlippedOnly) 1.75f else FLIGHT_DURATION_SEC
+        var stagger = (baseStagger / safeFlipSpeed).coerceIn(0.04f, 0.55f)
+        var flightDur = (baseFlightDur / safeFlipSpeed).coerceIn(0.32f, 3.60f)
+
+        // Jaga agar seluruh kartu selesai mendarat halus sebelum batas akhir klip (tanpa lompat mendadak)
+        val maxCardIdx = (totalCardCount.coerceAtLeast(1) - 1).coerceAtLeast(0)
+        val maxAllowedFinish = if (loopContinuous) {
+            (durSec * 0.86f).coerceAtLeast(1.2f)
+        } else {
+            if (isFlippedOnly) SETTLED_STATIC_SEC - 0.08f else WAVE_END_SEC - 0.50f
+        }
+        val rawFinish = FIRST_CARD_DELAY_SEC + maxCardIdx * stagger + flightDur
+        if (rawFinish > maxAllowedFinish) {
+            val avail = (maxAllowedFinish - FIRST_CARD_DELAY_SEC).coerceAtLeast(0.40f)
+            val span = (maxCardIdx * stagger + flightDur).coerceAtLeast(0.40f)
+            val ratio = (avail / span).coerceIn(0.20f, 1f)
+            stagger *= ratio
+            flightDur *= ratio
+        }
+
         val tStart = FIRST_CARD_DELAY_SEC + cardOrderIndex * stagger
 
         if (timeSec <= tStart) {
@@ -606,7 +630,7 @@ object PosterLivePhotoSpec {
             if (loopContinuous) {
                 val sinceLand = timeSec - tLand
                 val blendIn = smoothStep01(sinceLand / 0.55f)
-                val angle = (sinceLand / basePeriod) * (2f * Math.PI.toFloat()) + phaseOffset
+                val angle = (sinceLand * safeWaveSpeed / basePeriod) * (2f * Math.PI.toFloat()) + phaseOffset
                 val waveSin = kotlin.math.sin(angle.toDouble()).toFloat()
                 val waveCos = kotlin.math.cos(angle.toDouble()).toFloat()
                 waveDy = -0.0155f * ampScale * blendIn * waveSin
@@ -615,11 +639,11 @@ object PosterLivePhotoSpec {
                 waveRotY = (if (isLeft) 2.5f else -2.5f) * ampScale * blendIn * waveCos
                 waveRotZ = (if (isLeft) -1.9f else 1.9f) * ampScale * blendIn * waveCos
             } else if (timeSec < WAVE_END_SEC) {
-                val waveDur = (WAVE_END_SEC - tLand).coerceAtLeast(0.90f)
+                val waveDur = (WAVE_END_SEC - tLand).coerceAtLeast(0.45f)
                 val w = ((timeSec - tLand) / waveDur).coerceIn(0f, 1f)
                 val sinEnv = kotlin.math.sin(w * Math.PI).toFloat()
                 val env = sinEnv * sinEnv
-                val waveAngle = (w * 1.25f * 2f * Math.PI.toFloat()) + phaseOffset
+                val waveAngle = (w * 1.25f * safeWaveSpeed * 2f * Math.PI.toFloat()) + phaseOffset
                 val waveSin = kotlin.math.sin(waveAngle.toDouble()).toFloat()
                 val waveCos = kotlin.math.cos(waveAngle.toDouble()).toFloat()
                 waveDy = -0.020f * ampScale * env * waveSin
@@ -652,11 +676,11 @@ object PosterLivePhotoSpec {
         }
 
         val shineStartSec = tStart + flightDur * 0.72f
-        val shineDurSec = if (isFlippedOnly) 0.76f else 1.05f
+        val shineDurSec = ((if (isFlippedOnly) 0.76f else 1.05f) / safeFlipSpeed).coerceIn(0.42f, 1.55f)
         val shineProg = if (timeSec in shineStartSec..(shineStartSec + shineDurSec)) {
             smoothStep01((timeSec - shineStartSec) / shineDurSec)
         } else if (loopContinuous && timeSec > tLand + 0.8f) {
-            computeContinuousShine(timeSec - tLand, cardOrderIndex)
+            computeContinuousShine((timeSec - tLand) * safeWaveSpeed, cardOrderIndex)
         } else {
             -1f
         }
