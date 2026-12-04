@@ -213,7 +213,7 @@ fun Lyrics(
     showLyrics: Boolean,
     disableInteractiveFeatures: Boolean = false
 ) {
-    val enhancedLyrics by rememberPreference(EnhancedLyricsKey, false)
+    val enhancedLyrics by rememberPreference(EnhancedLyricsKey, true)
     if (enhancedLyrics) {
         EnhancedLyricsView(
             sliderPositionProvider = sliderPositionProvider,
@@ -271,7 +271,7 @@ fun OriginalLyrics(
     val lyricsGlowEffect by rememberPreference(LyricsGlowEffectKey, false)
     val enhancedLyrics by rememberPreference(EnhancedLyricsKey, true)
     val lyricsAnimationStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.NONE)
-    val baseLyricsTextSize by rememberPreference(LyricsTextSizeKey, 20f)
+    val baseLyricsTextSize by rememberPreference(LyricsTextSizeKey, 26f)
     val lyricsTextSize = baseLyricsTextSize
     val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
     val instrumentalGapMs by rememberPreference(LyricsInstrumentalGapMsKey, 5000)
@@ -401,8 +401,9 @@ fun OriginalLyrics(
             val isKyrgyzLyrics = romanizeKyrgyzLyrics && !romanizeCyrillicByLine && isKyrgyz(lyrics)
             val isMacedonianLyrics = romanizeMacedonianLyrics && !romanizeCyrillicByLine && isMacedonian(lyrics)
 
-            lyrics.lines().mapIndexed { index, line ->
-                val newEntry = LyricsEntry(index * 100L, line)
+            lyrics.lines().mapIndexed { index, rawLine ->
+                val (line, agent, isBg) = com.nanzbeatles.nanas.lyrics.LyricsUtils.extractVocalistAndCleanText(rawLine)
+                val newEntry = LyricsEntry(index * 100L, line, agent = agent, isBackground = isBg)
 
                 if (romanizeJapaneseLyrics && isJapanese(line) && !isChinese(line)) {
                     scope.launch {
@@ -1017,11 +1018,11 @@ fun OriginalLyrics(
             state = lazyListState,
             contentPadding = WindowInsets.systemBars
                 .only(WindowInsetsSides.Top)
-                .add(WindowInsets(top = maxHeight / 3, bottom = maxHeight / 2))
+                .add(WindowInsets(top = maxHeight / 6, bottom = maxHeight / 2))
                 .asPaddingValues(),
             userScrollEnabled = !disableInteractiveFeatures,
             modifier = Modifier
-                .fadingEdge(vertical = 64.dp)
+                .fadingEdge(vertical = 32.dp)
                 .then(
                     if (disableInteractiveFeatures) {
                         // On TV we don't want the lyrics container to swallow
@@ -1068,62 +1069,6 @@ fun OriginalLyrics(
                 currentLineIndex
             } else {
                 if (isSeeking || isSelectionModeActive) deferredCurrentLineIndex else currentLineIndex
-            }
-
-            // Show lyrics provider at the top, scrolling with content (tap to switch provider instantly)
-            if (isLyricsProviderShown) {
-                item {
-                    val database = com.nanzbeatles.nanas.LocalDatabase.current
-                    val (preferredLyricsProvider, _) = rememberEnumPreference(
-                        key = com.nanzbeatles.nanas.constants.PreferredLyricsProviderKey,
-                        defaultValue = com.nanzbeatles.nanas.constants.PreferredLyricsProvider.SIMPMUSIC
-                    )
-                    var showProviderDialog by rememberSaveable { mutableStateOf(false) }
-
-                    if (showProviderDialog) {
-                        LyricsProviderSwitcherDialog(
-                            currentPreferred = preferredLyricsProvider,
-                            activeLoadedProviderName = lyricsEntity?.provider,
-                            onSelectProvider = { newProvider ->
-                                showProviderDialog = false
-                                LyricsProviderSwitchState.switchProviderAsync(
-                                    context = context,
-                                    database = database,
-                                    playerConnection = playerConnection,
-                                    mediaMetadata = mediaMetadata,
-                                    newProvider = newProvider,
-                                    showToast = true
-                                )
-                            },
-                            onDismiss = { showProviderDialog = false }
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !disableInteractiveFeatures) {
-                                showProviderDialog = true
-                            }
-                            .padding(horizontal = 24.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = "Lirik dari ${lyricsEntity?.provider} • Ganti",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Icon(
-                            painter = painterResource(R.drawable.expand_more),
-                            contentDescription = "Ganti Penyedia Lirik",
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
             }
 
                 itemsIndexed(

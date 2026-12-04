@@ -141,11 +141,11 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private const val LYRICS_ANCHOR_RATIO = 0.35f
-private val LYRICS_ITEM_FALLBACK_HEIGHT_DP = 68.dp
-private val LYRICS_ITEM_GAP_DP = 16.dp
-private val LYRICS_FADE_TOP_DP = 130.dp
-private val LYRICS_FADE_BOTTOM_DP = 160.dp
+private const val LYRICS_ANCHOR_RATIO = 0.22f
+private val LYRICS_ITEM_FALLBACK_HEIGHT_DP = 76.dp
+private val LYRICS_ITEM_GAP_DP = 20.dp
+private val LYRICS_FADE_TOP_DP = 24.dp
+private val LYRICS_FADE_BOTTOM_DP = 44.dp
 private const val LYRICS_STAGGER_DELAY_PER_DISTANCE = 20
 private const val LYRICS_STAGGER_DELAY_MAX_MS = 200
 private const val LYRICS_PREVIEW_TIME = 8000L
@@ -172,8 +172,8 @@ fun EnhancedLyricsView(
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
 
     val lyricsTextPosition by rememberEnumPreference(LyricsTextPositionKey, LyricsPosition.LEFT)
-    val lyricsTextSize by rememberPreference(LyricsTextSizeKey, 20f)
-    val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
+    val lyricsTextSize by rememberPreference(LyricsTextSizeKey, 26f)
+    val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.28f)
     val changeLyrics by rememberPreference(LyricsClickKey, true)
     val romanizeAsMain by rememberPreference(LyricsRomanizeAsMainKey, false)
     val romanizeCyrillicByLine by rememberPreference(LyricsRomanizeCyrillicByLineKey, false)
@@ -777,55 +777,6 @@ fun EnhancedLyricsView(
             ) {
                 val lyricsOffsetVal = (currentSong?.song?.lyricsOffset ?: 0).toLong()
                 val currentEffectivePosition = currentPositionState + lyricsOffsetVal
-
-                if (isLyricsProviderShown && lyricsEntity != null) {
-                    val database = com.nanzbeatles.nanas.LocalDatabase.current
-                    val (preferredLyricsProvider, _) = rememberEnumPreference(
-                        key = com.nanzbeatles.nanas.constants.PreferredLyricsProviderKey,
-                        defaultValue = com.nanzbeatles.nanas.constants.PreferredLyricsProvider.SIMPMUSIC
-                    )
-                    var showProviderDialog by rememberSaveable { mutableStateOf(false) }
-
-                    if (showProviderDialog) {
-                        LyricsProviderSwitcherDialog(
-                            currentPreferred = preferredLyricsProvider,
-                            activeLoadedProviderName = lyricsEntity.provider,
-                            onSelectProvider = { newProvider ->
-                                showProviderDialog = false
-                                LyricsProviderSwitchState.switchProviderAsync(
-                                    context = context,
-                                    database = database,
-                                    playerConnection = playerConnection,
-                                    mediaMetadata = mediaMetadata,
-                                    newProvider = newProvider,
-                                    showToast = true
-                                )
-                            },
-                            onDismiss = { showProviderDialog = false }
-                        )
-                    }
-
-                    val targetProviderBase = anchorY + (positions[0] ?: 0f) - with(density) { 32.dp.toPx() }
-                    val animatedProviderBase by animateFloatAsState(
-                        targetValue = targetProviderBase,
-                        animationSpec = if (isInitialLayout || !isAutoScrollEnabled) snap()
-                        else {
-                            tween(750, 0, FastOutSlowInEasing)
-                        },
-                        label = "lyricsProviderOffset"
-                    )
-                    Text(
-                        text = "${stringResource(R.string.lyrics_from_provider, lyricsEntity.provider)} • Ganti",
-                        fontSize = 12.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .offset { IntOffset(0, (animatedProviderBase + userManualOffset).roundToInt()) }
-                            .clickable(enabled = !disableInteractiveFeatures) { showProviderDialog = true }
-                            .padding(horizontal = 24.dp, vertical = 4.dp)
-                    )
-                }
 
                 mergedLyricsList.forEachIndexed { listIndex, listItem ->
                     key(listItem) {

@@ -207,8 +207,7 @@ object Paxsenix {
 
     private suspend fun fetchLyricsForTrack(id: String): Result<String> = runCatching {
         val response = httpClient.get("/apple-music/lyrics") { parameter("id", id) }.body<LyricsResponse>()
-        // Try TTML first, then ELRC, then plain
-        if (!response.ttmlContent.isNullOrBlank()) return@runCatching response.ttmlContent
+        // Prioritize Enhanced LRC (word-by-word sync) before raw TTML or plain text
         if (!response.elrcMultiPerson.isNullOrBlank()) return@runCatching response.elrcMultiPerson
         if (!response.elrc.isNullOrBlank()) return@runCatching response.elrc
         if (!response.plain.isNullOrBlank()) return@runCatching response.plain

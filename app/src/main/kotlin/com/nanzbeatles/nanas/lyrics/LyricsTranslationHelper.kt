@@ -58,7 +58,7 @@ object LyricsTranslationHelper {
 
         if (cached.size >= nonEmptyEntries.size) {
             nonEmptyEntries.forEachIndexed { idx, (originalIndex, entry) ->
-                val trans = cached[idx].trim()
+                val trans = LyricsUtils.stripVocalistPrefixOnly(cached[idx].trim()).first.trim()
                 lyrics[originalIndex].translatedTextFlow.value =
                     if (trans.isNotBlank() && !trans.equals(entry.text.trim(), ignoreCase = true)) trans else null
             }
@@ -180,7 +180,7 @@ object LyricsTranslationHelper {
                     when {
                         translatedLines.size >= expectedCount -> {
                             nonEmptyEntries.forEachIndexed { idx, (originalIndex, entry) ->
-                                val trans = translatedLines[idx].trim()
+                                val trans = LyricsUtils.stripVocalistPrefixOnly(translatedLines[idx].trim()).first.trim()
                                 lyrics[originalIndex].translatedTextFlow.value =
                                     if (trans.isNotBlank() && !trans.equals(entry.text.trim(), ignoreCase = true)) trans else null
                             }
@@ -191,7 +191,7 @@ object LyricsTranslationHelper {
                             translatedLines.forEachIndexed { idx, translation ->
                                 if (idx < nonEmptyEntries.size) {
                                     val (originalIndex, entry) = nonEmptyEntries[idx]
-                                    val trans = translation.trim()
+                                    val trans = LyricsUtils.stripVocalistPrefixOnly(translation.trim()).first.trim()
                                     lyrics[originalIndex].translatedTextFlow.value =
                                         if (trans.isNotBlank() && !trans.equals(entry.text.trim(), ignoreCase = true)) trans else null
                                 }

@@ -587,7 +587,8 @@ val VideoLyricsEnabledKey = booleanPreferencesKey("videoLyricsEnabled")
 enum class VideoLyricsCardStyle {
     NORMAL,      // Tanpa CD, hanya gambar album dan nama musik serta artis di bawahnya
     KASET,       // CD / Kaset jewel case dengan disc berputar
-    LYRICS_CODE; // LyricsCode Style: Editor kode JS gelap, syntax highlight, kursor merah & visual vektor neon
+    LYRICS_CODE, // LyricsCode Style: Editor kode JS gelap, syntax highlight, kursor merah & visual vektor neon
+    CYBER_ORBIT; // Cyber Orbit HUD Style: 3D Tron grid, radar HUD rings, circular orbiting text + floating glass player card, RGB chromatic glitch & neon kinetic words
 }
 
 enum class VideoLyricsEffectStyle {

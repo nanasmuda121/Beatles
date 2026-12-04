@@ -25,9 +25,95 @@ object LyricsUtils {
     private val RICH_SYNC_LINE_REGEX = "\\[(\\d{1,2}):(\\d{2})\\.(\\d{2,3})\\](.+)".toRegex()
     private val RICH_SYNC_WORD_REGEX = "<(\\d{1,2}):(\\d{2})\\.(\\d{2,3})>\\s*([^<]+)".toRegex()
     
-    // Regex for agent and background markers
+    // Regex for agent and background markers ({agent:v1}, v1:, V1., v2:, [v1], (v1):, etc.)
     private val AGENT_REGEX = "\\{agent:([^}]+)\\}".toRegex()
     private val BACKGROUND_REGEX = "^\\{bg\\}".toRegex()
+    private val VOCALIST_PREFIX_REGEX =
+        "^\\s*(?:\\[\\s*[vV](\\d{1,4})\\s*\\]\\s*[:.]?|\\(\\s*[vV](\\d{1,4})\\s*\\)\\s*[:.]?|[vV](\\d{1,4})\\s*[:.])\\s*".toRegex()
+
+    private fun normalizeAgentId(rawAgent: String?): String? {
+        if (rawAgent.isNullOrBlank()) return null
+        val cleaned = rawAgent.trim().lowercase().removePrefix("v")
+        return when (cleaned) {
+            "1" -> "v1"
+            "2" -> "v2"
+            "1000" -> "v1000"
+            else -> if (cleaned.all { it.isDigit() }) "v2" else rawAgent.trim().lowercase()
+        }
+    }
+
+    /**
+     * Strips any leading vocalist prefix (e.g., "v1:", "V1.", "v2:", "[v1]") from [rawText]
+     * and returns Pair(cleanedText, normalizedAgent).
+     */
+    fun stripVocalistPrefixOnly(rawText: String): Pair<String, String?> {
+        var text = rawText
+        var detectedAgent: String? = null
+
+        val braceMatch = AGENT_REGEX.find(text)
+        if (braceMatch != null) {
+            detectedAgent = normalizeAgentId(braceMatch.groupValues[1])
+            text = text.replaceFirst(AGENT_REGEX, "")
+        }
+
+        while (true) {
+            val match = VOCALIST_PREFIX_REGEX.find(text) ?: break
+            val num = match.groupValues.drop(1).firstOrNull { it.isNotEmpty() }
+            if (detectedAgent == null && !num.isNullOrEmpty()) {
+                detectedAgent = normalizeAgentId(num)
+            }
+            text = text.substring(match.range.last + 1)
+        }
+
+        return text to detectedAgent
+    }
+
+    /**
+     * Extracts {agent:...}, {bg}, and v1:/V1./v2: vocalist markers from [rawText].
+     * Returns Triple(cleanedText, normalizedAgent, isBackground).
+     */
+    fun extractVocalistAndCleanText(rawText: String): Triple<String, String?, Boolean> {
+        var text = rawText.trimStart()
+        var agent: String? = null
+        var isBackground = false
+
+        var changed = true
+        while (changed) {
+            changed = false
+
+            val agentMatch = AGENT_REGEX.find(text)
+            if (agentMatch != null && agentMatch.range.first == 0) {
+                if (agent == null) agent = normalizeAgentId(agentMatch.groupValues[1])
+                text = text.removeRange(agentMatch.range).trimStart()
+                changed = true
+            }
+
+            if (BACKGROUND_REGEX.containsMatchIn(text)) {
+                isBackground = true
+                text = text.replaceFirst(BACKGROUND_REGEX, "").trimStart()
+                changed = true
+            }
+
+            val vocMatch = VOCALIST_PREFIX_REGEX.find(text)
+            if (vocMatch != null) {
+                val num = vocMatch.groupValues.drop(1).firstOrNull { it.isNotEmpty() }
+                if (agent == null && !num.isNullOrEmpty()) {
+                    agent = normalizeAgentId(num)
+                }
+                text = text.substring(vocMatch.range.last + 1).trimStart()
+                changed = true
+            }
+        }
+
+        // Also check if {agent:...} appeared slightly inside the prefix
+        val remainingAgentMatch = AGENT_REGEX.find(text)
+        if (remainingAgentMatch != null) {
+            if (agent == null) agent = normalizeAgentId(remainingAgentMatch.groupValues[1])
+            text = text.replaceFirst(AGENT_REGEX, "").trimStart()
+        }
+
+        return Triple(text, agent, isBackground)
+    }
 
     private val KANA_ROMAJI_MAP: Map<String, String> = mapOf(
         // Digraphs (Yōon - combinations like kya, sho)
@@ -330,26 +416,27 @@ object LyricsUtils {
                 val millisPart = if (matchResult.groupValues[3].length == 3) centiseconds else centiseconds * 10
                 val lineTimeMs = minutes * DateUtils.MINUTE_IN_MILLIS + seconds * DateUtils.SECOND_IN_MILLIS + millisPart
                 
-                var content = matchResult.groupValues[4].trimStart()
+                val rawContent = matchResult.groupValues[4].trimStart()
+                val (cleanedContent, prefixAgent, prefixBg) = extractVocalistAndCleanText(rawContent)
+                var content = cleanedContent
+                var agent = prefixAgent
+                var isBackground = prefixBg
                 
-                // Parse agent marker {agent:v1}
-                val agentMatch = AGENT_REGEX.find(content)
-                val agent = agentMatch?.groupValues?.get(1)
-                if (agentMatch != null) {
-                    content = content.replaceFirst(AGENT_REGEX, "")
+                // Parse word-level timestamps from content (also strips inline <time>v1: prefixes)
+                val (wordTimings, inlineWordAgent) = parseRichSyncWords(content, index, lines)
+                if (agent == null && inlineWordAgent != null) {
+                    agent = inlineWordAgent
                 }
                 
-                // Parse background marker {bg}
-                val isBackground = BACKGROUND_REGEX.containsMatchIn(content)
-                if (isBackground) {
-                    content = content.replaceFirst(BACKGROUND_REGEX, "")
+                // Extract plain text (remove all <MM:SS.mm> tags) and clean any inline v1:/V1. prefix
+                val rawPlainText = content.replace(Regex("<\\d{1,2}:\\d{2}\\.\\d{2,3}>\\s*"), "").trim()
+                val (plainText, plainAgent, plainBg) = extractVocalistAndCleanText(rawPlainText)
+                if (agent == null && plainAgent != null) {
+                    agent = plainAgent
                 }
-                
-                // Parse word-level timestamps from content
-                val wordTimings = parseRichSyncWords(content, index, lines)
-                
-                // Extract plain text (remove all <MM:SS.mm> tags)
-                val plainText = content.replace(Regex("<\\d{1,2}:\\d{2}\\.\\d{2,3}>\\s*"), "").trim()
+                if (plainBg) {
+                    isBackground = true
+                }
                 
                 if (plainText.isNotBlank()) {
                     result.add(LyricsEntry(lineTimeMs, plainText, wordTimings, agent = agent, isBackground = isBackground))
@@ -364,12 +451,17 @@ object LyricsUtils {
      * Parse word timestamps from rich sync content
      * Format: <MM:SS.mm> word <MM:SS.mm> word ...
      */
-    private fun parseRichSyncWords(content: String, currentIndex: Int, allLines: List<String>): List<WordTimestamp>? {
+    private fun parseRichSyncWords(
+        content: String,
+        currentIndex: Int,
+        allLines: List<String>
+    ): Pair<List<WordTimestamp>?, String?> {
         val wordMatches = RICH_SYNC_WORD_REGEX.findAll(content).toList()
         
-        if (wordMatches.isEmpty()) return null
+        if (wordMatches.isEmpty()) return null to null
         
         val wordTimings = mutableListOf<WordTimestamp>()
+        var detectedAgent: String? = null
         
         wordMatches.forEachIndexed { index, match ->
             val minutes = match.groupValues[1].toLongOrNull() ?: 0L
@@ -383,7 +475,14 @@ object LyricsUtils {
             // Keep trailing whitespace: RichSync stores the separator before the next
             // timestamp at the end of the current token ("Living <time>lawless").
             // Trimming both ends concatenates every word in the karaoke renderer.
-            val wordText = match.groupValues[4].trimStart()
+            var wordText = match.groupValues[4].trimStart()
+            if (wordTimings.isEmpty()) {
+                val (strippedWord, wordAgent) = stripVocalistPrefixOnly(wordText)
+                if (wordAgent != null && detectedAgent == null) {
+                    detectedAgent = wordAgent
+                }
+                wordText = strippedWord
+            }
             
             // Calculate end time: use next word's start time, or estimate from next line
             val endTimeSeconds = if (index < wordMatches.size - 1) {
@@ -404,7 +503,8 @@ object LyricsUtils {
             }
         }
         
-        return if (wordTimings.isNotEmpty() && isValidWordSync(wordTimings)) wordTimings else null
+        val validWords = if (wordTimings.isNotEmpty() && isValidWordSync(wordTimings)) wordTimings else null
+        return validWords to detectedAgent
     }
     
     /**
@@ -460,14 +560,26 @@ object LyricsUtils {
     private fun parseWordTimestamps(data: String): List<WordTimestamp>? {
         if (data.isBlank()) return null
         return try {
+            var hasAddedWord = false
             val words = data.split("|").mapNotNull { wordData ->
                 val parts = wordData.split(":")
-                if (parts.size == 3) {
-                    WordTimestamp(
-                        text = parts[0],
-                        startTime = parts[1].toDouble(),
-                        endTime = parts[2].toDouble()
-                    )
+                if (parts.size >= 3) {
+                    val rawText = parts.dropLast(2).joinToString(":")
+                    val cleanedText = if (!hasAddedWord) {
+                        stripVocalistPrefixOnly(rawText).first
+                    } else {
+                        rawText
+                    }
+                    if (cleanedText.isBlank()) {
+                        null
+                    } else {
+                        hasAddedWord = true
+                        WordTimestamp(
+                            text = cleanedText,
+                            startTime = parts[parts.size - 2].toDouble(),
+                            endTime = parts.last().toDouble()
+                        )
+                    }
                 } else null
             }
             if (isValidWordSync(words)) words else null
@@ -489,21 +601,10 @@ object LyricsUtils {
         }
         val matchResult = LINE_REGEX.matchEntire(line.trim()) ?: return null
         val times = matchResult.groupValues[1]
-        var text = matchResult.groupValues[3]
+        val rawText = matchResult.groupValues[3]
         val timeMatchResults = TIME_REGEX.findAll(times)
         
-        // Parse agent marker {agent:v1}
-        val agentMatch = AGENT_REGEX.find(text)
-        val agent = agentMatch?.groupValues?.get(1)
-        if (agentMatch != null) {
-            text = text.replaceFirst(AGENT_REGEX, "")
-        }
-        
-        // Parse background marker {bg}
-        val isBackground = BACKGROUND_REGEX.containsMatchIn(text)
-        if (isBackground) {
-            text = text.replaceFirst(BACKGROUND_REGEX, "")
-        }
+        val (text, agent, isBackground) = extractVocalistAndCleanText(rawText)
 
         return timeMatchResults
             .map { timeMatchResult ->

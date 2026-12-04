@@ -93,6 +93,7 @@ class LyricVideoRenderer(
     var lyricsOffsetY: Float = lyricsOffsetY
 
     private val lyricsCodeRenderer by lazy { LyricsCodeStyleRenderer(width, height, appLogoBitmap) }
+    private val cyberOrbitRenderer by lazy { CyberOrbitStyleRenderer(width, height, appLogoBitmap) }
 
     // Paints
     private val bgPaint = Paint().apply {
@@ -1050,6 +1051,28 @@ class LyricVideoRenderer(
                 songArtist = songArtist,
                 jedagJedugEnabled = jedagJedugEnabled,
                 snowEnabled = snowEnabled
+            )
+            canvas.restoreToCount(frameSaveCount)
+            return
+        }
+
+        // Dedicated full-frame renderer for Cyber Orbit HUD Style (3D Grid + HUD Radar + Orbiting Player Card + RGB Glitch)
+        if (cardStyle == VideoLyricsCardStyle.CYBER_ORBIT) {
+            val effectiveClipStartMs = if (clipStartTimeMs >= 0L) clipStartTimeMs else detectedFirstFrameMs.coerceAtLeast(0L)
+            cyberOrbitRenderer.renderFrame(
+                canvas = canvas,
+                currentTimeMs = currentTimeMs,
+                clipStartTimeMs = effectiveClipStartMs,
+                amplitude = amplitude,
+                bassHitImpulse = bassHitImpulse,
+                lyrics = lyrics,
+                songTitle = songTitle,
+                songArtist = songArtist,
+                coverBitmap = cachedSourceCover,
+                jedagJedugEnabled = jedagJedugEnabled,
+                snowEnabled = snowEnabled,
+                waveAmplitudeScale = waveAmplitudeScale,
+                waveSpeedScale = waveSpeedScale
             )
             canvas.restoreToCount(frameSaveCount)
             return

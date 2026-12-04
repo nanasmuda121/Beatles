@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Redo
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -70,6 +71,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -100,6 +102,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -128,7 +131,11 @@ import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
@@ -216,7 +223,7 @@ private fun ModeStep(vm: PosterViewModel) {
             style = MaterialTheme.typography.bodyMedium,
         )
         Card(
-            onClick = { vm.selectMode(PosterMode.COLLAGE) },
+            onClick = { vm.selectMode(PosterMode.COLLAGE, fotoLive = false) },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -229,17 +236,104 @@ private fun ModeStep(vm: PosterViewModel) {
             }
         }
         Card(
-            onClick = { vm.selectMode(PosterMode.PHOTO3D) },
+            onClick = { vm.selectMode(PosterMode.PHOTO3D, fotoLive = false) },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Mode 2: Poster Foto 3D (Semua Resolusi)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Mode 2: Poster Foto 3D", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Text(
-                    "Mendukung berbagai resolusi & rasio foto (Asli Foto, 9:16, 3:4, 4:5, 1:1, 4:3, 16:9). " +
-                        "Karakter dan background dipisahkan otomatis menjadi 2 layer terpisah sehingga kamu bisa menggerakkan " +
-                        "karakternya saja atau background-nya saja di antara kartu lagu 3D.",
+                    "Poster foto statis (bukan Foto Live). Mendukung berbagai resolusi & rasio foto " +
+                        "(Asli Foto, 9:16, 3:4, 4:5, 1:1, 4:3, 16:9) dengan pemisahan layer karakter dan background di antara kartu 3D.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                Text(
+                    "Pilih Tema Kartu Mode 2:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Mode2CardTheme.entries.forEach { theme ->
+                        FilterChip(
+                            selected = vm.mode2CardTheme == theme,
+                            onClick = {
+                                vm.selectMode(
+                                    PosterMode.PHOTO3D,
+                                    fotoLive = false,
+                                    cardTheme = theme,
+                                )
+                            },
+                            label = { Text(theme.label) },
+                        )
+                    }
+                }
+            }
+        }
+        Card(
+            onClick = { vm.selectMode(PosterMode.PHOTO3D, fotoLive = true) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Mode 2 (FotoLive)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(
+                    "Foto Live / Motion Photo (.JPG • 3,2 detik • Resolusi Gambar Asli • 30fps). " +
+                        "Tersedia 3 mode gerakan: Wave + Flip (gabungan), Flipped (berputar masuk dari luar saja), " +
+                        "atau Wave (gelombang naik-turun saja).",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "Pilih Mode Animasi FotoLive:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FotoLiveAnimMode.entries.forEach { anim ->
+                        FilterChip(
+                            selected = vm.fotoLiveAnimMode == anim,
+                            onClick = {
+                                vm.selectMode(
+                                    PosterMode.PHOTO3D,
+                                    fotoLive = true,
+                                    cardTheme = vm.mode2CardTheme,
+                                    animMode = anim,
+                                )
+                            },
+                            label = { Text(anim.label) },
+                        )
+                    }
+                }
+                Text(
+                    "Pilih Tema Kartu Mode 2 (FotoLive):",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Mode2CardTheme.entries.forEach { theme ->
+                        FilterChip(
+                            selected = vm.mode2CardTheme == theme,
+                            onClick = {
+                                vm.selectMode(
+                                    PosterMode.PHOTO3D,
+                                    fotoLive = true,
+                                    cardTheme = theme,
+                                    animMode = vm.fotoLiveAnimMode,
+                                )
+                            },
+                            label = { Text(theme.label) },
+                        )
+                    }
+                }
             }
         }
     }
@@ -882,15 +976,35 @@ private fun EditorStep(vm: PosterViewModel) {
     val layer = rememberGraphicsLayer()
     var message by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingLiveVideo by remember { mutableStateOf<File?>(null) }
     var busy by remember { mutableStateOf(false) }
+
+    // State animasi khusus Mode 2 (FotoLive) (1,5 detik • 4:5 • 60fps)
+    val isFotoLive = vm.mode == PosterMode.PHOTO3D && vm.isFotoLiveMode
+    var livePhotoTimeSec by remember { mutableStateOf<Float?>(null) }
+    var targetFrameSeq by remember { mutableIntStateOf(0) }
+    val recordedFrameSeq = remember { java.util.concurrent.atomic.AtomicInteger(0) }
+    var isPreviewingLivePhoto by remember { mutableStateOf(false) }
+    var isExportingLivePhoto by remember { mutableStateOf(false) }
+    var liveExportProgress by remember { mutableFloatStateOf(0f) }
+    var previewJob by remember { mutableStateOf<Job?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val bmp = pending
+        val motionJpg = pendingLiveVideo
         pending = null
+        pendingLiveVideo = null
         if (granted && bmp != null) {
             vm.save(bmp) { result -> message = resultMessage(result); busy = false }
+        } else if (granted && motionJpg != null) {
+            vm.saveLivePhotoFile(motionJpg) { result ->
+                message = resultMessage(result)
+                busy = false
+                isExportingLivePhoto = false
+            }
         } else {
             busy = false
+            isExportingLivePhoto = false
             message = "Izin penyimpanan ditolak. Gunakan tombol Bagikan, atau izinkan penyimpanan di pengaturan."
         }
     }
@@ -901,10 +1015,138 @@ private fun EditorStep(vm: PosterViewModel) {
         null
     }
 
-    fun doSave() {
+    fun playLivePhotoPreview() {
+        if (!isFotoLive || isExportingLivePhoto) return
+        previewJob?.cancel()
+        vm.select(null)
+        vm.prepareLivePhotoMode2()
+        previewJob = scope.launch {
+            isPreviewingLivePhoto = true
+            try {
+                // Frame awal (t = 0.0s): keempat kartu belum terlihat
+                livePhotoTimeSec = 0f
+                val startNs = withFrameNanos { it }
+                val durationNs = PosterLivePhotoSpec.DURATION_MS * 1_000_000L
+                while (true) {
+                    val nowNs = withFrameNanos { it }
+                    val elapsedNs = (nowNs - startNs).coerceAtLeast(0L)
+                    if (elapsedNs >= durationNs) break
+                    val sec = (elapsedNs.toDouble() / 1_000_000_000.0).toFloat()
+                    // Pada 1.42s..1.50s kartu sudah selesai gelombang & berhenti 100% di posisi asli
+                    livePhotoTimeSec = if (sec >= PosterLivePhotoSpec.SETTLED_STATIC_SEC) null else sec
+                }
+            } finally {
+                // Berakhir pada frame yang benar-benar diam dan sama persis dengan poster
+                livePhotoTimeSec = null
+                isPreviewingLivePhoto = false
+            }
+        }
+    }
+
+    // Putar pratinjau Foto Live otomatis saat pertama masuk Editor Mode 2 (FotoLive)
+    LaunchedEffect(isFotoLive) {
+        if (isFotoLive) {
+            playLivePhotoPreview()
+        } else {
+            previewJob?.cancel()
+            livePhotoTimeSec = null
+            isPreviewingLivePhoto = false
+        }
+    }
+
+    fun doExportMotionPhoto(shareAfter: Boolean) {
+        if (busy || isExportingLivePhoto) return
+        previewJob?.cancel()
+        isPreviewingLivePhoto = false
+        busy = true
+        isExportingLivePhoto = true
+        liveExportProgress = 0f
+        vm.select(null)
+        vm.prepareLivePhotoMode2()
+
+        scope.launch {
+            // Pastikan dimulai dari frame poster statis (livePhotoTimeSec = null) untuk thumbnail / foto tetap awal
+            livePhotoTimeSec = null
+            val initSeq = targetFrameSeq + 1
+            targetFrameSeq = initSeq
+            withFrameNanos { }
+
+            val (origW, origH) = vm.targetExportResolution()
+            val tempJpegFile = vm.createTempLivePhotoFile()
+            val result = PosterLiveVideoExporter.exportMotionPhotoJpeg(
+                outputJpegFile = tempJpegFile,
+                origWidth = origW,
+                origHeight = origH,
+                captureFrame = { _, _, timeSec ->
+                    withContext(Dispatchers.Main) {
+                        livePhotoTimeSec = timeSec
+                        val nextSeq = targetFrameSeq + 1
+                        targetFrameSeq = nextSeq
+                        // Tunggu 1 vsync tick hingga fase DRAW (drawWithContent -> captureLayer.record) selesai merekam frame nextSeq
+                        var waitTicks = 0
+                        while (recordedFrameSeq.get() < nextSeq && waitTicks < 4) {
+                            withFrameNanos { }
+                            waitTicks++
+                        }
+                        capture()
+                    }
+                },
+                onProgress = { p ->
+                    liveExportProgress = p
+                },
+            )
+
+            // Kembalikan ke state statis (frame terakhir identik 100% dengan poster)
+            livePhotoTimeSec = null
+            targetFrameSeq++
+
+            val outFile = result.getOrNull()
+            if (outFile == null) {
+                busy = false
+                isExportingLivePhoto = false
+                message = result.exceptionOrNull()?.message ?: "Gagal membuat Foto Live / Motion Photo"
+                return@launch
+            }
+
+            if (shareAfter) {
+                busy = false
+                isExportingLivePhoto = false
+                val uri = vm.shareLivePhotoFile(outFile)
+                if (uri == null) {
+                    message = "Gagal menyiapkan Foto Live untuk dibagikan"
+                } else {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(send, "Bagikan Foto Live (Motion Photo .JPG)"))
+                }
+            } else {
+                vm.saveLivePhotoFile(outFile) { saveRes ->
+                    if (saveRes is PosterSaveResult.NeedsPermission) {
+                        pendingLiveVideo = outFile
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                            permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        }
+                    } else {
+                        busy = false
+                        isExportingLivePhoto = false
+                        message = resultMessage(saveRes)
+                    }
+                }
+            }
+        }
+    }
+
+    fun doSaveStatic() {
         if (busy) return
+        previewJob?.cancel()
+        livePhotoTimeSec = null
+        isPreviewingLivePhoto = false
         busy = true
         scope.launch {
+            withFrameNanos { }
             val bmp = capture()
             if (bmp == null) {
                 busy = false
@@ -925,10 +1167,14 @@ private fun EditorStep(vm: PosterViewModel) {
         }
     }
 
-    fun doShare() {
+    fun doShareStatic() {
         if (busy) return
+        previewJob?.cancel()
+        livePhotoTimeSec = null
+        isPreviewingLivePhoto = false
         busy = true
         scope.launch {
+            withFrameNanos { }
             val bmp = capture()
             if (bmp == null) {
                 busy = false
@@ -962,12 +1208,110 @@ private fun EditorStep(vm: PosterViewModel) {
             val availW = maxWidth
             val availH = maxHeight
             val posterW = min(availW.value, availH.value * vm.effectiveAspectRatio).dp
-            PosterEditorSurface(
-                vm = vm,
-                captureLayer = layer,
-                modifier = Modifier.width(posterW),
-            )
+            Box(contentAlignment = Alignment.Center) {
+                PosterEditorSurface(
+                    vm = vm,
+                    captureLayer = layer,
+                    modifier = Modifier.width(posterW),
+                    livePhotoTimeSec = livePhotoTimeSec,
+                    frameSeq = targetFrameSeq,
+                    onFrameRecorded = { seq -> recordedFrameSeq.set(seq) },
+                )
+
+                // Badge interaktif LIVE (Motion Photo) hanya tampil di Mode 2 (FotoLive)
+                if (isFotoLive) {
+                    Surface(
+                        onClick = ::playLivePhotoPreview,
+                        shape = RoundedCornerShape(50),
+                        color = if (isPreviewingLivePhoto) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
+                        } else {
+                            Color.Black.copy(alpha = 0.62f)
+                        },
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Canvas(Modifier.size(14.dp)) {
+                                val c = Offset(size.width / 2f, size.height / 2f)
+                                drawCircle(
+                                    color = Color(0xFFFFD54F),
+                                    radius = size.minDimension * 0.22f,
+                                    center = c,
+                                )
+                                drawCircle(
+                                    color = Color.White,
+                                    radius = size.minDimension * 0.44f,
+                                    center = c,
+                                    style = Stroke(width = 1.4.dp.toPx()),
+                                )
+                            }
+                            Text(
+                                text = if (isPreviewingLivePhoto) "LIVE • 30FPS" else "FOTO LIVE",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
         }
+
+        // Bar pratinjau & pilihan mode gerakan Foto Live hanya tampil di Mode 2 (FotoLive)
+        if (isFotoLive) {
+            Surface(
+                tonalElevation = 2.dp,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = isPreviewingLivePhoto,
+                        onClick = ::playLivePhotoPreview,
+                        enabled = !busy,
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                if (isPreviewingLivePhoto) "Memutar (${vm.fotoLiveAnimMode.label})..."
+                                else "Putar Pratinjau (${vm.fotoLiveAnimMode.label})"
+                            )
+                        },
+                    )
+                    FotoLiveAnimMode.entries.forEach { anim ->
+                        FilterChip(
+                            selected = vm.fotoLiveAnimMode == anim,
+                            onClick = {
+                                vm.fotoLiveAnimMode = anim
+                                playLivePhotoPreview()
+                            },
+                            enabled = !busy,
+                            label = { Text(anim.label) },
+                        )
+                    }
+                }
+            }
+        }
+
         EditorPanel(
             vm = vm,
         )
@@ -983,16 +1327,20 @@ private fun EditorStep(vm: PosterViewModel) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedButton(
-                    onClick = ::doShare,
+                    onClick = {
+                        if (isFotoLive) doExportMotionPhoto(shareAfter = true) else doShareStatic()
+                    },
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Bagikan")
+                    Text(if (isFotoLive) "Bagikan FotoLive" else "Bagikan")
                 }
                 Button(
-                    onClick = ::doSave,
+                    onClick = {
+                        if (isFotoLive) doExportMotionPhoto(shareAfter = false) else doSaveStatic()
+                    },
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
                 ) {
@@ -1002,10 +1350,14 @@ private fun EditorStep(vm: PosterViewModel) {
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.onPrimary,
                         )
+                        if (isExportingLivePhoto) {
+                            Spacer(Modifier.width(8.dp))
+                            Text("${(liveExportProgress * 100).toInt()}%")
+                        }
                     } else {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Simpan")
+                        Text(if (isFotoLive) "Simpan FotoLive" else "Simpan")
                     }
                 }
             }
@@ -1253,6 +1605,25 @@ private fun EditorPanel(
                                 )
                                 val card = vm.cards.getOrNull(sel.refIndex)
                                 if (card != null) {
+                                    if (vm.mode == PosterMode.PHOTO3D) {
+                                        Text(
+                                            "Tema Kartu Mode 2",
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                        Row(
+                                            Modifier.horizontalScroll(rememberScrollState()),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Mode2CardTheme.entries.forEach { theme ->
+                                                FilterChip(
+                                                    selected = vm.mode2CardTheme == theme,
+                                                    onClick = { vm.mode2CardTheme = theme },
+                                                    label = { Text(theme.label) },
+                                                )
+                                            }
+                                        }
+                                    }
                                     SliderRow(
                                         "Posisi progress lagu",
                                         card.progress,
@@ -1363,6 +1734,34 @@ private fun EditorPanel(
                         }
 
                         if (vm.mode == PosterMode.PHOTO3D) {
+                            if (vm.isFotoLiveMode) {
+                                Text("Mode Animasi FotoLive", style = MaterialTheme.typography.labelMedium)
+                                Row(
+                                    Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FotoLiveAnimMode.entries.forEach { anim ->
+                                        FilterChip(
+                                            selected = vm.fotoLiveAnimMode == anim,
+                                            onClick = { vm.fotoLiveAnimMode = anim },
+                                            label = { Text(anim.label) },
+                                        )
+                                    }
+                                }
+                            }
+                            Text("Tema Kartu Mode 2", style = MaterialTheme.typography.labelMedium)
+                            Row(
+                                Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Mode2CardTheme.entries.forEach { theme ->
+                                    FilterChip(
+                                        selected = vm.mode2CardTheme == theme,
+                                        onClick = { vm.mode2CardTheme = theme },
+                                        label = { Text(theme.label) },
+                                    )
+                                }
+                            }
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1384,6 +1783,12 @@ private fun EditorPanel(
                                     }
                                 }
                             }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = vm.posterShine, onCheckedChange = { vm.posterShine = it })
+                            Spacer(Modifier.width(8.dp))
+                            Text("Efek cahaya shine (bawah-kiri ke kanan-atas)", style = MaterialTheme.typography.bodyMedium)
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {

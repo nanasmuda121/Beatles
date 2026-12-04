@@ -51,8 +51,10 @@ class LyricsViewModel @Inject constructor() : ViewModel() {
                         val baseTime = 1000000L
                         lyrics.lines()
                             .filter { it.isNotBlank() && !timestampRegex.containsMatchIn(it) }
-                            .mapIndexed { index, line ->
-                                LyricsEntry(baseTime + index, line)
+                            .mapIndexedNotNull { index, rawLine ->
+                                val (cleanedLine, agent, isBg) = LyricsUtils.extractVocalistAndCleanText(rawLine)
+                                if (cleanedLine.isBlank()) null
+                                else LyricsEntry(baseTime + index, cleanedLine, agent = agent, isBackground = isBg)
                             }
                     }
                 }

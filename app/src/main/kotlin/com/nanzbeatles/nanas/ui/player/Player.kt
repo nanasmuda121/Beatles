@@ -22,8 +22,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -1082,210 +1084,226 @@ fun BottomSheetPlayer(
         }
 
         val controlsContent: @Composable ColumnScope.(MediaMetadata) -> Unit = { meta ->
-            // 1. Song Title, Artist & 2 Circular Action Buttons (Offline/Download + Favorite/Heart)
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PlayerHorizontalPadding),
+            // 1. Song Title, Artist & 2 Circular Action Buttons (Hidden when on Lyrics tab so lyrics are spacious)
+            AnimatedVisibility(
+                visible = !showInlineLyrics,
+                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp)
-                ) {
-                    AnimatedContent(
-                        targetState = meta.title,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "songTitle",
-                    ) { title ->
-                        Text(
-                            text = title,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            color = TextBackgroundColor,
-                            modifier = Modifier
-                                .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500, spacing = MarqueeSpacing(48.dp), velocity = 30.dp)
-                                .combinedClickable(
-                                    enabled = true,
-                                    indication = null,
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    onClick = {
-                                        if (meta.album != null) {
-                                            navController.navigate("album/${meta.album.id}")
-                                            state.collapseSoft()
-                                        }
-                                    },
-                                    onLongClick = {
-                                        val clip = ClipData.newPlainText(context.getString(R.string.copied_title), title)
-                                        clipboardManager.setPrimaryClip(clip)
-                                        Toast
-                                            .makeText(context, context.getString(R.string.copied_title), Toast.LENGTH_SHORT)
-                                            .show()
-                                    }
-                                ),
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PlayerHorizontalPadding),
                     ) {
-                        if (meta.explicit) MIcon.Explicit()
-
-                        if (meta.artists.any { it.name.isNotBlank() }) {
-                            val annotatedString = buildAnnotatedString {
-                                meta.artists.forEachIndexed { index, artist ->
-                                    val tag = "artist_${artist.id.orEmpty()}"
-                                    pushStringAnnotation(tag = tag, annotation = artist.id.orEmpty())
-                                    withStyle(SpanStyle(color = TextBackgroundColor.copy(alpha = 0.72f), fontSize = 15.sp)) {
-                                        append(artist.name)
-                                    }
-                                    pop()
-                                    if (index != meta.artists.lastIndex) append(", ")
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500, spacing = MarqueeSpacing(48.dp), velocity = 30.dp)
-                            ) {
-                                var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
-                                var clickOffset by remember { mutableStateOf<Offset?>(null) }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        ) {
+                            AnimatedContent(
+                                targetState = meta.title,
+                                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                label = "songTitle",
+                            ) { title ->
                                 Text(
-                                    text = annotatedString,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = TextBackgroundColor.copy(alpha = 0.72f),
-                                        fontSize = 15.sp
-                                    ),
+                                    text = title,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Clip,
-                                    onTextLayout = { layoutResult = it },
+                                    color = TextBackgroundColor,
                                     modifier = Modifier
-                                        .pointerInput(Unit) {
-                                            awaitPointerEventScope {
-                                                while (true) {
-                                                    val event = awaitPointerEvent()
-                                                    val tapPosition = event.changes.firstOrNull()?.position
-                                                    if (tapPosition != null) {
-                                                        clickOffset = tapPosition
-                                                    }
-                                                }
-                                            }
-                                        }
+                                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500, spacing = MarqueeSpacing(48.dp), velocity = 30.dp)
                                         .combinedClickable(
                                             enabled = true,
                                             indication = null,
                                             interactionSource = remember { MutableInteractionSource() },
                                             onClick = {
-                                                val tapPosition = clickOffset
-                                                val layout = layoutResult
-                                                if (tapPosition != null && layout != null) {
-                                                    val offset = layout.getOffsetForPosition(tapPosition)
-                                                    annotatedString
-                                                        .getStringAnnotations(offset, offset)
-                                                        .firstOrNull()
-                                                        ?.let { ann ->
-                                                            val artistId = ann.item
-                                                            if (artistId.isNotBlank()) {
-                                                                navController.navigate("artist/$artistId")
-                                                                state.collapseSoft()
-                                                            }
-                                                        }
+                                                if (meta.album != null) {
+                                                    navController.navigate("album/${meta.album.id}")
+                                                    state.collapseSoft()
                                                 }
                                             },
                                             onLongClick = {
-                                                val clip = ClipData.newPlainText(
-                                                    context.getString(R.string.copied_artist),
-                                                    annotatedString
-                                                )
+                                                val clip = ClipData.newPlainText(context.getString(R.string.copied_title), title)
                                                 clipboardManager.setPrimaryClip(clip)
                                                 Toast
-                                                    .makeText(
-                                                        context,
-                                                        context.getString(R.string.copied_artist),
-                                                        Toast.LENGTH_SHORT
-                                                    )
+                                                    .makeText(context, context.getString(R.string.copied_title), Toast.LENGTH_SHORT)
                                                     .show()
                                             }
+                                        ),
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(2.dp))
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (meta.explicit) MIcon.Explicit()
+
+                                if (meta.artists.any { it.name.isNotBlank() }) {
+                                    val annotatedString = buildAnnotatedString {
+                                        meta.artists.forEachIndexed { index, artist ->
+                                            val tag = "artist_${artist.id.orEmpty()}"
+                                            pushStringAnnotation(tag = tag, annotation = artist.id.orEmpty())
+                                            withStyle(SpanStyle(color = TextBackgroundColor.copy(alpha = 0.72f), fontSize = 15.sp)) {
+                                                append(artist.name)
+                                            }
+                                            pop()
+                                            if (index != meta.artists.lastIndex) append(", ")
+                                        }
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500, spacing = MarqueeSpacing(48.dp), velocity = 30.dp)
+                                    ) {
+                                        var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+                                        var clickOffset by remember { mutableStateOf<Offset?>(null) }
+                                        Text(
+                                            text = annotatedString,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                color = TextBackgroundColor.copy(alpha = 0.72f),
+                                                fontSize = 15.sp
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Clip,
+                                            onTextLayout = { layoutResult = it },
+                                            modifier = Modifier
+                                                .pointerInput(Unit) {
+                                                    awaitPointerEventScope {
+                                                        while (true) {
+                                                            val event = awaitPointerEvent()
+                                                            val tapPosition = event.changes.firstOrNull()?.position
+                                                            if (tapPosition != null) {
+                                                                clickOffset = tapPosition
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                .combinedClickable(
+                                                    enabled = true,
+                                                    indication = null,
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    onClick = {
+                                                        val tapPosition = clickOffset
+                                                        val layout = layoutResult
+                                                        if (tapPosition != null && layout != null) {
+                                                            val offset = layout.getOffsetForPosition(tapPosition)
+                                                            annotatedString
+                                                                .getStringAnnotations(offset, offset)
+                                                                .firstOrNull()
+                                                                ?.let { ann ->
+                                                                    val artistId = ann.item
+                                                                    if (artistId.isNotBlank()) {
+                                                                        navController.navigate("artist/$artistId")
+                                                                        state.collapseSoft()
+                                                                    }
+                                                                }
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        val clip = ClipData.newPlainText(
+                                                            context.getString(R.string.copied_artist),
+                                                            annotatedString
+                                                        )
+                                                        clipboardManager.setPrimaryClip(clip)
+                                                        Toast
+                                                            .makeText(
+                                                                context,
+                                                                context.getString(R.string.copied_artist),
+                                                                Toast.LENGTH_SHORT
+                                                            )
+                                                            .show()
+                                                    }
+                                                )
                                         )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Right circular buttons: Offline/Download + Favorite/Heart (borderless soft fill)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val isDownloaded = download?.state == Download.STATE_COMPLETED || currentSong?.song?.isDownloaded == true
+                            val isDownloading = download?.state == Download.STATE_QUEUED || download?.state == Download.STATE_DOWNLOADING
+
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isDownloaded) TextBackgroundColor.copy(alpha = 0.16f)
+                                        else TextBackgroundColor.copy(alpha = 0.08f)
+                                    )
+                                    .clickable { toggleDownload(meta) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isDownloading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                        color = TextBackgroundColor
+                                    )
+                                } else {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (isDownloaded) R.drawable.offline else R.drawable.download
+                                        ),
+                                        contentDescription = stringResource(R.string.action_download),
+                                        tint = if (isDownloaded) {
+                                            if (isEditorial) iconButtonColor else MaterialTheme.colorScheme.primary
+                                        } else {
+                                            TextBackgroundColor.copy(alpha = 0.9f)
+                                        },
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            val isLiked = currentSong?.song?.liked == true
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isLiked) Color(0xFFFF4D67).copy(alpha = 0.16f)
+                                        else TextBackgroundColor.copy(alpha = 0.08f)
+                                    )
+                                    .clickable { playerConnection.toggleLike() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (isLiked) R.drawable.favorite else R.drawable.favorite_border
+                                    ),
+                                    contentDescription = stringResource(R.string.like),
+                                    tint = if (isLiked) {
+                                        if (isEditorial) Color(0xFFE03E2D) else Color(0xFFFF4D67)
+                                    } else {
+                                        TextBackgroundColor.copy(alpha = 0.9f)
+                                    },
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
-                }
 
-                // Right circular buttons: Offline/Download + Favorite/Heart
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val isDownloaded = download?.state == Download.STATE_COMPLETED || currentSong?.song?.isDownloaded == true
-                    val isDownloading = download?.state == Download.STATE_QUEUED || download?.state == Download.STATE_DOWNLOADING
-
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .liquidGlassPill(isSelected = isDownloaded, shape = CircleShape)
-                            .clickable { toggleDownload(meta) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isDownloading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = TextBackgroundColor
-                            )
-                        } else {
-                            Icon(
-                                painter = painterResource(
-                                    if (isDownloaded) R.drawable.offline else R.drawable.download
-                                ),
-                                contentDescription = stringResource(R.string.action_download),
-                                tint = if (isDownloaded) {
-                                    if (isEditorial) iconButtonColor else MaterialTheme.colorScheme.primary
-                                } else {
-                                    TextBackgroundColor.copy(alpha = 0.9f)
-                                },
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    val isLiked = currentSong?.song?.liked == true
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .liquidGlassPill(isSelected = isLiked, shape = CircleShape)
-                            .clickable { playerConnection.toggleLike() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(
-                                if (isLiked) R.drawable.favorite else R.drawable.favorite_border
-                            ),
-                            contentDescription = stringResource(R.string.like),
-                            tint = if (isLiked) {
-                                if (isEditorial) Color(0xFFE03E2D) else Color(0xFFFF4D67)
-                            } else {
-                                TextBackgroundColor.copy(alpha = 0.9f)
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    Spacer(Modifier.height(10.dp))
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
-            // 2. Inline Seekbar Row (0:03 — Slider — 3:32)
+            // 2. Inline Seekbar Row (0:24 — Slider — 3:59) — Always visible on both Cover & Lyrics tabs
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -1296,7 +1314,7 @@ fun BottomSheetPlayer(
                     text = makeTimeString(sliderPosition ?: effectivePosition),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = TextBackgroundColor.copy(alpha = 0.72f),
+                    color = TextBackgroundColor.copy(alpha = 0.78f),
                     maxLines = 1,
                     modifier = Modifier.widthIn(min = 36.dp)
                 )
@@ -1313,192 +1331,192 @@ fun BottomSheetPlayer(
                     text = if (duration != C.TIME_UNSET && duration > 0L) makeTimeString(duration) else "0:00",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = TextBackgroundColor.copy(alpha = 0.72f),
+                    color = TextBackgroundColor.copy(alpha = 0.78f),
                     maxLines = 1,
                     textAlign = TextAlign.End,
                     modifier = Modifier.widthIn(min = 36.dp)
                 )
             }
 
-            // 3. Audio Volume Slider
-            if (useNewPlayerDesign) {
-                val currentVolume = if (isCasting) castVolume else playerVolume
-                val sleepFadeMult = playerConnection.service.sleepTimer.fadeVolumeMultiplier
-                val effectiveDisplayVolume = if (isMuted) 0f else (currentVolume * sleepFadeMult).coerceIn(0f, 1f)
-                val volumeSliderColors = PlayerSliderColors.getSliderColors(textButtonColor, effectivePlayerBackground, useDarkTheme)
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PlayerHorizontalPadding),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .widthIn(min = 36.dp)
-                            .clickable { playerConnection.toggleMute() }
-                            .padding(vertical = 4.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Icon(
-                            painter = painterResource(
-                                when {
-                                    isMuted || effectiveDisplayVolume == 0f -> R.drawable.volume_off
-                                    effectiveDisplayVolume < 0.5f -> R.drawable.volume_down
-                                    else -> R.drawable.volume_up
-                                }
-                            ),
-                            contentDescription = null,
-                            tint = TextBackgroundColor.copy(alpha = 0.75f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Slider(
-                        value = effectiveDisplayVolume,
-                        valueRange = 0f..1f,
-                        onValueChange = { newVol ->
-                            if (isMuted && newVol > 0f) {
-                                playerConnection.toggleMute()
-                            }
-                            if (isCasting) {
-                                castHandler?.setVolume(newVol)
-                            } else {
-                                playerConnection.service.playerVolume.value = newVol
-                            }
-                        },
-                        thumb = {
-                            Box(
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(textButtonColor)
-                            )
-                        },
-                        track = { sliderState ->
-                            SliderDefaults.Track(
-                                sliderState = sliderState,
-                                modifier = Modifier.height(4.dp),
-                                colors = volumeSliderColors,
-                                thumbTrackGapSize = 0.dp
-                            )
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 6.dp)
-                    )
-
-                    Text(
-                        text = "${(effectiveDisplayVolume * 100).roundToInt()}%",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TextBackgroundColor.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.widthIn(min = 36.dp)
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            // 3b. Gaya Suara (Normal / Sped up / Slowed + reverb / Super slowed / Nightcore / Lo-fi / 8D / Konser)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PlayerHorizontalPadding)
-                    .crystalLiquidGlassSurface(
-                        shape = RoundedCornerShape(24.dp),
-                        isHighlighted = audioStyleMode != AudioStyleMode.NORMAL
-                    )
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            // 3. Audio Volume Slider & Gaya Suara (Slowed / Normal / etc.) — Hidden on Lyrics tab for a clean, spacious view
+            AnimatedVisibility(
+                visible = !showInlineLyrics,
+                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
             ) {
-                AudioStyleMode.entries.forEach { mode ->
-                    val isSelectedMode = audioStyleMode == mode
-                    val modeFgColor = if (isSelectedMode) {
-                        if (isEditorial) iconButtonColor else TextBackgroundColor
-                    } else {
-                        TextBackgroundColor.copy(alpha = 0.68f)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .crystalLiquidGlassPill(
-                                isSelected = isSelectedMode,
-                                shape = RoundedCornerShape(18.dp)
-                            )
-                            .clickable(enabled = !isListenTogetherGuest) {
-                                playerConnection.setAudioStyleMode(mode)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (useNewPlayerDesign) {
+                        val currentVolume = if (isCasting) castVolume else playerVolume
+                        val sleepFadeMult = playerConnection.service.sleepTimer.fadeVolumeMultiplier
+                        val effectiveDisplayVolume = if (isMuted) 0f else (currentVolume * sleepFadeMult).coerceIn(0f, 1f)
+                        val volumeSliderColors = PlayerSliderColors.getSliderColors(textButtonColor, effectivePlayerBackground, useDarkTheme)
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = PlayerHorizontalPadding),
                         ) {
-                            Icon(
-                                painter = painterResource(
-                                    when (mode) {
-                                        AudioStyleMode.NORMAL -> R.drawable.music_note
-                                        AudioStyleMode.SPEED_UP -> R.drawable.speed
-                                        AudioStyleMode.SLOWED_REVERB -> R.drawable.graphic_eq
-                                        AudioStyleMode.SUPER_SLOWED -> R.drawable.graphic_eq
-                                        AudioStyleMode.NIGHTCORE -> R.drawable.speed
-                                        AudioStyleMode.LOFI -> R.drawable.equalizer
-                                        AudioStyleMode.EIGHT_D -> R.drawable.graphic_eq
-                                        AudioStyleMode.CONCERT -> R.drawable.equalizer
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(min = 36.dp)
+                                    .clickable { playerConnection.toggleMute() }
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        when {
+                                            isMuted || effectiveDisplayVolume == 0f -> R.drawable.volume_off
+                                            effectiveDisplayVolume < 0.5f -> R.drawable.volume_down
+                                            else -> R.drawable.volume_up
+                                        }
+                                    ),
+                                    contentDescription = null,
+                                    tint = TextBackgroundColor.copy(alpha = 0.75f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Slider(
+                                value = effectiveDisplayVolume,
+                                valueRange = 0f..1f,
+                                onValueChange = { newVol ->
+                                    if (isMuted && newVol > 0f) {
+                                        playerConnection.toggleMute()
                                     }
-                                ),
-                                contentDescription = mode.label,
-                                tint = modeFgColor,
-                                modifier = Modifier.size(14.dp)
+                                    if (isCasting) {
+                                        castHandler?.setVolume(newVol)
+                                    } else {
+                                        playerConnection.service.playerVolume.value = newVol
+                                    }
+                                },
+                                thumb = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(textButtonColor)
+                                    )
+                                },
+                                track = { sliderState ->
+                                    SliderDefaults.Track(
+                                        sliderState = sliderState,
+                                        modifier = Modifier.height(4.dp),
+                                        colors = volumeSliderColors,
+                                        thumbTrackGapSize = 0.dp
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 6.dp)
                             )
-                            Spacer(Modifier.width(4.dp))
+
                             Text(
-                                text = mode.label,
-                                fontSize = 11.sp,
-                                fontWeight = if (isSelectedMode) FontWeight.Bold else FontWeight.Medium,
-                                color = modeFgColor,
+                                text = "${(effectiveDisplayVolume * 100).roundToInt()}%",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextBackgroundColor.copy(alpha = 0.72f),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.widthIn(min = 36.dp)
                             )
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    // 3b. Gaya Suara (Normal / Sped up / Slowed + reverb / Super slowed / Nightcore / Lo-fi / 8D / Konser) — borderless soft pills
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PlayerHorizontalPadding)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(TextBackgroundColor.copy(alpha = 0.05f))
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        AudioStyleMode.entries.forEach { mode ->
+                            val isSelectedMode = audioStyleMode == mode
+                            val modeFgColor = if (isSelectedMode) {
+                                if (isEditorial) iconButtonColor else TextBackgroundColor
+                            } else {
+                                TextBackgroundColor.copy(alpha = 0.68f)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(
+                                        if (isSelectedMode) {
+                                            if (useDarkTheme) Color(0xFF432C7A) else MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                        } else {
+                                            Color.Transparent
+                                        }
+                                    )
+                                    .clickable(enabled = !isListenTogetherGuest) {
+                                        playerConnection.setAudioStyleMode(mode)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(
+                                            when (mode) {
+                                                AudioStyleMode.NORMAL -> R.drawable.music_note
+                                                AudioStyleMode.SPEED_UP -> R.drawable.speed
+                                                AudioStyleMode.SLOWED_REVERB -> R.drawable.graphic_eq
+                                                AudioStyleMode.SUPER_SLOWED -> R.drawable.graphic_eq
+                                                AudioStyleMode.NIGHTCORE -> R.drawable.speed
+                                                AudioStyleMode.LOFI -> R.drawable.equalizer
+                                                AudioStyleMode.EIGHT_D -> R.drawable.graphic_eq
+                                                AudioStyleMode.CONCERT -> R.drawable.equalizer
+                                            }
+                                        ),
+                                        contentDescription = mode.label,
+                                        tint = modeFgColor,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = mode.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelectedMode) FontWeight.Bold else FontWeight.Medium,
+                                        color = modeFgColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(if (showInlineLyrics) 10.dp else 8.dp))
 
-            // 4. Main Playback Controls Row
-            val dockModifier = if (useNewPlayerDesign) {
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PlayerHorizontalPadding)
-                    .crystalLiquidGlassSurface(shape = RoundedCornerShape(36.dp), isHighlighted = false)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            } else {
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PlayerHorizontalPadding, vertical = 6.dp)
-            }
-
+            // 4. Main Playback Controls Row — Clean & Borderless matching the reference screenshot
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = dockModifier,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PlayerHorizontalPadding + 8.dp, vertical = 4.dp),
             ) {
-                // Shuffle
+                // Shuffle (borderless icon button)
                 val isShuffleSelected = shuffleModeEnabled && !isListenTogetherGuest
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .liquidGlassPill(
-                            isSelected = isShuffleSelected,
-                            shape = CircleShape
+                        .clip(CircleShape)
+                        .background(
+                            if (isShuffleSelected) TextBackgroundColor.copy(alpha = 0.12f)
+                            else Color.Transparent
                         )
                         .clickable(enabled = !isListenTogetherGuest) {
                             playerConnection.player.shuffleModeEnabled = !playerConnection.player.shuffleModeEnabled
@@ -1513,19 +1531,19 @@ fun BottomSheetPlayer(
                         tint = if (isShuffleSelected) {
                             if (isEditorial) iconButtonColor else textButtonColor
                         } else {
-                            TextBackgroundColor.copy(alpha = 0.82f)
+                            TextBackgroundColor.copy(alpha = 0.85f)
                         },
                         modifier = Modifier
-                            .size(21.dp)
+                            .size(22.dp)
                             .alpha(if (isListenTogetherGuest) 0.5f else 1f)
                     )
                 }
 
-                // Previous
+                // Previous (borderless icon button)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .liquidGlassPill(isSelected = false, shape = CircleShape)
+                        .clip(CircleShape)
                         .clickable(enabled = canSkipPrevious && !isListenTogetherGuest) {
                             playerConnection.seekToPrevious()
                         },
@@ -1536,46 +1554,18 @@ fun BottomSheetPlayer(
                         contentDescription = stringResource(R.string.previous),
                         tint = TextBackgroundColor,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .alpha(if (canSkipPrevious && !isListenTogetherGuest) 1f else 0.45f)
                     )
                 }
 
-                // Large Play/Pause Orb respecting PlayerButtonsStyleKey & Editorial geometry
-                val playBtnShape = if (isEditorial) RoundedCornerShape(12.dp) else CircleShape
+                // Large Play/Pause Circle Button (solid clean circle without border ring)
+                val playBtnShape = if (isEditorial) RoundedCornerShape(14.dp) else CircleShape
                 Box(
                     modifier = Modifier
-                        .size(66.dp)
+                        .size(68.dp)
                         .clip(playBtnShape)
-                        .background(
-                            if (isEditorial) {
-                                androidx.compose.ui.graphics.SolidColor(textButtonColor)
-                            } else {
-                                Brush.linearGradient(
-                                    listOf(
-                                        textButtonColor,
-                                        textButtonColor.copy(alpha = 0.90f),
-                                        textButtonColor.copy(alpha = 0.96f)
-                                    )
-                                )
-                            },
-                            playBtnShape
-                        )
-                        .border(
-                            width = if (isEditorial) 1.dp else 1.5.dp,
-                            brush = if (isEditorial) {
-                                androidx.compose.ui.graphics.SolidColor(textButtonColor)
-                            } else {
-                                Brush.linearGradient(
-                                    listOf(
-                                        textButtonColor,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                        textButtonColor.copy(alpha = 0.8f)
-                                    )
-                                )
-                            },
-                            shape = playBtnShape
-                        )
+                        .background(textButtonColor, playBtnShape)
                         .clickable {
                             if (isListenTogetherGuest) {
                                 playerConnection.toggleMute()
@@ -1614,11 +1604,11 @@ fun BottomSheetPlayer(
                     )
                 }
 
-                // Next
+                // Next (borderless icon button)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .liquidGlassPill(isSelected = false, shape = CircleShape)
+                        .clip(CircleShape)
                         .clickable(enabled = canSkipNext && !isListenTogetherGuest) {
                             playerConnection.seekToNext()
                         },
@@ -1629,19 +1619,20 @@ fun BottomSheetPlayer(
                         contentDescription = stringResource(R.string.next),
                         tint = TextBackgroundColor,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .alpha(if (canSkipNext && !isListenTogetherGuest) 1f else 0.45f)
                     )
                 }
 
-                // Repeat
+                // Repeat (borderless icon button)
                 val isRepeatSelected = repeatMode != Player.REPEAT_MODE_OFF && !isListenTogetherGuest
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .liquidGlassPill(
-                            isSelected = isRepeatSelected,
-                            shape = CircleShape
+                        .clip(CircleShape)
+                        .background(
+                            if (isRepeatSelected) TextBackgroundColor.copy(alpha = 0.12f)
+                            else Color.Transparent
                         )
                         .clickable(enabled = !isListenTogetherGuest) {
                             playerConnection.player.toggleRepeatMode()
@@ -1659,10 +1650,10 @@ fun BottomSheetPlayer(
                         tint = if (isRepeatSelected) {
                             if (isEditorial) iconButtonColor else textButtonColor
                         } else {
-                            TextBackgroundColor.copy(alpha = 0.82f)
+                            TextBackgroundColor.copy(alpha = 0.85f)
                         },
                         modifier = Modifier
-                            .size(21.dp)
+                            .size(22.dp)
                             .alpha(if (isListenTogetherGuest) 0.5f else 1f)
                     )
                 }
@@ -1780,7 +1771,6 @@ fun BottomSheetPlayer(
                                 .size(42.dp)
                                 .clip(btnCorner)
                                 .background(fullLyricsFgColor.copy(alpha = 0.08f))
-                                .border(1.dp, fullLyricsFgColor.copy(alpha = 0.16f), btnCorner)
                                 .clickable { isFullScreen = false },
                             contentAlignment = Alignment.Center
                         ) {
@@ -1793,24 +1783,21 @@ fun BottomSheetPlayer(
                         }
                     }
 
-                    HorizontalDivider(color = fullLyricsFgColor.copy(alpha = 0.10f), thickness = 1.dp)
-
                     // Fullscreen Sub-controls Row: Equalizer on Left, Provider Switcher in Center, Sync [-][+] Pill on Right
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
                     ) {
                         val subBtnShape = if (isEditorial) RoundedCornerShape(8.dp) else CircleShape
                         val pillContainerShape = if (isEditorial) RoundedCornerShape(8.dp) else RoundedCornerShape(50)
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(40.dp)
                                 .clip(subBtnShape)
                                 .background(fullLyricsFgColor.copy(alpha = 0.08f))
-                                .border(1.dp, fullLyricsFgColor.copy(alpha = 0.16f), subBtnShape)
                                 .clickable {
                                     state.collapseSoft()
                                     navController.navigate("equalizer")
@@ -1847,13 +1834,12 @@ fun BottomSheetPlayer(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .clip(pillContainerShape)
-                                .background(fullLyricsFgColor.copy(alpha = 0.05f))
-                                .border(1.dp, fullLyricsFgColor.copy(alpha = 0.16f), pillContainerShape)
+                                .background(fullLyricsFgColor.copy(alpha = 0.08f))
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(32.dp)
                                     .clip(subBtnShape)
                                     .background(fullLyricsFgColor.copy(alpha = 0.10f))
                                     .clickable { stepLyricsByLine(-1) },
@@ -1868,7 +1854,7 @@ fun BottomSheetPlayer(
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(32.dp)
                                     .clip(subBtnShape)
                                     .background(fullLyricsFgColor.copy(alpha = 0.10f))
                                     .clickable { stepLyricsByLine(1) },
@@ -1898,7 +1884,7 @@ fun BottomSheetPlayer(
                     }
                 }
             } else {
-                // MODE 1 & 2: NORMAL FULL PLAYER (Cover Mode & Inline Lyrics Card Mode)
+                // MODE 1 & 2: NORMAL FULL PLAYER (Cover Mode & Borderless Inline Lyrics Mode)
                 when (LocalConfiguration.current.orientation) {
                     Configuration.ORIENTATION_LANDSCAPE -> {
                         val density = LocalDensity.current
@@ -1983,7 +1969,7 @@ fun BottomSheetPlayer(
                                 .padding(bottom = 16.dp)
                                 .animateContentSize(),
                         ) {
-                            // 1. TOP HEADER BAR (Matching Screenshots 1 & 2)
+                            // 1. TOP HEADER BAR
                             val subtitleText = remember(mediaMetadata, queueTitle) {
                                 val artistsText = mediaMetadata?.artists?.joinToString { it.name }.orEmpty()
                                 when {
@@ -1992,12 +1978,24 @@ fun BottomSheetPlayer(
                                     else -> mediaMetadata?.album?.title.orEmpty()
                                 }
                             }
+                            val headerMainText = remember(showInlineLyrics, mediaMetadata?.title, subtitleText) {
+                                val title = mediaMetadata?.title.orEmpty()
+                                if (showInlineLyrics && title.isNotBlank()) {
+                                    if (subtitleText.isNotBlank() && !subtitleText.equals(title, ignoreCase = true)) {
+                                        "$title • $subtitleText"
+                                    } else {
+                                        title
+                                    }
+                                } else {
+                                    subtitleText
+                                }
+                            }
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
                             ) {
                                 // Left: Collapse Down Chevron (v)
                                 IconButton(
@@ -2012,13 +2010,14 @@ fun BottomSheetPlayer(
                                     )
                                 }
 
-                                // Spacer to balance right side (since right side has 2 icons: Equalizer + 3-dot)
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(38.dp))
 
-                                // Center: "SEDANG DIPUTAR" + Artist/Context Subtitle
+                                // Center: "SEDANG DIPUTAR" + Artist (Cover tab) or Song Title • Artist (Lyrics tab)
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 6.dp)
                                 ) {
                                     Text(
                                         text = if (listenTogetherRoleState?.value != RoomRole.NONE && listenTogetherRoleState?.value != null) {
@@ -2026,42 +2025,49 @@ fun BottomSheetPlayer(
                                         } else {
                                             "SEDANG DIPUTAR"
                                         },
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         letterSpacing = 1.6.sp,
-                                        color = TextBackgroundColor.copy(alpha = 0.62f),
+                                        color = TextBackgroundColor.copy(alpha = 0.58f),
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (subtitleText.isNotBlank()) {
+                                    if (headerMainText.isNotBlank()) {
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = subtitleText,
+                                            text = headerMainText,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = TextBackgroundColor,
                                             maxLines = 1,
                                             softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Clip,
+                                            modifier = Modifier.basicMarquee(
+                                                iterations = Int.MAX_VALUE,
+                                                initialDelayMillis = 2200,
+                                                spacing = MarqueeSpacing(36.dp),
+                                                velocity = 28.dp
+                                            )
                                         )
                                     }
                                 }
 
-                                // Right: Sleep Timer button + Circular Equalizer button + Top-right 3-dot Menu button (⋮)
+                                // Right: Borderless Sleep Timer button + Borderless Equalizer button + Top-right 3-dot Menu button (⋮)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     val isSleepTimerActive = playerConnection.service.sleepTimer.isActive
                                     val isSleepFading = playerConnection.service.sleepTimer.isFadingOut
                                     val topBtnShape = if (isEditorial) RoundedCornerShape(8.dp) else CircleShape
                                     Box(
                                         modifier = Modifier
-                                            .size(38.dp)
-                                            .crystalLiquidGlassPill(
-                                                isSelected = isSleepTimerActive,
-                                                shape = topBtnShape
+                                            .size(36.dp)
+                                            .clip(topBtnShape)
+                                            .background(
+                                                if (isSleepTimerActive) TextBackgroundColor.copy(alpha = 0.18f)
+                                                else TextBackgroundColor.copy(alpha = 0.08f)
                                             )
                                             .clickable { showSleepTimerDialog = true },
                                         contentAlignment = Alignment.Center
@@ -2074,19 +2080,17 @@ fun BottomSheetPlayer(
                                             tint = if (isSleepTimerActive) {
                                                 if (isEditorial) iconButtonColor else MaterialTheme.colorScheme.primary
                                             } else {
-                                                TextBackgroundColor
+                                                TextBackgroundColor.copy(alpha = 0.9f)
                                             },
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(17.dp)
                                         )
                                     }
 
                                     Box(
                                         modifier = Modifier
-                                            .size(38.dp)
-                                            .crystalLiquidGlassPill(
-                                                isSelected = false,
-                                                shape = topBtnShape
-                                            )
+                                            .size(36.dp)
+                                            .clip(topBtnShape)
+                                            .background(TextBackgroundColor.copy(alpha = 0.08f))
                                             .clickable {
                                                 state.collapseSoft()
                                                 navController.navigate("equalizer")
@@ -2096,8 +2100,8 @@ fun BottomSheetPlayer(
                                         Icon(
                                             painter = painterResource(R.drawable.graphic_eq),
                                             contentDescription = stringResource(R.string.equalizer),
-                                            tint = TextBackgroundColor,
-                                            modifier = Modifier.size(19.dp)
+                                            tint = TextBackgroundColor.copy(alpha = 0.9f),
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
 
@@ -2105,49 +2109,58 @@ fun BottomSheetPlayer(
                                         onClick = {
                                             mediaMetadata?.let { openPlayerMoreMenu(it) }
                                         },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(32.dp)
                                     ) {
                                         Icon(
                                             painter = painterResource(R.drawable.more_vert),
                                             contentDescription = stringResource(R.string.more_options),
                                             tint = TextBackgroundColor,
-                                            modifier = Modifier.size(22.dp)
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
 
-                            // 2. SEGMENTED PILL SWITCHER: Cover | Lirik
+                            // 2. COMPACT BORDERLESS SEGMENTED PILL SWITCHER: Cover | Lirik
                             val isLyricsTabSelected = showInlineLyrics
                             val isCoverTabSelected = !isLyricsTabSelected
-                            val selectedTabFgColor = if (isEditorial) iconButtonColor else TextBackgroundColor
-                            val unselectedTabFgColor = TextBackgroundColor.copy(alpha = 0.68f)
+                            val activeSegmentBg = if (isEditorial) {
+                                textButtonColor
+                            } else if (useDarkTheme || isCanvasActive) {
+                                Color(0xFF432C7A)
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                            val selectedTabFgColor = if (isEditorial) {
+                                iconButtonColor
+                            } else if (useDarkTheme || isCanvasActive) {
+                                Color.White
+                            } else {
+                                MaterialTheme.colorScheme.onPrimary
+                            }
+                            val unselectedTabFgColor = TextBackgroundColor.copy(alpha = 0.62f)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .crystalLiquidGlassSurface(shape = RoundedCornerShape(50), isHighlighted = false)
-                                    .padding(4.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(TextBackgroundColor.copy(alpha = 0.07f))
+                                    .padding(3.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .then(
-                                            if (isCoverTabSelected) {
-                                                Modifier.crystalLiquidGlassPill(isSelected = true, shape = RoundedCornerShape(50))
-                                            } else {
-                                                Modifier.clip(RoundedCornerShape(50))
-                                            }
-                                        )
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (isCoverTabSelected) activeSegmentBg else Color.Transparent)
                                         .clickable {
                                             onShowInlineLyricsChange(false)
                                         }
-                                        .padding(horizontal = 22.dp, vertical = 7.dp),
+                                        .padding(horizontal = 18.dp, vertical = 5.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = "Cover",
-                                        fontSize = 13.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = if (isCoverTabSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isCoverTabSelected) selectedTabFgColor else unselectedTabFgColor
                                     )
@@ -2155,31 +2168,26 @@ fun BottomSheetPlayer(
 
                                 Box(
                                     modifier = Modifier
-                                        .then(
-                                            if (isLyricsTabSelected) {
-                                                Modifier.crystalLiquidGlassPill(isSelected = true, shape = RoundedCornerShape(50))
-                                            } else {
-                                                Modifier.clip(RoundedCornerShape(50))
-                                            }
-                                        )
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (isLyricsTabSelected) activeSegmentBg else Color.Transparent)
                                         .clickable {
                                             onShowInlineLyricsChange(true)
                                         }
-                                        .padding(horizontal = 22.dp, vertical = 7.dp),
+                                        .padding(horizontal = 18.dp, vertical = 5.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = "Lirik",
-                                        fontSize = 13.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = if (isLyricsTabSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isLyricsTabSelected) selectedTabFgColor else unselectedTabFgColor
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
-                            // 3. CENTER CONTENT AREA (Cover with [|] Lirik pill OR Inline Lyrics Card)
+                            // 3. CENTER CONTENT AREA (Cover OR Full-Bleed Borderless Inline Lyrics View)
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -2197,117 +2205,253 @@ fun BottomSheetPlayer(
                                 ) { showLyricsCard ->
                                     if (showLyricsCard && mediaMetadata != null) {
                                         val meta = mediaMetadata!!
-                                        val cardFgColor = TextBackgroundColor
-                                        val cardPillShape = if (isEditorial) RoundedCornerShape(8.dp) else RoundedCornerShape(50)
-                                        val cardBtnShape = if (isEditorial) RoundedCornerShape(6.dp) else CircleShape
-                                        // INLINE LYRICS CARD
+                                        val lyricsFgColor = TextBackgroundColor
+                                        val pillShape = if (isEditorial) RoundedCornerShape(10.dp) else RoundedCornerShape(50)
+                                        val pillBgColor = lyricsFgColor.copy(alpha = 0.08f)
+
+                                        // BORDERLESS FULL-BLEED LYRICS VIEW (Matching User Reference Design)
+                                        var expandSyncStepper by rememberSaveable { mutableStateOf(false) }
                                         Column(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(horizontal = PlayerHorizontalPadding, vertical = 4.dp)
-                                                .crystalLiquidGlassSurface(shape = RoundedCornerShape(26.dp), isHighlighted = true)
+                                            modifier = Modifier.fillMaxSize()
                                         ) {
-                                            // Card Header: Small Album Art + Title/Artist on Left | [|] Cover pill + Lyrics 3-dot on Right
+                                            // Top Action Row: Mini Album Art on Left + [Sync] + [Ganti Provider] + Pinned [⋮ Lyrics Menu] on Right
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)
+                                                    .padding(horizontal = 24.dp, vertical = 6.dp)
                                             ) {
+                                                // Mini Album Cover (46.dp, rounded 12.dp — tap to switch back to Cover)
                                                 if (hidePlayerThumbnail) {
                                                     Box(
                                                         modifier = Modifier
-                                                            .size(42.dp)
-                                                            .clip(RoundedCornerShape(if (isEditorial) 6.dp else 10.dp))
-                                                            .background(cardFgColor.copy(alpha = 0.1f)),
+                                                            .size(46.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .background(pillBgColor)
+                                                            .clickable { onShowInlineLyricsChange(false) },
                                                         contentAlignment = Alignment.Center
                                                     ) {
                                                         Icon(
                                                             painter = painterResource(R.drawable.music_note),
-                                                            contentDescription = null,
-                                                            tint = cardFgColor,
-                                                            modifier = Modifier.size(20.dp)
+                                                            contentDescription = "Cover",
+                                                            tint = lyricsFgColor,
+                                                            modifier = Modifier.size(22.dp)
                                                         )
                                                     }
                                                 } else {
                                                     AsyncImage(
                                                         model = resolveArtworkUrl(meta.thumbnailUrl?.toHighQualityThumbnail(), meta.id),
-                                                        contentDescription = null,
+                                                        contentDescription = "Cover",
                                                         contentScale = if (cropAlbumArt) ContentScale.Crop else ContentScale.Fit,
                                                         modifier = Modifier
-                                                            .size(42.dp)
-                                                            .clip(RoundedCornerShape(if (isEditorial) 6.dp else 10.dp))
+                                                            .size(46.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .clickable { onShowInlineLyricsChange(false) }
                                                     )
                                                 }
 
-                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Spacer(modifier = Modifier.width(10.dp))
 
-                                                Column(
-                                                    modifier = Modifier.weight(1f)
-                                                ) {
-                                                    Text(
-                                                        text = meta.title,
-                                                        fontSize = 15.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = cardFgColor,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Clip,
-                                                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500, spacing = MarqueeSpacing(48.dp), velocity = 30.dp)
-                                                    )
-                                                    Text(
-                                                        text = meta.artists.joinToString { it.name },
-                                                        fontSize = 12.sp,
-                                                        color = cardFgColor.copy(alpha = 0.65f),
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-
-                                                Spacer(modifier = Modifier.width(8.dp))
-
-                                                // [|] Cover Pill Button
+                                                // Middle Scrollable Action Pills Row
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     modifier = Modifier
-                                                        .clip(cardPillShape)
-                                                        .background(cardFgColor.copy(alpha = 0.08f))
-                                                        .border(1.dp, cardFgColor.copy(alpha = 0.18f), cardPillShape)
-                                                        .clickable { onShowInlineLyricsChange(false) }
-                                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                        .weight(1f)
+                                                        .horizontalScroll(rememberScrollState())
                                                 ) {
-                                                    SplitCardIcon(tint = cardFgColor)
-                                                    Text(
-                                                        text = "Cover",
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = cardFgColor
-                                                    )
+                                                    // 1. [↻ Sync] Pill (tap to toggle inline -/+ line stepper & offset dialog)
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        modifier = Modifier
+                                                            .height(34.dp)
+                                                            .clip(pillShape)
+                                                            .background(pillBgColor)
+                                                            .animateContentSize()
+                                                            .padding(
+                                                                start = 11.dp,
+                                                                end = if (expandSyncStepper) 5.dp else 12.dp
+                                                            )
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                            modifier = Modifier.clickable {
+                                                                expandSyncStepper = !expandSyncStepper
+                                                            }
+                                                        ) {
+                                                            Icon(
+                                                                painter = painterResource(R.drawable.sync),
+                                                                contentDescription = "Sync Lirik",
+                                                                tint = lyricsFgColor.copy(alpha = 0.9f),
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                            Text(
+                                                                text = "Sync",
+                                                                fontSize = 12.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = lyricsFgColor.copy(alpha = 0.92f),
+                                                                maxLines = 1
+                                                            )
+                                                        }
+
+                                                        if (expandSyncStepper) {
+                                                            Spacer(modifier = Modifier.width(2.dp))
+
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(24.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(lyricsFgColor.copy(alpha = 0.12f))
+                                                                    .clickable { stepLyricsByLine(-1) },
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Text(
+                                                                    text = "−",
+                                                                    fontSize = 13.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = lyricsFgColor
+                                                                )
+                                                            }
+
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(24.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(lyricsFgColor.copy(alpha = 0.12f))
+                                                                    .clickable { stepLyricsByLine(1) },
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Text(
+                                                                    text = "+",
+                                                                    fontSize = 13.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = lyricsFgColor
+                                                                )
+                                                            }
+
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .clip(CircleShape)
+                                                                    .background(lyricsFgColor.copy(alpha = 0.12f))
+                                                                    .clickable {
+                                                                        bottomSheetPageState.show {
+                                                                            ShowOffsetDialog(
+                                                                                songProvider = { currentSong?.song }
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Text(
+                                                                    text = "ms",
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = lyricsFgColor
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
+                                                    // 2. [⇄ Ganti Provider] Pill
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        modifier = Modifier
+                                                            .height(34.dp)
+                                                            .clip(pillShape)
+                                                            .background(pillBgColor)
+                                                            .clickable { showLyricsProviderDialog = true }
+                                                            .padding(horizontal = 11.dp)
+                                                    ) {
+                                                        if (isSwitchingLyricsProvider) {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(13.dp),
+                                                                strokeWidth = 1.8.dp,
+                                                                color = lyricsFgColor
+                                                            )
+                                                        } else {
+                                                            ProviderSwapIcon(
+                                                                tint = lyricsFgColor.copy(alpha = 0.9f),
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = if (isSwitchingLyricsProvider) {
+                                                                "Memuat..."
+                                                            } else {
+                                                                "Ganti Provider"
+                                                            },
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = lyricsFgColor.copy(alpha = 0.92f),
+                                                            maxLines = 1
+                                                        )
+                                                    }
+
+                                                    // 3. Fullscreen Lyrics (⛶) & Favorite (♥) quick pills
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(CircleShape)
+                                                            .background(pillBgColor)
+                                                            .clickable { isFullScreen = true },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.fullscreen),
+                                                            contentDescription = "Lirik Penuh",
+                                                            tint = lyricsFgColor.copy(alpha = 0.88f),
+                                                            modifier = Modifier.size(17.dp)
+                                                        )
+                                                    }
+
+                                                    val isLiked = currentSong?.song?.liked == true
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(CircleShape)
+                                                            .background(
+                                                                if (isLiked) Color(0xFFFF4D67).copy(alpha = 0.18f)
+                                                                else pillBgColor
+                                                            )
+                                                            .clickable { playerConnection.toggleLike() },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(
+                                                                if (isLiked) R.drawable.favorite else R.drawable.favorite_border
+                                                            ),
+                                                            contentDescription = stringResource(R.string.like),
+                                                            tint = if (isLiked) Color(0xFFFF4D67) else lyricsFgColor.copy(alpha = 0.88f),
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
                                                 }
 
-                                                // Lyrics 3-dot Menu Button
-                                                IconButton(
-                                                    onClick = { openLyricsMenu() },
-                                                    modifier = Modifier.size(34.dp)
+                                                Spacer(modifier = Modifier.width(6.dp))
+
+                                                // Pinned Right: Lyrics 3-Dot Menu Button (⋮) — ALWAYS visible on screen
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(CircleShape)
+                                                        .background(pillBgColor)
+                                                        .clickable { openLyricsMenu() },
+                                                    contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
                                                         painter = painterResource(R.drawable.more_vert),
                                                         contentDescription = stringResource(R.string.more_options),
-                                                        tint = cardFgColor.copy(alpha = 0.8f),
-                                                        modifier = Modifier.size(18.dp)
+                                                        tint = lyricsFgColor.copy(alpha = 0.92f),
+                                                        modifier = Modifier.size(19.dp)
                                                     )
                                                 }
                                             }
 
-                                            HorizontalDivider(
-                                                color = cardFgColor.copy(alpha = 0.10f),
-                                                thickness = 1.dp,
-                                                modifier = Modifier.padding(horizontal = 16.dp)
-                                            )
-
-                                            // Scrollable Synced Lyrics inside Card
+                                            // Spacious Full-Bleed Synced Lyrics Body (no card border, no dividers)
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -2318,120 +2462,6 @@ fun BottomSheetPlayer(
                                                     showLyrics = true,
                                                     sliderPositionProvider = { sliderPosition }
                                                 )
-                                            }
-
-                                            HorizontalDivider(
-                                                color = cardFgColor.copy(alpha = 0.10f),
-                                                thickness = 1.dp,
-                                                modifier = Modifier.padding(horizontal = 16.dp)
-                                            )
-
-                                            // Card Footer: Sync [-][+] Pill on Left | Provider Switcher in Center | "Lirik Penuh" Pill on Right
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(54.dp)
-                                                    .padding(horizontal = 10.dp)
-                                            ) {
-                                                // Sync [-][+] Pill (steps backward/forward by 1 lyric line)
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                    modifier = Modifier
-                                                        .clip(cardPillShape)
-                                                        .background(cardFgColor.copy(alpha = 0.06f))
-                                                        .border(1.dp, cardFgColor.copy(alpha = 0.16f), cardPillShape)
-                                                        .padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "Sync",
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = cardFgColor.copy(alpha = 0.75f),
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        modifier = Modifier.clickable {
-                                                            bottomSheetPageState.show {
-                                                                ShowOffsetDialog(
-                                                                    songProvider = { currentSong?.song }
-                                                                )
-                                                            }
-                                                        }
-                                                    )
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(22.dp)
-                                                            .clip(cardBtnShape)
-                                                            .background(cardFgColor.copy(alpha = 0.12f))
-                                                            .clickable { stepLyricsByLine(-1) },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Text(
-                                                            text = "-",
-                                                            fontSize = 13.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = cardFgColor
-                                                        )
-                                                    }
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(22.dp)
-                                                            .clip(cardBtnShape)
-                                                            .background(cardFgColor.copy(alpha = 0.12f))
-                                                            .clickable { stepLyricsByLine(1) },
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Text(
-                                                            text = "+",
-                                                            fontSize = 13.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = cardFgColor
-                                                        )
-                                                    }
-                                                }
-
-                                                // Direct Lyrics Provider Switcher Pill (flexible center space, never overlaps neighbors)
-                                                Box(
-                                                    modifier = Modifier.weight(1f),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    com.nanzbeatles.nanas.ui.component.LyricsProviderQuickPill(
-                                                        activeProviderName = currentLyrics?.provider,
-                                                        preferredProvider = preferredLyricsProvider,
-                                                        isSwitching = isSwitchingLyricsProvider,
-                                                        switchingToName = switchingLyricsProviderName,
-                                                        onClick = { showLyricsProviderDialog = true }
-                                                    )
-                                                }
-
-                                                // "Lirik Penuh" Pill Button
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                    modifier = Modifier
-                                                        .clip(cardPillShape)
-                                                        .background(cardFgColor.copy(alpha = 0.08f))
-                                                        .border(1.dp, cardFgColor.copy(alpha = 0.18f), cardPillShape)
-                                                        .clickable { isFullScreen = true }
-                                                        .padding(horizontal = 9.dp, vertical = 6.dp)
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.fullscreen),
-                                                        contentDescription = "Lirik Penuh",
-                                                        tint = cardFgColor,
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                    Text(
-                                                        text = "Lirik Penuh",
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = cardFgColor,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                }
                                             }
                                         }
                                     } else {
@@ -2449,7 +2479,7 @@ fun BottomSheetPlayer(
                                                 isCanvasActive = isCanvasActive,
                                             )
 
-                                            // Floating "[|] Lirik" quick pill overlaid at bottom-right of cover
+                                            // Floating "[|] Lirik" quick pill overlaid at bottom-right of cover (borderless)
                                             val overlayPillShape = if (isEditorial) RoundedCornerShape(8.dp) else RoundedCornerShape(50)
                                             val overlayPillBg = if (isCanvasActive) {
                                                 Color.Black.copy(alpha = 0.56f)
@@ -2458,34 +2488,24 @@ fun BottomSheetPlayer(
                                             } else if (!useDarkTheme) {
                                                 Color.White.copy(alpha = 0.85f)
                                             } else {
-                                                Color.Black.copy(alpha = 0.68f)
-                                            }
-                                            val overlayPillBorder = if (isCanvasActive) {
-                                                Color.White.copy(alpha = 0.28f)
-                                            } else if (isEditorial) {
-                                                TextBackgroundColor.copy(alpha = 0.25f)
-                                            } else if (!useDarkTheme) {
-                                                Color.Black.copy(alpha = 0.15f)
-                                            } else {
-                                                Color.White.copy(alpha = 0.22f)
+                                                Color.Black.copy(alpha = 0.65f)
                                             }
                                             val overlayPillFg = TextBackgroundColor
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)
-                                                    .padding(end = PlayerHorizontalPadding + 16.dp, bottom = 22.dp)
+                                                    .padding(end = PlayerHorizontalPadding + 16.dp, bottom = 20.dp)
                                                     .clip(overlayPillShape)
                                                     .background(overlayPillBg)
-                                                    .border(1.dp, overlayPillBorder, overlayPillShape)
                                                     .clickable { onShowInlineLyricsChange(true) }
-                                                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                                             ) {
                                                 SplitCardIcon(tint = overlayPillFg)
                                                 Text(
                                                     text = "Lirik",
-                                                    fontSize = 12.sp,
+                                                    fontSize = 11.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = overlayPillFg
                                                 )
@@ -2495,7 +2515,7 @@ fun BottomSheetPlayer(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
                             mediaMetadata?.let {
                                 controlsContent(it)
@@ -2578,6 +2598,70 @@ private fun SplitCardIcon(
             end = Offset(size.width / 2f, size.height - strokeWidth),
             strokeWidth = strokeWidth,
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 1.5.dp.toPx()), 0f)
+        )
+    }
+}
+
+/**
+ * Custom dual horizontal swap arrows icon (`⇄`) matching the `Ganti Provider` button in the reference design.
+ */
+@Composable
+private fun ProviderSwapIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(15.dp)) {
+        val sw = 1.5.dp.toPx()
+        val w = size.width
+        val h = size.height
+        val topY = h * 0.30f
+        val botY = h * 0.70f
+        val head = w * 0.22f
+
+        // Top arrow pointing right (→)
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.14f, topY),
+            end = Offset(w * 0.86f, topY),
+            strokeWidth = sw,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.86f - head, topY - head * 0.8f),
+            end = Offset(w * 0.86f, topY),
+            strokeWidth = sw,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.86f - head, topY + head * 0.8f),
+            end = Offset(w * 0.86f, topY),
+            strokeWidth = sw,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+
+        // Bottom arrow pointing left (←)
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.86f, botY),
+            end = Offset(w * 0.14f, botY),
+            strokeWidth = sw,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.14f + head, botY - head * 0.8f),
+            end = Offset(w * 0.14f, botY),
+            strokeWidth = sw,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.14f + head, botY + head * 0.8f),
+            end = Offset(w * 0.14f, botY),
+            strokeWidth = sw,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
         )
     }
 }
@@ -2678,9 +2762,7 @@ fun InlineLyricsView(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(12.dp)),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         when {
@@ -2722,7 +2804,7 @@ fun InlineLyricsView(
                     if (!videoModeEnabled) {
                         Lyrics(
                             sliderPositionProvider = sliderPositionProvider,
-                            modifier = Modifier.padding(horizontal = 8.dp),
+                            modifier = Modifier.fillMaxSize(),
                             showLyrics = showLyrics,
                         )
                     }

@@ -85,17 +85,35 @@ class PosterViewModel @Inject constructor(
     // ------------------------------------------------------------------ mode
     var mode by mutableStateOf(PosterMode.COLLAGE)
         private set
+    var isFotoLiveMode by mutableStateOf(false)
+        private set
+    var mode2CardTheme by mutableStateOf(Mode2CardTheme.DEFAULT_ACRYLIC)
+    var fotoLiveAnimMode by mutableStateOf(FotoLiveAnimMode.WAVE_AND_FLIP)
     var sparkle by mutableStateOf(true)
+    /** Efek pancaran cahaya (shine) diagonal dari bawah-kiri menuju kanan-atas pada poster & kartu. */
+    var posterShine by mutableStateOf(true)
 
     val minSongs: Int get() = if (mode == PosterMode.PHOTO3D) 1 else PosterMetrics.SONG_COUNT
     val hasMaxSongs: Boolean get() = mode != PosterMode.PHOTO3D
     val maxSongs: Int get() = if (mode == PosterMode.PHOTO3D) Int.MAX_VALUE else PosterMetrics.SONG_COUNT
     val maxPhotos: Int get() = if (mode == PosterMode.PHOTO3D) 1 else PosterMetrics.MAX_PHOTOS
 
-    /** Pilih mode. Ganti mode = mulai dari awal supaya data dua mode tidak bercampur. */
-    fun selectMode(value: PosterMode) {
-        if (value != mode) {
+    /** Pilih mode. Ganti mode = mulai dari awal supaya data antar mode tidak bercampur. */
+    fun selectMode(
+        value: PosterMode,
+        fotoLive: Boolean = false,
+        cardTheme: Mode2CardTheme = mode2CardTheme,
+        animMode: FotoLiveAnimMode = fotoLiveAnimMode,
+    ) {
+        if (value == PosterMode.PHOTO3D) {
+            mode2CardTheme = cardTheme
+            if (fotoLive) {
+                fotoLiveAnimMode = animMode
+            }
+        }
+        if (value != mode || fotoLive != isFotoLiveMode) {
             mode = value
+            isFotoLiveMode = (value == PosterMode.PHOTO3D && fotoLive)
             selectedSongs.clear()
             cards = emptyList()
             photos.clear()
@@ -108,7 +126,7 @@ class PosterViewModel @Inject constructor(
             layoutSignature = ""
             historyVersion++
         }
-        // Mode 2 default mengikuti rasio asli foto (dan bebas diganti ke resolusi/rasio apa pun); Mode 1 default ke Poster
+        // Mode 2 (termasuk FotoLive) default menggunakan rasio & resolusi Asli Foto; Mode 1 default Poster
         aspect = if (value == PosterMode.PHOTO3D) PosterAspect.ORIGINAL else PosterAspect.COLLAGE
         loadPlaylistSongsIfNeeded()
         step = PosterStep.SONGS
@@ -252,11 +270,24 @@ class PosterViewModel @Inject constructor(
             val built = withContext(Dispatchers.IO) {
                 songs.mapIndexed { i, s ->
                     val cover = loadCover(s.thumbnailUrl)
+                    val frosted = if (cover != null) {
+                        try {
+                            PosterBlur.blur(cover, 0.62f)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else null
+                    val autoCol = if (mode == PosterMode.PHOTO3D) {
+                        PosterColors.autoCardColor(cover)
+                    } else {
+                        0xFF141519.toInt()
+                    }
                     PosterCardData(
                         song = s,
                         cover = cover,
-                        autoColor = 0xFF141519.toInt(),
+                        autoColor = autoCol,
                         progress = defaults[i % defaults.size],
+                        blurredCover = frosted,
                     )
                 }
             }
@@ -998,6 +1029,118 @@ class PosterViewModel @Inject constructor(
             } else {
                 PosterSaveResult.Failed(msg.ifBlank { "Gagal menyimpan poster" })
             }
+        }
+    }
+
+    /**
+     * Siapkan kanvas Mode 2 untuk fitur Foto Live (3,2 detik • 30fps • resolusi gambar asli):
+     * - Mempertahankan rasio & resolusi foto asli (PosterAspect.ORIGINAL) atau rasio pilihan user
+     * - Memastikan urutan layer: Latar Belakang (paling belakang) -> Kartu Musik (tengah) -> Karakter/Pria (paling depan)
+     *   agar kartu melintas di belakang karakter dan frame terakhir tetap 100% identik dengan poster.
+     */
+    fun prepareLivePhotoMode2() {
+        if (mode != PosterMode.PHOTO3D) return
+        val bgs = elements.filter { it.kind == ElementKind.BACKGROUND }
+        val cardsList = elements.filter { it.kind == ElementKind.CARD }
+        val cutoutsList = elements.filter { it.kind == ElementKind.CUTOUT }
+        val stickersList = elements.filter { it.kind == ElementKind.STICKER }
+        val ordered = bgs + cardsList + cutoutsList + stickersList
+        if (ordered.map { it.id } != elements.map { it.id }) {
+            elements = ordered
+        }
+    }
+
+    /**
+     * Mengembalikan resolusi piksel asli foto `(width, height)` untuk ekspor Foto Live / Motion Photo (.jpg).
+     * Jika rasio kanvas adalah `PosterAspect.ORIGINAL`, menggunakan persis dimensi piksel foto asli yang diunggah.
+     */
+    fun targetExportResolution(): Pair<Int, Int> {
+        val refBmp = if (mode == PosterMode.PHOTO3D) {
+            customMode2Bg ?: readyPhotos.firstOrNull()?.original
+        } else {
+            bgBlurred.firstOrNull() ?: readyPhotos.firstOrNull()?.original
+        }
+        val origW = refBmp?.width?.takeIf { it > 0 } ?: 1080
+        val origH = refBmp?.height?.takeIf { it > 0 } ?: 1350
+        if (aspect == PosterAspect.ORIGINAL) {
+            return origW.coerceAtLeast(320) to origH.coerceAtLeast(320)
+        }
+        val r = effectiveAspectRatio.coerceIn(0.35f, 2.4f)
+        val maxSide = max(origW, origH).coerceAtLeast(720)
+        return if (r <= 1f) {
+            val h = maxSide
+            val w = (h * r).toInt().coerceAtLeast(320)
+            w to h
+        } else {
+            val w = maxSide
+            val h = (w / r).toInt().coerceAtLeast(320)
+            w to h
+        }
+    }
+
+    fun createTempLivePhotoFile(): File {
+        val dir = File(context.cacheDir, "images").apply { mkdirs() }
+        return File(dir, "MVIMG_Beatles_${System.currentTimeMillis()}.jpg")
+    }
+
+    fun shareLivePhotoFile(file: File): Uri? {
+        return try {
+            FileProvider.getUriForFile(context, "${context.packageName}.FileProvider", file)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveLivePhotoFile(file: File, onDone: (PosterSaveResult) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { writeMotionPhotoToGallery(file) }
+            onDone(result)
+        }
+    }
+
+    private fun writeMotionPhotoToGallery(motionJpegFile: File): PosterSaveResult {
+        if (!motionJpegFile.exists() || motionJpegFile.length() <= 0L) {
+            return PosterSaveResult.Failed("File Foto Live tidak ditemukan")
+        }
+        val name = "MVIMG_Beatles_${System.currentTimeMillis()}"
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.jpg")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Beatles")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return PosterSaveResult.Failed("Gagal membuat file Foto Live di galeri")
+                resolver.openOutputStream(uri)?.use { out ->
+                    motionJpegFile.inputStream().use { input ->
+                        input.copyTo(out)
+                    }
+                } ?: return PosterSaveResult.Failed("Gagal membuka file tujuan Foto Live")
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                PosterSaveResult.Success("Pictures/Beatles ($name.jpg • Foto Live / Motion Photo)")
+            } else {
+                val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!granted) return PosterSaveResult.NeedsPermission
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    "Beatles"
+                ).apply { mkdirs() }
+                val outFile = File(dir, "$name.jpg")
+                motionJpegFile.copyTo(outFile, overwrite = true)
+                android.media.MediaScannerConnection.scanFile(
+                    context, arrayOf(outFile.absolutePath), arrayOf("image/jpeg"), null
+                )
+                PosterSaveResult.Success("Pictures/Beatles ($name.jpg • Foto Live / Motion Photo)")
+            }
+        } catch (e: Exception) {
+            PosterSaveResult.Failed(e.message?.ifBlank { null } ?: "Gagal menyimpan Foto Live")
         }
     }
 

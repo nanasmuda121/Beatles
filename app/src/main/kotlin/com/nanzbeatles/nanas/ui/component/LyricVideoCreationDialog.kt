@@ -108,6 +108,7 @@ import android.content.Context
 import androidx.compose.ui.graphics.asImageBitmap
 import com.nanzbeatles.nanas.eq.data.EQProfileRepository
 import com.nanzbeatles.nanas.lyricvideo.AudioAmplitudeAnalyzer
+import com.nanzbeatles.nanas.lyricvideo.CyberOrbitStyleRenderer
 import com.nanzbeatles.nanas.lyricvideo.LyricVideoRenderer
 import com.nanzbeatles.nanas.lyricvideo.LyricVideoShareUtils
 import com.nanzbeatles.nanas.lyricvideo.QrBarcodeGenerator
@@ -198,7 +199,7 @@ fun LyricVideoCreationDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var isAudioPreviewPlaying by remember { mutableStateOf(false) }
-    var cardStyle by rememberEnumPreference(VideoLyricsCardStyleKey, VideoLyricsCardStyle.KASET)
+    var cardStyle by rememberEnumPreference(VideoLyricsCardStyleKey, VideoLyricsCardStyle.CYBER_ORBIT)
     var effectStyle by rememberEnumPreference(VideoLyricsEffectStyleKey, VideoLyricsEffectStyle.KINETIC_SHAKE)
     var floatAnimation by rememberEnumPreference(VideoLyricsFloatAnimationKey, VideoLyricsFloatAnimation.AUTO_CINEMATIC)
     var hideInactiveLyrics by rememberPreference(VideoLyricsHideInactiveKey, defaultValue = false)
@@ -244,12 +245,34 @@ fun LyricVideoCreationDialog(
         previewRenderer.setCoverBitmap(coverBitmap)
     }
 
+    // For Cyber Orbit HUD style, the user's chosen `startTimeSec` is the exact moment the 3D Player Card appears.
+    // The 1.6s HUD Radar Intro before the card pulls audio from before `startTimeSec` and adds to the total duration.
+    val userStartMs = (startTimeSec * 1000L).toLong()
+    val userEndMs = (endTimeSec * 1000L).toLong().coerceAtLeast(userStartMs + 1000L)
+    val preCardIntroMs = if (cardStyle == VideoLyricsCardStyle.CYBER_ORBIT) {
+        minOf(CyberOrbitStyleRenderer.PRE_CARD_INTRO_DURATION_MS, userStartMs)
+    } else {
+        0L
+    }
+    val effectiveClipStartMs = (userStartMs - preCardIntroMs).coerceAtLeast(0L)
+    val effectiveClipEndMs = if (cardStyle == VideoLyricsCardStyle.CYBER_ORBIT &&
+        userStartMs < CyberOrbitStyleRenderer.PRE_CARD_INTRO_DURATION_MS
+    ) {
+        minOf(
+            songDurationSec.toLong() * 1000L,
+            userEndMs + (CyberOrbitStyleRenderer.PRE_CARD_INTRO_DURATION_MS - preCardIntroMs)
+        )
+    } else {
+        userEndMs
+    }
+    val effectiveClipDurationMs = (effectiveClipEndMs - effectiveClipStartMs).coerceAtLeast(1000L)
+
     // Real-audio sub-bass amplitudes pre-analyzed for 100% bass-accurate live preview
     var previewAmplitudes by remember { mutableStateOf<FloatArray?>(null) }
 
-    LaunchedEffect(mediaMetadata.id, startTimeSec, endTimeSec, activeAudioStyle, activeEqTag) {
-        val startMs = (startTimeSec * 1000L).toLong()
-        val durMs = ((endTimeSec - startTimeSec) * 1000L).toLong().coerceAtLeast(1000L)
+    LaunchedEffect(mediaMetadata.id, effectiveClipStartMs, effectiveClipDurationMs, activeAudioStyle, activeEqTag) {
+        val startMs = effectiveClipStartMs
+        val durMs = effectiveClipDurationMs
         previewRenderer.clipStartTimeMs = startMs
         // Debounce slider drag slightly before analyzing audio segment
         delay(220L)
@@ -281,12 +304,12 @@ fun LyricVideoCreationDialog(
         }
     }
 
-    var previewClockMs by remember { mutableLongStateOf((initialStartSec * 1000L).toLong()) }
+    var previewClockMs by remember { mutableLongStateOf(effectiveClipStartMs) }
 
-    LaunchedEffect(startTimeSec, endTimeSec, isAudioPreviewPlaying, isGenerating, activeAudioStyle) {
+    LaunchedEffect(effectiveClipStartMs, effectiveClipEndMs, isAudioPreviewPlaying, isGenerating, activeAudioStyle) {
         if (!isAudioPreviewPlaying && !isGenerating) {
-            val startMs = (startTimeSec * 1000L).toLong()
-            val endMs = (endTimeSec * 1000L).toLong().coerceAtLeast(startMs + 3000L)
+            val startMs = effectiveClipStartMs
+            val endMs = effectiveClipEndMs.coerceAtLeast(startMs + 3000L)
             previewClockMs = startMs
             val stepMs = (33f * activeAudioStyle.speed).toLong().coerceAtLeast(10L)
             while (!isAudioPreviewPlaying && !isGenerating) {
@@ -297,10 +320,10 @@ fun LyricVideoCreationDialog(
         }
     }
 
-    LaunchedEffect(isAudioPreviewPlaying, startTimeSec, endTimeSec) {
+    LaunchedEffect(isAudioPreviewPlaying, effectiveClipStartMs, effectiveClipEndMs) {
         if (isAudioPreviewPlaying) {
-            val startMs = (startTimeSec * 1000L).toLong()
-            val endMs = (endTimeSec * 1000L).toLong()
+            val startMs = effectiveClipStartMs
+            val endMs = effectiveClipEndMs
             delay(100L)
             while (isAudioPreviewPlaying) {
                 val player = playerConnection?.player ?: break
@@ -514,7 +537,7 @@ fun LyricVideoCreationDialog(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Resolusi 720p HD • ${(endTimeSec - startTimeSec).toInt().coerceAtLeast(1)} detik",
+                                text = "Resolusi 720p HD • ${(effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)} detik",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -980,11 +1003,12 @@ fun LyricVideoCreationDialog(
                                         VideoLyricsCardStyle.KASET -> "CD Kaset"
                                         VideoLyricsCardStyle.NORMAL -> "Kartu Album"
                                         VideoLyricsCardStyle.LYRICS_CODE -> "LyricsCode Style"
+                                        VideoLyricsCardStyle.CYBER_ORBIT -> "Cyber Orbit HUD"
                                     }
-                                    val renderStyleSummary = if (cardStyle == VideoLyricsCardStyle.LYRICS_CODE) {
-                                        "LyricsCode Style • Dark IDE Neon"
-                                    } else {
-                                        "$effectLabel • $cardLabel"
+                                    val renderStyleSummary = when (cardStyle) {
+                                        VideoLyricsCardStyle.LYRICS_CODE -> "LyricsCode Style • Dark IDE Neon"
+                                        VideoLyricsCardStyle.CYBER_ORBIT -> "Cyber Orbit HUD • 3D Grid & RGB Glitch"
+                                        else -> "$effectLabel • $cardLabel"
                                     }
                                     Text(
                                         text = renderStyleSummary,
@@ -1067,7 +1091,7 @@ fun LyricVideoCreationDialog(
                                 snowEnabled = snowEnabled,
                                 waveAmplitudeScale = waveAmplitudePercent / 100f,
                                 waveSpeedScale = waveSpeedPercent / 100f,
-                                clipStartMs = (startTimeSec * 1000L).toLong(),
+                                clipStartMs = effectiveClipStartMs,
                                 previewTimeMs = previewClockMs,
                                 previewAmplitudes = previewAmplitudes,
                                 isPlaying = isAudioPreviewPlaying,
@@ -1089,7 +1113,7 @@ fun LyricVideoCreationDialog(
                                                     )
                                                 )
                                             }
-                                            player.seekTo((startTimeSec * 1000L).toLong())
+                                            player.seekTo(effectiveClipStartMs)
                                             player.play()
                                             isAudioPreviewPlaying = true
                                         }
@@ -1265,9 +1289,131 @@ fun LyricVideoCreationDialog(
                                     }
                                 }
 
+                                // Pilihan Style Baru: Cyber Orbit HUD Style (Persis Video Referensi)
+                                val isCyberOrbitSelected = cardStyle == VideoLyricsCardStyle.CYBER_ORBIT
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .testTag("style_cyber_orbit_card")
+                                        .clickable {
+                                            cardStyle = VideoLyricsCardStyle.CYBER_ORBIT
+                                            scope.launch {
+                                                context.dataStore.edit {
+                                                    it[VideoLyricsCardStyleKey] = VideoLyricsCardStyle.CYBER_ORBIT.name
+                                                }
+                                            }
+                                        },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isCyberOrbitSelected) {
+                                        Color(0xFF070C18)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isCyberOrbitSelected) 1.6.dp else 1.dp,
+                                        color = if (isCyberOrbitSelected) {
+                                            Color(0xFF33D9FF)
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        }
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (isCyberOrbitSelected) {
+                                                        Color(0xFF0E7490)
+                                                    } else {
+                                                        Color(0xFF151822)
+                                                    }
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.movie),
+                                                contentDescription = "Cyber Orbit HUD Style",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Cyber Orbit HUD",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isCyberOrbitSelected) {
+                                                        Color.White
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = Color(0xFF33D9FF).copy(alpha = 0.22f)
+                                                ) {
+                                                    Text(
+                                                        text = "NEW",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF47E1FF),
+                                                        fontSize = 9.sp,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "3D Grid • Orbit Player Card • RGB Glitch & Cyan Neon",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isCyberOrbitSelected) {
+                                                    Color(0xFF9EC5E8)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFF040710),
+                                            border = BorderStroke(
+                                                0.8.dp,
+                                                Color(0xFF33D9FF).copy(alpha = 0.45f)
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "HUD",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF47E1FF),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
                                 Spacer(Modifier.height(2.dp))
 
-                                if (cardStyle != VideoLyricsCardStyle.LYRICS_CODE) {
+                                if (cardStyle != VideoLyricsCardStyle.LYRICS_CODE &&
+                                    cardStyle != VideoLyricsCardStyle.CYBER_ORBIT
+                                ) {
                                     Text(
                                         text = "Efek Gerak & Animasi Lirik",
                                         style = MaterialTheme.typography.labelLarge,
@@ -1476,6 +1622,7 @@ fun LyricVideoCreationDialog(
                                 }
 
                                 if (cardStyle != VideoLyricsCardStyle.LYRICS_CODE &&
+                                    cardStyle != VideoLyricsCardStyle.CYBER_ORBIT &&
                                     (effectStyle == VideoLyricsEffectStyle.STATIC_CLASSIC ||
                                         effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT)
                                 ) {
@@ -1769,7 +1916,7 @@ fun LyricVideoCreationDialog(
                                 Text("Batal", fontWeight = FontWeight.Medium)
                             }
 
-                            val renderDurationSec = (endTimeSec - startTimeSec).toInt().coerceAtLeast(1)
+                            val renderDurationSec = (effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)
                             Button(
                                 onClick = {
                                     if (isAudioPreviewPlaying) {
@@ -1779,8 +1926,8 @@ fun LyricVideoCreationDialog(
                                     isGenerating = true
                                     errorMessage = null
 
-                                    val startPosMs = (startTimeSec * 1000L).toLong()
-                                    val durationMs = ((endTimeSec - startTimeSec) * 1000L).toLong().coerceAtLeast(1000L)
+                                    val startPosMs = effectiveClipStartMs
+                                    val durationMs = effectiveClipDurationMs
 
                                     val currentCardStyle = cardStyle
                                     val currentEffectStyle = effectStyle
