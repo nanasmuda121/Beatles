@@ -1604,7 +1604,7 @@ class MainActivity : ComponentActivity() {
             intent.action = null
         }
 
-        // 0. Beatles App links (https://beatles-app.gt.tc/play|album|playlist|artist or nanzbeatles://...)
+        // 0. Beatles App links (https://beatles-app.my.id/play|album|playlist|artist or nanzbeatles://...)
         val beatlesUri = com.nanzbeatles.nanas.utils.ShareLinks.extractBeatlesUrl(rawTarget)
             ?: runCatching { rawTarget.trim().toUri() }.getOrNull()
         val beatlesTarget = com.nanzbeatles.nanas.utils.ShareLinks.parseShareUri(beatlesUri)

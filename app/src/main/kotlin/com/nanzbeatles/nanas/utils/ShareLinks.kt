@@ -14,7 +14,7 @@ import androidx.core.net.toUri
 import com.nanzbeatles.nanas.R
 
 object ShareLinks {
-    const val BASE_URL = "https://beatles-app.gt.tc"
+    const val BASE_URL = "https://beatles-app.my.id"
     const val CUSTOM_SCHEME = "nanzbeatles"
     private val ID_REGEX = Regex("^[A-Za-z0-9_-]{3,80}$")
 
@@ -88,10 +88,10 @@ object ShareLinks {
     /**
      * Parses an incoming deep link or custom scheme URI into a [ShareTarget].
      * Supports:
-     * - https://beatles-app.gt.tc/play/{videoId}
-     * - https://beatles-app.gt.tc/album/{browseId}
-     * - https://beatles-app.gt.tc/playlist/{playlistId}
-     * - https://beatles-app.gt.tc/artist/{channelId}
+     * - https://beatles-app.my.id/play/{videoId}
+     * - https://beatles-app.my.id/album/{browseId}
+     * - https://beatles-app.my.id/playlist/{playlistId}
+     * - https://beatles-app.my.id/artist/{channelId}
      * - nanzbeatles://play/{videoId}
      * - nanzbeatles://album/{browseId}
      * - nanzbeatles://playlist/{playlistId}
@@ -104,7 +104,7 @@ object ShareLinks {
         val (type, id) = when (scheme) {
             "https", "http" -> {
                 val host = uri.host?.lowercase() ?: return null
-                if (host != "beatles-app.gt.tc" && host != "www.beatles-app.gt.tc") {
+                if (host != "beatles-app.my.id" && host != "www.beatles-app.my.id") {
                     return null
                 }
                 val segments = uri.pathSegments
@@ -133,11 +133,11 @@ object ShareLinks {
     }
 
     /**
-     * Extracts beatles-app.gt.tc URL from raw shared text if present (e.g. from ACTION_SEND).
+     * Extracts beatles-app.my.id URL from raw shared text if present (e.g. from ACTION_SEND).
      */
     fun extractBeatlesUrl(rawText: String?): Uri? {
         if (rawText.isNullOrBlank()) return null
-        val regex = Regex("https?://(?:www\\.)?beatles-app\\.gt\\.tc/(?:play|album|playlist|artist)/[A-Za-z0-9_-]+")
+        val regex = Regex("https?://(?:www\\.)?beatles-app\\.my\\.id/(?:play|album|playlist|artist)/[A-Za-z0-9_-]+")
         val match = regex.find(rawText) ?: return null
         return runCatching { match.value.toUri() }.getOrNull()
     }

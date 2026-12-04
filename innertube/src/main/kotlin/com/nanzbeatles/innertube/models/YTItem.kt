@@ -42,7 +42,7 @@ data class SongItem(
         get() = musicVideoType != null && musicVideoType != MUSIC_VIDEO_TYPE_ATV
 
     override val shareLink: String
-        get() = "https://beatles-app.gt.tc/play/$id"
+        get() = "https://beatles-app.my.id/play/$id"
 }
 
 data class AlbumItem(
@@ -56,7 +56,7 @@ data class AlbumItem(
     override val explicit: Boolean = false,
 ) : YTItem() {
     override val shareLink: String
-        get() = "https://beatles-app.gt.tc/album/${browseId.ifBlank { playlistId }}"
+        get() = "https://beatles-app.my.id/album/${browseId.ifBlank { playlistId }}"
 }
 
 data class PlaylistItem(
@@ -74,7 +74,7 @@ data class PlaylistItem(
     override val explicit: Boolean
         get() = false
     override val shareLink: String
-        get() = "https://beatles-app.gt.tc/playlist/${id.removePrefix("VL")}"
+        get() = "https://beatles-app.my.id/playlist/${id.removePrefix("VL")}"
 }
 
 data class ArtistItem(
@@ -90,7 +90,7 @@ data class ArtistItem(
     override val explicit: Boolean
         get() = false
     override val shareLink: String
-        get() = "https://beatles-app.gt.tc/artist/$id"
+        get() = "https://beatles-app.my.id/artist/$id"
 }
 
 data class PodcastItem(
@@ -108,7 +108,7 @@ data class PodcastItem(
     override val explicit: Boolean
         get() = false
     override val shareLink: String
-        get() = "https://beatles-app.gt.tc/playlist/${id.removePrefix("VL")}"
+        get() = "https://beatles-app.my.id/playlist/${id.removePrefix("VL")}"
 
     fun asPlaylistItem() = PlaylistItem(
         id = id,
@@ -138,7 +138,7 @@ data class EpisodeItem(
     val libraryRemoveToken: String? = null,
 ) : YTItem() {
     override val shareLink: String
-        get() = "https://beatles-app.gt.tc/play/$id"
+        get() = "https://beatles-app.my.id/play/$id"
 
     fun asSongItem() = SongItem(
         id = id,

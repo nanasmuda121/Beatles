@@ -262,7 +262,7 @@ object ShareUtils {
 
             // Modern footer with deep link
             val footerY = cardHeight - 80
-            val deepLink = "beatles-app.gt.tc/play/${songData.id}"
+            val deepLink = "beatles-app.my.id/play/${songData.id}"
 
             // Footer background bar
             val footerBgPaint = Paint().apply {
