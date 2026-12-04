@@ -84,6 +84,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -545,9 +546,88 @@ private fun PhotosStep(vm: PosterViewModel) {
         vm.photos.firstOrNull { it.error != null }?.error?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        if (loading) {
-            Text("Memproses pemisahan karakter presisi tinggi... mohon tunggu sebentar.", style = MaterialTheme.typography.bodySmall)
+        vm.photos.firstOrNull { !it.notice.isNullOrBlank() }?.notice?.let {
+            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
+        if (loading) {
+            val activeMsg = vm.photos.firstOrNull { it.status == SlotStatus.LOADING }?.statusMessage
+                ?: "Memproses pemisahan karakter presisi tinggi... mohon tunggu sebentar."
+            Text(activeMsg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        } else {
+            val engines = vm.photos.mapNotNull { it.engineLabel }.distinct()
+            if (engines.isNotEmpty()) {
+                Text(
+                    text = "Engine AI: ${engines.joinToString(", ")}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
+        var showRemoveBgDialog by remember { mutableStateOf(false) }
+        var keyDraft by remember(vm.removeBgApiKey) { mutableStateOf(vm.removeBgApiKey) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (vm.removeBgApiKey.isNotBlank()) {
+                    "remove.bg API aktif (${vm.removeBgApiKey.take(4)}••••)"
+                } else {
+                    "Mode tanpa API key (BRIA RMBG-1.4 / iLoveIMG / BiRefNet)"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = {
+                keyDraft = vm.removeBgApiKey
+                showRemoveBgDialog = true
+            }) {
+                Text(if (vm.removeBgApiKey.isNotBlank()) "Ubah API Key" else "API Key remove.bg")
+            }
+        }
+        if (showRemoveBgDialog) {
+            AlertDialog(
+                onDismissRequest = { showRemoveBgDialog = false },
+                title = { Text("API Key remove.bg (Opsional)") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Endpoint api.remove.bg mewajibkan API key. Biarkan kosong jika ingin tetap memakai AI gratis tanpa API key (BRIA RMBG-1.4, iLoveIMG & BiRefNet).",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        OutlinedTextField(
+                            value = keyDraft,
+                            onValueChange = { keyDraft = it },
+                            label = { Text("X-Api-Key remove.bg") },
+                            placeholder = { Text("Kosongkan untuk tanpa API key") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val changed = keyDraft.trim() != vm.removeBgApiKey
+                        vm.updateRemoveBgApiKey(keyDraft)
+                        showRemoveBgDialog = false
+                        if (changed && keyDraft.isNotBlank() && vm.photos.isNotEmpty()) {
+                            vm.photos.forEach { if (it.status != SlotStatus.LOADING) vm.retry(it) }
+                        }
+                    }) { Text("Simpan") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        vm.updateRemoveBgApiKey("")
+                        keyDraft = ""
+                        showRemoveBgDialog = false
+                    }) { Text("Hapus Key") }
+                },
+            )
+        }
+
         Button(
             onClick = {
                 vm.currentPhoto = 0
@@ -565,7 +645,7 @@ private fun PhotosStep(vm: PosterViewModel) {
 
 @Composable
 private fun CutoutStep(vm: PosterViewModel) {
-    val ready = vm.readyPhotos
+    val ready = vm.photos.filter { it.original != null }
     if (ready.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text("Belum ada foto yang siap. Kembali dan tambahkan foto.")
@@ -575,11 +655,12 @@ private fun CutoutStep(vm: PosterViewModel) {
     val index = vm.currentPhoto.coerceIn(0, ready.lastIndex)
     val slot = ready[index]
     val editor = slot.editor
+    val isReprocessing = slot.status == SlotStatus.LOADING
 
     var erase by remember(slot.id) { mutableStateOf(true) }
     var brushDp by remember(slot.id) { mutableFloatStateOf(28f) }
     var hardness by remember(slot.id) { mutableFloatStateOf(0.7f) }
-    var revision by remember(slot.id) { mutableIntStateOf(0) }
+    var revision by remember(slot.id, editor) { mutableIntStateOf(0) }
 
     Column(
         Modifier
@@ -623,6 +704,27 @@ private fun CutoutStep(vm: PosterViewModel) {
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            if (isReprocessing) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color(0xAA000000)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(16.dp),
+                    ) {
+                        CircularProgressIndicator(color = Color.White)
+                        Text(
+                            text = slot.statusMessage ?: "Memproses AI...",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
         }
 
         Column(
@@ -630,11 +732,34 @@ private fun CutoutStep(vm: PosterViewModel) {
                 .fillMaxWidth()
                 .padding(top = 8.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = slot.engineLabel?.let { "Diproses oleh: $it" } ?: "Belum diproses",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { vm.retry(slot) },
+                    enabled = !isReprocessing,
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Coba Ulang AI")
+                }
+            }
+            slot.notice?.let {
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(
                     checked = slot.keepOriginal,
                     onCheckedChange = { if (editor != null) slot.keepOriginal = it },
-                    enabled = editor != null,
+                    enabled = editor != null && !isReprocessing,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("Pakai foto asli (tanpa hapus background)", style = MaterialTheme.typography.bodyMedium)
@@ -651,17 +776,18 @@ private fun CutoutStep(vm: PosterViewModel) {
                     FilterChip(selected = !erase, onClick = { erase = false }, label = { Text("Pulihkan") })
                     IconButton(
                         onClick = { editor.undo(); revision++ },
-                        enabled = revision >= 0 && editor.canUndo,
+                        enabled = revision >= 0 && editor.canUndo && !isReprocessing,
                     ) { Icon(Icons.Rounded.Undo, contentDescription = "Undo") }
                     IconButton(
                         onClick = { editor.redo(); revision++ },
-                        enabled = revision >= 0 && editor.canRedo,
+                        enabled = revision >= 0 && editor.canRedo && !isReprocessing,
                     ) { Icon(Icons.Rounded.Redo, contentDescription = "Redo") }
                     IconButton(
                         onClick = {
                             editor.resetToAuto()
                             revision++
-                        }
+                        },
+                        enabled = !isReprocessing,
                     ) { Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset ke hasil otomatis") }
                 }
                 SliderRow("Ukuran kuas", brushDp, 8f..80f, onChange = { brushDp = it })
@@ -671,6 +797,7 @@ private fun CutoutStep(vm: PosterViewModel) {
 
         Button(
             onClick = { vm.finishCutouts() },
+            enabled = !isReprocessing,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),

@@ -44,6 +44,10 @@ android {
         val betterLyricsKey = localProperties.getProperty("BETTERLYRICS_API_KEY") ?: System.getenv("BETTERLYRICS_API_KEY") ?: ""
         buildConfigField("String", "BETTERLYRICS_API_KEY", "\"$betterLyricsKey\"")
 
+        // Optional Remove.bg API key from GitHub Secrets / local.properties
+        val removeBgKey = localProperties.getProperty("REMOVE_BG_API_KEY") ?: System.getenv("REMOVE_BG_API_KEY") ?: ""
+        buildConfigField("String", "REMOVE_BG_API_KEY", "\"$removeBgKey\"")
+
         // Discord application ID used for OAuth2 login and Rich Presence
         buildConfigField("Long", "DISCORD_APP_ID", "1450052823617372160L")
     }

@@ -203,6 +203,10 @@ object PosterMetrics {
 class PhotoSlot(val id: String, val uri: android.net.Uri) {
     var status by mutableStateOf(SlotStatus.LOADING)
     var error by mutableStateOf<String?>(null)
+    var notice by mutableStateOf<String?>(null)
+    var engineLabel by mutableStateOf<String?>(null)
+    var isCloudCutout by mutableStateOf(false)
+    var statusMessage by mutableStateOf<String?>(null)
     var original: Bitmap? = null
     var editor by mutableStateOf<CutoutEditor?>(null)
     var keepOriginal by mutableStateOf(false)

@@ -24,9 +24,14 @@ import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
+import androidx.datastore.preferences.core.edit
 import com.nanzbeatles.innertube.YouTube
 import com.nanzbeatles.innertube.utils.completed
+import com.nanzbeatles.nanas.BuildConfig
+import com.nanzbeatles.nanas.constants.RemoveBgApiKey
 import com.nanzbeatles.nanas.db.MusicDatabase
+import com.nanzbeatles.nanas.utils.dataStore
+import com.nanzbeatles.nanas.utils.get
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -326,7 +331,26 @@ class PosterViewModel @Inject constructor(
     var photoValidationMessage by mutableStateOf<String?>(null)
         private set
 
-    private val remover: BackgroundRemover = HybridBackgroundRemover()
+    var removeBgApiKey by mutableStateOf(
+        context.dataStore.get(RemoveBgApiKey, "").ifBlank { BuildConfig.REMOVE_BG_API_KEY }
+    )
+        private set
+
+    fun updateRemoveBgApiKey(newKey: String) {
+        val cleaned = newKey.trim()
+        removeBgApiKey = cleaned
+        viewModelScope.launch {
+            context.dataStore.edit { prefs ->
+                if (cleaned.isEmpty()) prefs.remove(RemoveBgApiKey)
+                else prefs[RemoveBgApiKey] = cleaned
+            }
+        }
+    }
+
+    private fun effectiveRemoveBgApiKey(): String =
+        removeBgApiKey.ifBlank { BuildConfig.REMOVE_BG_API_KEY }.trim()
+
+    private val remover: BackgroundRemover = HybridBackgroundRemover { effectiveRemoveBgApiKey() }
     private val processMutex = Mutex()
 
     fun addPhotos(uris: List<Uri>) {
@@ -349,24 +373,43 @@ class PosterViewModel @Inject constructor(
     private fun process(slot: PhotoSlot) {
         slot.status = SlotStatus.LOADING
         slot.error = null
+        slot.notice = null
+        slot.statusMessage = "Menyiapkan foto..."
         viewModelScope.launch {
             processMutex.withLock {
                 try {
-                    val original = PosterImageLoader.decode(context, slot.uri, 1280)
+                    val original = slot.original ?: PosterImageLoader.decode(context, slot.uri, 1280)
                     slot.original = original
                     try {
-                        slot.editor = CutoutEditor.create(original, remover)
+                        val outcome = CutoutEditor.create(
+                            original = original,
+                            remover = remover,
+                            onProgress = { msg -> slot.statusMessage = msg },
+                        )
+                        slot.editor = outcome.editor
+                        slot.engineLabel = outcome.engineLabel
+                        slot.isCloudCutout = outcome.isCloud
+                        slot.notice = outcome.notice
                         slot.keepOriginal = false
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
                     } catch (e: Throwable) {
                         slot.editor = null
+                        slot.engineLabel = null
+                        slot.isCloudCutout = false
                         slot.keepOriginal = false
                         slot.error = "Gagal memproses otomatis: ${e.message ?: "Error"}"
                     }
+                    slot.statusMessage = null
                     slot.status = SlotStatus.DONE
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (e: OutOfMemoryError) {
+                    slot.statusMessage = null
                     slot.status = SlotStatus.ERROR
                     slot.error = "Memori tidak cukup untuk foto ini. Coba foto yang lebih kecil."
                 } catch (e: Exception) {
+                    slot.statusMessage = null
                     slot.status = SlotStatus.ERROR
                     slot.error = e.message ?: "Foto gagal diproses"
                 }
