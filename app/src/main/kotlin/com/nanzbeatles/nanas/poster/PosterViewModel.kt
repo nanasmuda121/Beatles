@@ -25,11 +25,15 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
 import androidx.datastore.preferences.core.edit
+import androidx.media3.datasource.cache.SimpleCache
 import com.nanzbeatles.innertube.YouTube
 import com.nanzbeatles.innertube.utils.completed
 import com.nanzbeatles.nanas.BuildConfig
 import com.nanzbeatles.nanas.constants.RemoveBgApiKey
 import com.nanzbeatles.nanas.db.MusicDatabase
+import com.nanzbeatles.nanas.di.DownloadCache
+import com.nanzbeatles.nanas.di.PlayerCache
+import com.nanzbeatles.nanas.lyricvideo.LyricVideoShareUtils
 import com.nanzbeatles.nanas.utils.dataStore
 import com.nanzbeatles.nanas.utils.get
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -62,6 +66,8 @@ sealed interface PosterSaveResult {
 class PosterViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val database: MusicDatabase,
+    @DownloadCache private val downloadCache: SimpleCache,
+    @PlayerCache private val playerCache: SimpleCache,
 ) : ViewModel() {
 
     // ------------------------------------------------------------------ navigasi wizard
@@ -81,7 +87,11 @@ class PosterViewModel @Inject constructor(
             PosterStep.CUTOUT -> PosterStep.PHOTOS
             PosterStep.BACKGROUND -> PosterStep.CUTOUT
             PosterStep.EDITOR ->
-                if (mode == PosterMode.PHOTO3D) PosterStep.CUTOUT else PosterStep.BACKGROUND
+                when {
+                    mode != PosterMode.PHOTO3D -> PosterStep.BACKGROUND
+                    readyPhotos.isEmpty() -> PosterStep.PHOTOS
+                    else -> PosterStep.CUTOUT
+                }
         }
         step = prev
         return true
@@ -90,40 +100,58 @@ class PosterViewModel @Inject constructor(
     // ------------------------------------------------------------------ mode
     var mode by mutableStateOf(PosterMode.COLLAGE)
         private set
-    var isFotoLiveMode by mutableStateOf(false)
+    var outputFormat by mutableStateOf(PosterOutputFormat.PHOTO)
         private set
-    var mode2CardTheme by mutableStateOf(Mode2CardTheme.DEFAULT_ACRYLIC)
-    var fotoLiveAnimMode by mutableStateOf(FotoLiveAnimMode.WAVE_AND_FLIP)
+    val isFotoLiveMode: Boolean
+        get() = mode == PosterMode.PHOTO3D && outputFormat == PosterOutputFormat.FOTO_LIVE
+    val isVideoMode: Boolean
+        get() = mode == PosterMode.PHOTO3D && outputFormat == PosterOutputFormat.VIDEO
+
+    var mode2CardTheme by mutableStateOf(Mode2CardTheme.GLASSMORPHISM)
+    var fotoLiveAnimMode by mutableStateOf(FotoLiveAnimMode.WAVE)
     var sparkle by mutableStateOf(true)
-    /** Efek pancaran cahaya (shine) diagonal dari bawah-kiri menuju kanan-atas pada poster & kartu. */
+    /** Efek pancaran cahaya (shine) khusus di kartu kaca (tidak menutupi gambar/video background asli). */
     var posterShine by mutableStateOf(true)
+
+    // Pengaturan Video Poster (.MP4)
+    var videoAudioSource by mutableStateOf(VideoAudioSource.SONG)
+    var videoAudioSong by mutableStateOf<PosterSong?>(null)
+    var videoAudioStartSec by mutableFloatStateOf(0f)
+    var videoDurationSec by mutableIntStateOf(10)
 
     val minSongs: Int get() = if (mode == PosterMode.PHOTO3D) 1 else PosterMetrics.SONG_COUNT
     val hasMaxSongs: Boolean get() = mode != PosterMode.PHOTO3D
     val maxSongs: Int get() = if (mode == PosterMode.PHOTO3D) Int.MAX_VALUE else PosterMetrics.SONG_COUNT
     val maxPhotos: Int get() = if (mode == PosterMode.PHOTO3D) 1 else PosterMetrics.MAX_PHOTOS
 
-    /** Pilih mode. Ganti mode = mulai dari awal supaya data antar mode tidak bercampur. */
+    /** Pilih mode & format output (Foto / Foto Live / Video). */
     fun selectMode(
         value: PosterMode,
-        fotoLive: Boolean = false,
+        output: PosterOutputFormat = PosterOutputFormat.PHOTO,
         cardTheme: Mode2CardTheme = mode2CardTheme,
         animMode: FotoLiveAnimMode = fotoLiveAnimMode,
     ) {
+        val effectiveOutput = if (value == PosterMode.PHOTO3D) output else PosterOutputFormat.PHOTO
         if (value == PosterMode.PHOTO3D) {
             mode2CardTheme = cardTheme
-            if (fotoLive) {
+            if (effectiveOutput != PosterOutputFormat.PHOTO) {
                 fotoLiveAnimMode = animMode
             }
         }
-        if (value != mode || fotoLive != isFotoLiveMode) {
-            mode = value
-            isFotoLiveMode = (value == PosterMode.PHOTO3D && fotoLive)
+        val modeChanged = value != mode
+        mode = value
+        outputFormat = effectiveOutput
+        if (modeChanged) {
             selectedSongs.clear()
             cards = emptyList()
             photos.clear()
             currentPhoto = 0
             customMode2Bg = null
+            clearVideoBackground()
+            videoAudioSong = null
+            videoAudioStartSec = 0f
+            videoAudioSource = VideoAudioSource.SONG
+            videoDurationSec = 10
             elements = emptyList()
             selectedId = null
             undoStack.clear()
@@ -131,33 +159,61 @@ class PosterViewModel @Inject constructor(
             layoutSignature = ""
             historyVersion++
         }
-        // Mode 2 (termasuk FotoLive) default menggunakan rasio & resolusi Asli Foto; Mode 1 default Poster
+        // Mode 2 default menggunakan rasio & resolusi Asli Foto/Video; Mode 1 default Poster
         aspect = if (value == PosterMode.PHOTO3D) PosterAspect.ORIGINAL else PosterAspect.COLLAGE
         loadPlaylistSongsIfNeeded()
         step = PosterStep.SONGS
     }
 
-    /** Background kustom opsional untuk Mode 2 jika user ingin mengganti background dengan foto lain. */
+    /** Ubah format output Mode 2 langsung di dalam Editor (Foto / Foto Live / Video). */
+    fun changeOutputFormat(target: PosterOutputFormat) {
+        if (mode != PosterMode.PHOTO3D) return
+        outputFormat = target
+        if (target == PosterOutputFormat.VIDEO && videoAudioSong == null) {
+            videoAudioSong = cards.firstOrNull()?.song ?: selectedSongs.firstOrNull()
+            videoAudioStartSec = 0f
+        }
+    }
+
+    fun selectVideoAudioSong(song: PosterSong) {
+        videoAudioSong = song
+        videoAudioSource = VideoAudioSource.SONG
+        val maxStart = (song.durationSec - videoDurationSec).coerceAtLeast(0).toFloat()
+        videoAudioStartSec = videoAudioStartSec.coerceIn(0f, maxStart)
+    }
+
+    fun updateVideoDurationSec(sec: Int) {
+        val clamped = sec.coerceIn(3, 30)
+        videoDurationSec = clamped
+        val song = videoAudioSong
+        if (song != null) {
+            val maxStart = (song.durationSec - clamped).coerceAtLeast(0).toFloat()
+            videoAudioStartSec = videoAudioStartSec.coerceIn(0f, maxStart)
+        }
+    }
+
+    /** Background kustom foto opsional untuk Mode 2 jika user ingin mengganti background dengan foto lain. */
     var customMode2Bg by mutableStateOf<Bitmap?>(null)
         private set
+
+    /** Background video opsional untuk Mode 2 (bisa dipakai dengan/tanpa cutout karakter). */
+    var videoBackground by mutableStateOf<PosterVideoBackground?>(null)
+        private set
+    var videoBgLoading by mutableStateOf(false)
+        private set
+    var videoPreviewFrames by mutableStateOf<List<Bitmap>>(emptyList())
+        private set
+    var videoPreviewStepSec by mutableFloatStateOf(0.125f)
+        private set
+    private var videoBgJob: Job? = null
 
     fun setCustomMode2Background(uri: Uri) {
         viewModelScope.launch {
             try {
                 val bmp = PosterImageLoader.decode(context, uri, 1280)
+                clearVideoBackground()
                 customMode2Bg = bmp
-                if (elements.none { it.kind == ElementKind.BACKGROUND }) {
-                    val bgEl = PosterElement(
-                        id = UUID.randomUUID().toString(),
-                        kind = ElementKind.BACKGROUND,
-                        refIndex = 0,
-                        cx = 0.5f,
-                        cy = 0.5f,
-                        group = null,
-                        fill = true,
-                    )
-                    elements = listOf(bgEl) + elements
-                }
+                ensureBackgroundElementPresent()
             } catch (_: Exception) {
             }
         }
@@ -167,11 +223,86 @@ class PosterViewModel @Inject constructor(
         customMode2Bg = null
     }
 
-    /** Background yang dikirim ke kanvas: background bersih tanpa karakter (Mode 2) atau kolase blur (Mode 1). */
+    fun setVideoBackground(uri: Uri, autoSwitchToVideo: Boolean = true) {
+        videoBgJob?.cancel()
+        videoBgLoading = true
+        photoValidationMessage = null
+        videoBgJob = viewModelScope.launch {
+            try {
+                val probed = PosterVideoBackgroundHelper.probeVideo(context, uri)
+                if (probed == null) {
+                    photoValidationMessage = "Video tidak dapat dibaca. Pilih file video MP4/MOV yang valid."
+                    videoBgLoading = false
+                    return@launch
+                }
+                customMode2Bg = null
+                videoBackground = probed
+                videoPreviewFrames = emptyList()
+                if (autoSwitchToVideo && mode == PosterMode.PHOTO3D) {
+                    outputFormat = PosterOutputFormat.VIDEO
+                    if (videoAudioSong == null) {
+                        videoAudioSong = cards.firstOrNull()?.song ?: selectedSongs.firstOrNull()
+                    }
+                }
+                val bgSec = ((probed.durationMs + 500L) / 1000L).toInt().coerceIn(3, 30)
+                if (bgSec in 4..15) {
+                    updateVideoDurationSec(bgSec)
+                }
+                if (step == PosterStep.EDITOR) {
+                    ensureBackgroundElementPresent()
+                }
+                val (frames, stepSec) = PosterVideoBackgroundHelper.loadPreviewFrames(context, probed)
+                videoPreviewFrames = frames
+                videoPreviewStepSec = stepSec
+            } catch (_: Exception) {
+                photoValidationMessage = "Gagal memuat video background."
+            } finally {
+                videoBgLoading = false
+            }
+        }
+    }
+
+    fun clearVideoBackground() {
+        videoBgJob?.cancel()
+        videoBgJob = null
+        videoBackground = null
+        videoPreviewFrames = emptyList()
+        videoBgLoading = false
+        if (videoAudioSource == VideoAudioSource.BACKGROUND_VIDEO) {
+            videoAudioSource = VideoAudioSource.SONG
+        }
+    }
+
+    /** Mengambil frame pratinjau video background pada waktu [timeSec] (loop mulus). */
+    fun previewVideoFrameAt(timeSec: Float?): Bitmap? {
+        val frames = videoPreviewFrames
+        if (frames.isEmpty()) return videoBackground?.previewBitmap
+        if (timeSec == null) return frames.firstOrNull() ?: videoBackground?.previewBitmap
+        val step = videoPreviewStepSec.coerceAtLeast(0.04f)
+        val idx = ((timeSec / step).toInt() % frames.size + frames.size) % frames.size
+        return frames.getOrNull(idx) ?: frames.firstOrNull()
+    }
+
+    private fun ensureBackgroundElementPresent() {
+        if (elements.none { it.kind == ElementKind.BACKGROUND }) {
+            val bgEl = PosterElement(
+                id = UUID.randomUUID().toString(),
+                kind = ElementKind.BACKGROUND,
+                refIndex = 0,
+                cx = 0.5f,
+                cy = 0.5f,
+                group = null,
+                fill = true,
+            )
+            elements = listOf(bgEl) + elements
+        }
+    }
+
+    /** Background yang dikirim ke kanvas: video thumbnail/background bersih (Mode 2) atau kolase blur (Mode 1). */
     val canvasBackgrounds: List<Bitmap>
         get() = if (mode == PosterMode.PHOTO3D) {
             val slot = readyPhotos.firstOrNull()
-            listOfNotNull(customMode2Bg ?: slot?.cleanBackground ?: slot?.original)
+            listOfNotNull(videoBackground?.previewBitmap ?: customMode2Bg ?: slot?.cleanBackground ?: slot?.original)
         } else {
             bgBlurred
         }
@@ -179,10 +310,16 @@ class PosterViewModel @Inject constructor(
     val effectiveBgMode: BackgroundMode
         get() = if (mode == PosterMode.PHOTO3D) BackgroundMode.PHOTO else bgMode
 
-    /** Rasio kanvas efektif (lebar / tinggi). Jika ORIGINAL, mengikuti rasio foto yang dipilih. */
+    /** Rasio kanvas efektif (lebar / tinggi). Jika ORIGINAL, mengikuti rasio video/foto yang dipilih. */
     val effectiveAspectRatio: Float
         get() {
             if (aspect == PosterAspect.ORIGINAL) {
+                if (mode == PosterMode.PHOTO3D) {
+                    val vb = videoBackground
+                    if (vb != null && vb.width > 0 && vb.height > 0) {
+                        return (vb.width.toFloat() / vb.height.toFloat()).coerceIn(0.35f, 2.4f)
+                    }
+                }
                 val refBmp = if (mode == PosterMode.PHOTO3D) {
                     customMode2Bg ?: readyPhotos.firstOrNull()?.original
                 } else {
@@ -297,6 +434,10 @@ class PosterViewModel @Inject constructor(
                 }
             }
             cards = built
+            if (videoAudioSong == null || songs.none { it.id == videoAudioSong?.id }) {
+                videoAudioSong = songs.firstOrNull()
+                videoAudioStartSec = 0f
+            }
             cardsLoading = false
             step = PosterStep.PHOTOS
         }
@@ -519,7 +660,8 @@ class PosterViewModel @Inject constructor(
         bgMode != BackgroundMode.PHOTO || bgRaw.isNotEmpty()
 
     fun enterEditor() {
-        val sig = "$mode|$bgMode|${bgBlurred.size}|${readyPhotos.size}|${cards.joinToString(",") { it.song.id }}"
+        val hasCutout = readyPhotos.firstOrNull()?.finalBitmap != null
+        val sig = "$mode|$bgMode|${bgBlurred.size}|${readyPhotos.size}|$hasCutout|${videoBackground?.uri}|${cards.joinToString(",") { it.song.id }}"
         if (elements.isEmpty() || sig != layoutSignature) {
             buildDefaultLayout()
             layoutSignature = sig
@@ -681,8 +823,9 @@ class PosterViewModel @Inject constructor(
      */
     private fun buildPhoto3dLayout() {
         val list = ArrayList<PosterElement>()
-        val hasPhoto = readyPhotos.firstOrNull()?.original != null || customMode2Bg != null
-        if (hasPhoto) {
+        val hasBg = videoBackground != null || readyPhotos.firstOrNull()?.original != null || customMode2Bg != null
+        val hasCutout = readyPhotos.firstOrNull()?.finalBitmap != null
+        if (hasBg) {
             list.add(
                 PosterElement(
                     id = UUID.randomUUID().toString(),
@@ -697,30 +840,42 @@ class PosterViewModel @Inject constructor(
         }
         // [cx, cy, rotationZ, rotY (perspektif kiri/kanan menghadap tengah), rotX, sparkleStyle]
         val baseSlots = listOf(
-            floatArrayOf(0.21f, 0.24f, -5f, 16f, -3f, 0f),   // Kiri-atas (Night Changes)
-            floatArrayOf(0.77f, 0.25f, 5f, -16f, -3f, 2f),   // Kanan-atas (Rewrite The Stars)
-            floatArrayOf(0.205f, 0.70f, 4f, 18f, 4f, 1f),    // Kiri-bawah (Rude)
-            floatArrayOf(0.82f, 0.66f, -4f, -18f, 4f, 0f),   // Kanan-bawah (Mr. Loverman)
+            floatArrayOf(0.21f, 0.24f, -5f, 14f, -2.5f, 0f),   // Kiri-atas
+            floatArrayOf(0.79f, 0.23f, 5f, -14f, -2.5f, 2f),   // Kanan-atas
+            floatArrayOf(0.21f, 0.71f, 4f, 15f, 3f, 3f),       // Kiri-bawah
+            floatArrayOf(0.80f, 0.68f, -4f, -15f, 3f, 0f),     // Kanan-bawah
+        )
+        // Layout 5 kartu bergaya referensi TikTok (TL, TR, Center Hero, BL, BR) saat tidak ada cutout di tengah
+        val fiveCardHeroSlots = listOf(
+            floatArrayOf(0.20f, 0.25f, -5.5f, 11f, -2f, 0f),   // Kiri-atas
+            floatArrayOf(0.80f, 0.20f, 5.5f, -11f, -2f, 2f),   // Kanan-atas
+            floatArrayOf(0.50f, 0.42f, 0f, 0f, 0f, 1f),        // Tengah (Hero)
+            floatArrayOf(0.20f, 0.72f, 3.5f, 11f, 2.5f, 3f),   // Kiri-bawah
+            floatArrayOf(0.80f, 0.69f, -4.5f, -11f, 2.5f, 0f), // Kanan-bawah
         )
         val totalCards = cards.size
+        val useFiveCardHero = (!hasCutout && totalCards == 5)
         val autoScale = when {
+            useFiveCardHero -> 0.88f
             totalCards <= 4 -> 1f
             totalCards <= 6 -> 0.88f
             else -> (0.82f - (totalCards - 6) * 0.03f).coerceAtLeast(0.58f)
         }
         cards.forEachIndexed { i, _ ->
-            val s = if (totalCards <= 4) {
-                baseSlots[i % baseSlots.size]
-            } else {
-                val isLeft = (i % 2 == 0)
-                val sideIndex = i / 2
-                val sideCount = ((totalCards + if (isLeft) 1 else 0) / 2).coerceAtLeast(1)
-                val yFrac = if (sideCount == 1) 0.45f else 0.18f + (0.64f * sideIndex / (sideCount - 1).toFloat())
-                val xFrac = if (isLeft) 0.21f + (sideIndex % 2) * 0.03f else 0.79f - (sideIndex % 2) * 0.03f
-                val rotZ = if (isLeft) (if (sideIndex % 2 == 0) -5f else 4f) else (if (sideIndex % 2 == 0) 5f else -4f)
-                val rotYVal = if (isLeft) 16f else -16f
-                val rotXVal = if (yFrac < 0.5f) -3f else 4f
-                floatArrayOf(xFrac, yFrac, rotZ, rotYVal, rotXVal, (i % 3).toFloat())
+            val s = when {
+                useFiveCardHero -> fiveCardHeroSlots[i]
+                totalCards <= 4 -> baseSlots[i % baseSlots.size]
+                else -> {
+                    val isLeft = (i % 2 == 0)
+                    val sideIndex = i / 2
+                    val sideCount = ((totalCards + if (isLeft) 1 else 0) / 2).coerceAtLeast(1)
+                    val yFrac = if (sideCount == 1) 0.45f else 0.18f + (0.64f * sideIndex / (sideCount - 1).toFloat())
+                    val xFrac = if (isLeft) 0.21f + (sideIndex % 2) * 0.03f else 0.79f - (sideIndex % 2) * 0.03f
+                    val rotZ = if (isLeft) (if (sideIndex % 2 == 0) -5f else 4f) else (if (sideIndex % 2 == 0) 5f else -4f)
+                    val rotYVal = if (isLeft) 14f else -14f
+                    val rotXVal = if (yFrac < 0.5f) -2.5f else 3f
+                    floatArrayOf(xFrac, yFrac, rotZ, rotYVal, rotXVal, (i % 4).toFloat())
+                }
             }
             list.add(
                 PosterElement(
@@ -737,7 +892,7 @@ class PosterViewModel @Inject constructor(
                 )
             )
         }
-        if (readyPhotos.firstOrNull()?.finalBitmap != null) {
+        if (hasCutout) {
             val (initCx, initCy) = characterInitialCenterMode2(0)
             list.add(
                 PosterElement(
@@ -1098,8 +1253,14 @@ class PosterViewModel @Inject constructor(
      * Jika rasio kanvas adalah `PosterAspect.ORIGINAL`, menggunakan persis dimensi piksel foto asli yang diunggah.
      */
     fun targetExportResolution(): Pair<Int, Int> {
+        if (mode == PosterMode.PHOTO3D) {
+            val vb = videoBackground
+            if (vb != null && vb.width > 0 && vb.height > 0 && aspect == PosterAspect.ORIGINAL) {
+                return vb.width.coerceAtLeast(320) to vb.height.coerceAtLeast(320)
+            }
+        }
         val refBmp = if (mode == PosterMode.PHOTO3D) {
-            customMode2Bg ?: readyPhotos.firstOrNull()?.original
+            videoBackground?.previewBitmap ?: customMode2Bg ?: readyPhotos.firstOrNull()?.original
         } else {
             bgBlurred.firstOrNull() ?: readyPhotos.firstOrNull()?.original
         }
@@ -1118,6 +1279,116 @@ class PosterViewModel @Inject constructor(
             val w = maxSide
             val h = (w / r).toInt().coerceAtLeast(320)
             w to h
+        }
+    }
+
+    /** Menyiapkan file audio AAC (.m4a) untuk ekspor Video Poster sesuai pilihan user. */
+    suspend fun resolveVideoAudioFile(
+        onProgress: (String, Float) -> Unit,
+    ): Result<File?> {
+        val durMs = videoDurationSec.coerceIn(3, 30) * 1000L
+        return when (videoAudioSource) {
+            VideoAudioSource.MUTE -> Result.success(null)
+            VideoAudioSource.BACKGROUND_VIDEO -> {
+                val vb = videoBackground ?: return Result.success(null)
+                if (!vb.hasAudio) return Result.success(null)
+                onProgress("Menyiapkan audio video background...", 0.08f)
+                val outDir = File(context.cacheDir, "temp_poster_audio").apply { mkdirs() }
+                val outFile = File(outDir, "bg_audio_${System.currentTimeMillis()}.m4a")
+                val ok = PosterVideoBackgroundHelper.extractAudioFromVideoUri(
+                    context = context,
+                    uri = vb.uri,
+                    outputFile = outFile,
+                    durationMs = durMs,
+                )
+                if (ok && outFile.exists() && outFile.length() > 512L) {
+                    Result.success(outFile)
+                } else {
+                    outFile.delete()
+                    Result.success(null)
+                }
+            }
+            VideoAudioSource.SONG -> {
+                val song = videoAudioSong ?: cards.firstOrNull()?.song ?: return Result.success(null)
+                val startMs = (videoAudioStartSec.coerceAtLeast(0f) * 1000f).toLong()
+                runCatching {
+                    LyricVideoShareUtils.resolveAudioClip(
+                        context = context,
+                        mediaId = song.id,
+                        startTimeMs = startMs,
+                        durationMs = durMs,
+                        downloadCache = downloadCache,
+                        playerCache = playerCache,
+                        onProgress = { msg, p -> onProgress(msg, (p * 0.18f).coerceIn(0f, 0.18f)) },
+                    )
+                }
+            }
+        }
+    }
+
+    fun createTempPosterVideoFile(): File {
+        val dir = File(context.cacheDir, "images").apply { mkdirs() }
+        return File(dir, "Beatles_Poster_${System.currentTimeMillis()}.mp4")
+    }
+
+    fun sharePosterVideoFile(file: File): Uri? {
+        return try {
+            FileProvider.getUriForFile(context, "${context.packageName}.FileProvider", file)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun savePosterVideoFile(file: File, onDone: (PosterSaveResult) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { writePosterVideoToGallery(file) }
+            onDone(result)
+        }
+    }
+
+    private fun writePosterVideoToGallery(mp4File: File): PosterSaveResult {
+        if (!mp4File.exists() || mp4File.length() <= 0L) {
+            return PosterSaveResult.Failed("File video poster tidak ditemukan")
+        }
+        val name = "Beatles_Poster_${System.currentTimeMillis()}"
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.mp4")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Beatles")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return PosterSaveResult.Failed("Gagal membuat file video di galeri")
+                resolver.openOutputStream(uri)?.use { out ->
+                    mp4File.inputStream().use { input ->
+                        input.copyTo(out)
+                    }
+                } ?: return PosterSaveResult.Failed("Gagal membuka file tujuan video")
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                PosterSaveResult.Success("Movies/Beatles ($name.mp4 • Video Poster)")
+            } else {
+                val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!granted) return PosterSaveResult.NeedsPermission
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                    "Beatles"
+                ).apply { mkdirs() }
+                val outFile = File(dir, "$name.mp4")
+                mp4File.copyTo(outFile, overwrite = true)
+                android.media.MediaScannerConnection.scanFile(
+                    context, arrayOf(outFile.absolutePath), arrayOf("video/mp4"), null
+                )
+                PosterSaveResult.Success("Movies/Beatles ($name.mp4 • Video Poster)")
+            }
+        } catch (e: Exception) {
+            PosterSaveResult.Failed(e.message?.ifBlank { null } ?: "Gagal menyimpan video poster")
         }
     }
 
@@ -1188,6 +1459,7 @@ class PosterViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        videoBgJob?.cancel()
         remover.close()
         super.onCleared()
     }

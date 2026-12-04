@@ -19,6 +19,7 @@ import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.nanzbeatles.nanas.lyricvideo.Mp4ContainerWriter
 import kotlinx.coroutines.CancellationException
@@ -27,8 +28,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToInt
 
 object PosterLiveVideoExporter {
 
@@ -37,6 +40,8 @@ object PosterLiveVideoExporter {
     /** Sisi maksimum stream video H.264 Motion Photo (disesuaikan dengan rasio gambar asli & kelipatan 16 macroblock). */
     private const val VIDEO_MAX_SIDE_HD = 960
     private const val VIDEO_MAX_SIDE_SD = 768
+    private const val POSTER_VIDEO_MAX_SIDE_HD = 1080
+    private const val POSTER_VIDEO_BITRATE = 6_000_000
 
     const val VIDEO_FPS = PosterLivePhotoSpec.FPS // 30 fps
     const val TOTAL_FRAMES = PosterLivePhotoSpec.TOTAL_FRAMES // 96 frame (3,2 detik @ 30fps)
@@ -371,6 +376,337 @@ object PosterLiveVideoExporter {
         }
     }
 
+    /**
+     * Mengekspor **Video Poster (.mp4)** berdurasi bebas ([durationSec] detik @ 30fps)
+     * lengkap dengan muxing track audio AAC opsional (lagu pilihan atau audio video background).
+     */
+    suspend fun exportPosterVideoMp4(
+        outputFile: File,
+        origWidth: Int,
+        origHeight: Int,
+        durationSec: Float,
+        audioFile: File? = null,
+        fps: Int = VIDEO_FPS,
+        captureFrame: suspend (frameIndex: Int, totalFrames: Int, timeSec: Float) -> Bitmap?,
+        onProgress: (stage: String, progress: Float) -> Unit = { _, _ -> },
+    ): Result<File> {
+        val safeFps = fps.coerceIn(15, 60)
+        val safeDurationSec = durationSec.coerceIn(2f, 45f)
+        val totalFrames = (safeDurationSec * safeFps).roundToInt().coerceAtLeast(30)
+        val durationMs = (safeDurationSec * 1000f).toLong().coerceAtLeast(2000L)
+
+        val (hdW, hdH) = computeAlignedVideoDimensions(origWidth, origHeight, POSTER_VIDEO_MAX_SIDE_HD)
+        val (sdW, sdH) = computeAlignedVideoDimensions(origWidth, origHeight, VIDEO_MAX_SIDE_SD)
+
+        val codecDispatcher = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "PosterVideoCodecThread").apply { isDaemon = true }
+        }.asCoroutineDispatcher()
+
+        return try {
+            withContext(codecDispatcher) {
+                val primaryResult = try {
+                    encodePosterVideoPipeline(
+                        outputFile = outputFile,
+                        videoWidth = hdW,
+                        videoHeight = hdH,
+                        fps = safeFps,
+                        totalFrames = totalFrames,
+                        durationMs = durationMs,
+                        audioFile = audioFile,
+                        preferSoftwareCodec = false,
+                        captureFrame = captureFrame,
+                        onProgress = onProgress,
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+
+                if (primaryResult.isSuccess || !coroutineContext.isActive) {
+                    return@withContext primaryResult
+                }
+
+                Timber.tag(TAG).w(
+                    primaryResult.exceptionOrNull(),
+                    "Primary Poster Video AVC encoder failed, retrying software AVC (${sdW}x${sdH})"
+                )
+                try {
+                    encodePosterVideoPipeline(
+                        outputFile = outputFile,
+                        videoWidth = sdW,
+                        videoHeight = sdH,
+                        fps = safeFps,
+                        totalFrames = totalFrames,
+                        durationMs = durationMs,
+                        audioFile = audioFile,
+                        preferSoftwareCodec = true,
+                        captureFrame = captureFrame,
+                        onProgress = onProgress,
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+            }
+        } finally {
+            codecDispatcher.close()
+        }
+    }
+
+    private suspend fun encodePosterVideoPipeline(
+        outputFile: File,
+        videoWidth: Int,
+        videoHeight: Int,
+        fps: Int,
+        totalFrames: Int,
+        durationMs: Long,
+        audioFile: File?,
+        preferSoftwareCodec: Boolean,
+        captureFrame: suspend (frameIndex: Int, totalFrames: Int, timeSec: Float) -> Bitmap?,
+        onProgress: (stage: String, progress: Float) -> Unit,
+    ): Result<File> {
+        outputFile.parentFile?.mkdirs()
+        val muxSession = Mp4ContainerWriter.Mp4MuxSession(
+            outputFile = outputFile,
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+        )
+
+        var encoder: MediaCodec? = null
+        var frameBitmap: Bitmap? = null
+
+        return try {
+            val enc = createAndConfigureEncoder(
+                width = videoWidth,
+                height = videoHeight,
+                preferSoftwareCodec = preferSoftwareCodec,
+                bitrate = POSTER_VIDEO_BITRATE,
+                fps = fps,
+            )
+            encoder = enc
+
+            val localBitmap = Bitmap.createBitmap(videoWidth, videoHeight, Bitmap.Config.ARGB_8888)
+            frameBitmap = localBitmap
+            val frameCanvas = Canvas(localBitmap)
+            val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            val dstRect = Rect(0, 0, videoWidth, videoHeight)
+
+            val argbPixels = IntArray(videoWidth * videoHeight)
+            val yuvScratch = ByteArray((videoWidth * videoHeight * 3) / 2)
+
+            var encoderOutputFormat: MediaFormat? = null
+            var videoSamplesWritten = 0
+
+            val bufferInfo = MediaCodec.BufferInfo()
+            var currentFrame = 0
+            var isInputEOS = false
+            var isOutputEOS = false
+            var lastActivityNs = System.nanoTime()
+
+            while (!isOutputEOS && coroutineContext.isActive) {
+                if (System.nanoTime() - lastActivityNs > 45_000_000_000L) {
+                    error("Encoder video poster tidak merespons.")
+                }
+
+                if (!isInputEOS) {
+                    val inputBufferIndex = enc.dequeueInputBuffer(TIMEOUT_US)
+                    if (inputBufferIndex >= 0) {
+                        lastActivityNs = System.nanoTime()
+                        if (currentFrame >= totalFrames) {
+                            val eosPtsUs = (currentFrame * 1_000_000L) / fps
+                            enc.queueInputBuffer(
+                                inputBufferIndex,
+                                0,
+                                0,
+                                eosPtsUs,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                            )
+                            isInputEOS = true
+                        } else {
+                            val presentationTimeUs = (currentFrame * 1_000_000L) / fps
+                            val timeSec = currentFrame.toFloat() / fps.toFloat()
+
+                            val rawCaptured = captureFrame(currentFrame, totalFrames, timeSec)
+                            frameCanvas.drawColor(Color.rgb(16, 18, 23))
+                            if (rawCaptured != null && !rawCaptured.isRecycled) {
+                                val swBmp = ensureSoftwareBitmap(rawCaptured)
+                                frameCanvas.drawBitmap(swBmp, null, dstRect, bitmapPaint)
+                                if (swBmp !== rawCaptured) {
+                                    try { swBmp.recycle() } catch (_: Exception) {}
+                                }
+                                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O ||
+                                    rawCaptured.config != Bitmap.Config.HARDWARE
+                                ) {
+                                    try { rawCaptured.recycle() } catch (_: Exception) {}
+                                }
+                            }
+                            localBitmap.getPixels(argbPixels, 0, videoWidth, 0, 0, videoWidth, videoHeight)
+
+                            val inputImage = try { enc.getInputImage(inputBufferIndex) } catch (_: Exception) { null }
+                            var queuedSize = yuvScratch.size
+                            if (inputImage != null) {
+                                try {
+                                    copyArgbToImageYuvFast(argbPixels, inputImage, videoWidth, videoHeight, yuvScratch)
+                                } finally {
+                                    try { inputImage.close() } catch (_: Exception) {}
+                                }
+                            } else {
+                                val inputBuffer = enc.getInputBuffer(inputBufferIndex)
+                                if (inputBuffer != null) {
+                                    fillNv12ByteArray(argbPixels, yuvScratch, videoWidth, videoHeight)
+                                    inputBuffer.clear()
+                                    val writable = minOf(yuvScratch.size, inputBuffer.remaining())
+                                    inputBuffer.put(yuvScratch, 0, writable)
+                                    queuedSize = writable
+                                }
+                            }
+
+                            enc.queueInputBuffer(inputBufferIndex, 0, queuedSize, presentationTimeUs, 0)
+                            currentFrame++
+                            val frac = (currentFrame.toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f)
+                            onProgress("Merender video ($currentFrame/$totalFrames frame)...", frac * 0.90f)
+                        }
+                    }
+                }
+
+                val outTimeout = if (isInputEOS) TIMEOUT_US else 0L
+                while (true) {
+                    val outputBufferIndex = enc.dequeueOutputBuffer(bufferInfo, outTimeout)
+                    if (outputBufferIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        break
+                    } else if (outputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        lastActivityNs = System.nanoTime()
+                        encoderOutputFormat = enc.outputFormat
+                        muxSession.setVideoFormat(enc.outputFormat)
+                    } else if (outputBufferIndex >= 0) {
+                        lastActivityNs = System.nanoTime()
+                        val encodedData = enc.getOutputBuffer(outputBufferIndex)
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                            if (encodedData != null && bufferInfo.size > 0) {
+                                encodedData.position(bufferInfo.offset)
+                                encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                                val csdBytes = ByteArray(bufferInfo.size)
+                                encodedData.get(csdBytes)
+                                muxSession.feedVideoCodecConfig(csdBytes)
+                            }
+                            bufferInfo.size = 0
+                        }
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            isOutputEOS = true
+                        }
+                        if (encodedData != null && bufferInfo.size > 0) {
+                            if (encoderOutputFormat == null) {
+                                encoderOutputFormat = enc.outputFormat
+                                muxSession.setVideoFormat(enc.outputFormat)
+                            }
+                            encodedData.position(bufferInfo.offset)
+                            encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                            val packetBytes = ByteArray(bufferInfo.size)
+                            encodedData.get(packetBytes)
+                            val isKeyFrame = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                            muxSession.writeVideoSample(packetBytes, bufferInfo.presentationTimeUs, isKeyFrame)
+                            videoSamplesWritten++
+                        }
+                        enc.releaseOutputBuffer(outputBufferIndex, false)
+                        if (isOutputEOS) break
+                    } else {
+                        break
+                    }
+                }
+            }
+
+            if (videoSamplesWritten == 0) {
+                error("Gagal menghasilkan frame video poster.")
+            }
+
+            if (audioFile != null && audioFile.exists() && audioFile.length() > 512L) {
+                onProgress("Menggabungkan audio & video...", 0.93f)
+                appendAudioTrackToSession(
+                    muxSession = muxSession,
+                    audioFile = audioFile,
+                    durationMs = durationMs,
+                )
+            }
+
+            onProgress("Menyelesaikan file MP4...", 0.97f)
+            val finishedOk = muxSession.finish()
+            if (!finishedOk || !outputFile.exists() || outputFile.length() < 1024L) {
+                error("Gagal menulis kontainer MP4 video poster.")
+            }
+
+            onProgress("Selesai!", 1f)
+            Result.success(outputFile)
+        } catch (ce: CancellationException) {
+            try { muxSession.release() } catch (_: Exception) {}
+            throw ce
+        } catch (e: Throwable) {
+            Timber.tag(TAG).e(e, "Poster video encoding failed (sw=$preferSoftwareCodec)")
+            try { muxSession.release() } catch (_: Exception) {}
+            Result.failure(e)
+        } finally {
+            try { encoder?.stop() } catch (_: Exception) {}
+            try { encoder?.release() } catch (_: Exception) {}
+            try { frameBitmap?.recycle() } catch (_: Exception) {}
+        }
+    }
+
+    private fun appendAudioTrackToSession(
+        muxSession: Mp4ContainerWriter.Mp4MuxSession,
+        audioFile: File,
+        durationMs: Long,
+    ) {
+        val audioExtractor = MediaExtractor()
+        try {
+            audioExtractor.setDataSource(audioFile.absolutePath)
+            var audioTrack = -1
+            for (i in 0 until audioExtractor.trackCount) {
+                val fmt = audioExtractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("audio/")) {
+                    audioTrack = i
+                    break
+                }
+            }
+            if (audioTrack < 0) return
+            audioExtractor.selectTrack(audioTrack)
+            val audioFormat = audioExtractor.getTrackFormat(audioTrack)
+            muxSession.setAudioFormat(audioFormat)
+
+            val clipDurationUs = durationMs * 1000L
+            val buffer = ByteBuffer.allocateDirect(256 * 1024)
+            var firstSampleUs = -1L
+            var lastPtsUs = -1L
+
+            while (true) {
+                val sampleTime = audioExtractor.sampleTime
+                if (sampleTime < 0L) break
+                if ((audioExtractor.sampleFlags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                    audioExtractor.advance()
+                    continue
+                }
+                if (firstSampleUs < 0L) firstSampleUs = sampleTime
+                var relPts = (sampleTime - firstSampleUs).coerceAtLeast(0L)
+                if (relPts > clipDurationUs) break
+                buffer.clear()
+                val size = audioExtractor.readSampleData(buffer, 0)
+                if (size <= 0) break
+                val bytes = ByteArray(size)
+                buffer.position(0)
+                buffer.get(bytes, 0, size)
+                if (relPts <= lastPtsUs) relPts = lastPtsUs + 21_333L
+                lastPtsUs = relPts
+                muxSession.writeAudioSample(bytes, relPts)
+                audioExtractor.advance()
+            }
+        } catch (e: Throwable) {
+            Timber.tag(TAG).w(e, "Failed to mux audio track into poster video, continuing video-only")
+        } finally {
+            try { audioExtractor.release() } catch (_: Exception) {}
+        }
+    }
+
     private fun findSoftwareAvcEncoderName(): String? {
         return try {
             val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
@@ -389,14 +725,16 @@ object PosterLiveVideoExporter {
         width: Int,
         height: Int,
         preferSoftwareCodec: Boolean,
+        bitrate: Int = VIDEO_BITRATE,
+        fps: Int = VIDEO_FPS,
     ): MediaCodec {
         val format = MediaFormat.createVideoFormat(MIME_TYPE_VIDEO, width, height).apply {
             setInteger(
                 MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
             )
-            setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE)
-            setInteger(MediaFormat.KEY_FRAME_RATE, VIDEO_FPS)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
         }
 

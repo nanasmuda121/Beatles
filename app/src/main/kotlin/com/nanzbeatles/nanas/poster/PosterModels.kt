@@ -20,6 +20,40 @@ enum class PosterStep { MODE, SONGS, PHOTOS, CUTOUT, BACKGROUND, EDITOR }
 
 enum class PosterMode { COLLAGE, PHOTO3D }
 
+/** Format output untuk Mode 2 Poster: Foto statis (.PNG), Foto Live (.JPG Motion Photo), atau Video (.MP4 + lagu). */
+enum class PosterOutputFormat(val label: String, val subtitle: String) {
+    PHOTO(
+        label = "Foto",
+        subtitle = "Poster gambar statis (.PNG)",
+    ),
+    FOTO_LIVE(
+        label = "Foto Live",
+        subtitle = "Motion Photo (.JPG • 3,2 detik • 30fps)",
+    ),
+    VIDEO(
+        label = "Video",
+        subtitle = "Video animasi (.MP4 • 30fps + lagu & background foto/video)",
+    ),
+}
+
+/** Sumber audio ketika merender poster sebagai Video (.MP4). */
+enum class VideoAudioSource(val label: String) {
+    SONG("Lagu Pilihan"),
+    BACKGROUND_VIDEO("Audio Video BG"),
+    MUTE("Tanpa Audio"),
+}
+
+/** Metadata & thumbnail untuk background video opsional di Mode 2 Poster. */
+@Immutable
+data class PosterVideoBackground(
+    val uri: android.net.Uri,
+    val width: Int,
+    val height: Int,
+    val durationMs: Long,
+    val hasAudio: Boolean,
+    val previewBitmap: Bitmap?,
+)
+
 enum class PosterAspect(val label: String, val ratio: Float) {
     ORIGINAL("Asli Foto", 9f / 16f),
     STORY("9:16", 9f / 16f),
@@ -321,20 +355,16 @@ data class PosterLiveCardAnimState(
      * atau `-1f` saat tidak sedang menyapu.
      */
     val shineProgress: Float = -1f,
+    /** Intensitas kedipan kilau bintang optik (sparkle twinkle) di tepi & sudut kartu kaca. */
+    val sparklePulse: Float = 1f,
 )
 
 /**
- * Perhitungan animasi Mode 2 (FotoLive):
- * - Durasi: 3,2 detik, resolusi & rasio mengikuti gambar asli, 30fps (96 frame).
- * - Di awal klip, keempat kartu pemutar musik belum terlihat (berada di luar layar).
- * - Fase 1 (Terbang Masuk & Flip 3D, 0,0s..1,50s): Dua kartu kiri terbang masuk dari tepi kiri,
- *   dua kartu kanan dari tepi kanan, dengan jeda 0,14 detik antar kartu. Saat terbang, setiap kartu
- *   berputar pada sumbu vertikalnya (rotY) satu setengah putaran (540°), disertai sedikit rotasi sumbu Z,
- *   motion blur lembut, deselerasi halus + sedikit overshoot, dan kilau halus di tepi kartu saat mendarat.
- * - Fase 2 (Gelombang Naik-Turun, setelah mendarat s/d 2,92s): Keempat kartu bergerak naik-turun
- *   seperti gelombang yang mengalir lembut antar kartu, disertai sapuan cahaya shine dari kiri-bawah
- *   ke kanan-atas, lalu mereda mulus dan berhenti tepat di posisi aslinya.
- * - Fase 3 (2,92s..3,20s): Berakhir dengan frame yang benar-benar diam dan 100% identik dengan poster statis.
+ * Perhitungan animasi Mode 2 (FotoLive & Video):
+ * - Foto Live: 3,2 detik @ 30fps (96 frame), berakhir diam 100% identik dengan poster statis.
+ * - Video (.MP4): durasi bebas (5–30 detik @ 30fps, default 10 detik), gelombang melayang kontinu
+ *   halus bergaya floating elliptical wave (vertikal + drift horizontal lembut + tilt 3D kaca +
+ *   kilau bintang optik berkedip) yang mengalir tenang seperti referensi TikTok.
  */
 object PosterLivePhotoSpec {
     const val DURATION_SEC = 3.2f
@@ -347,9 +377,35 @@ object PosterLivePhotoSpec {
     const val WAVE_END_SEC = 2.92f
     const val SETTLED_STATIC_SEC = 2.92f
 
+    // Periode & fase organik antar kartu mengikuti gerakan mengapung halus pada video referensi (3.3s–5.0s)
+    private val CARD_BASE_PERIODS = floatArrayOf(5.0f, 3.33f, 5.0f, 5.0f, 3.33f, 4.17f)
+    private val CARD_PHASE_OFFSETS = floatArrayOf(0.0f, 1.55f, 3.14f, 4.55f, 2.25f, 0.85f)
+    private val CARD_AMP_SCALES = floatArrayOf(0.95f, 1.12f, 0.92f, 1.05f, 0.88f, 1.0f)
+
     private fun smoothStep01(t: Float): Float {
         val x = t.coerceIn(0f, 1f)
         return x * x * (3f - 2f * x)
+    }
+
+    private fun computeContinuousShine(timeSec: Float, cardOrderIndex: Int): Float {
+        val cycleSec = 4.8f
+        val offset = (cardOrderIndex * 0.85f) % cycleSec
+        val local = ((timeSec + offset) % cycleSec)
+        val sweepDur = 1.15f
+        return if (local in 0f..sweepDur) smoothStep01(local / sweepDur) else -1f
+    }
+
+    private fun computeSparklePulse(timeSec: Float, cardOrderIndex: Int, totalDurationSec: Float, loopContinuous: Boolean): Float {
+        val period = if (loopContinuous) {
+            val base = 2.5f + (cardOrderIndex % 3) * 0.45f
+            val cycles = kotlin.math.max(1f, kotlin.math.round(totalDurationSec / base))
+            totalDurationSec / cycles
+        } else {
+            1.6f
+        }
+        val phase = cardOrderIndex * 1.35f
+        val s = kotlin.math.sin((timeSec / period) * 2.0 * Math.PI + phase).toFloat()
+        return (0.76f + 0.36f * ((s + 1f) * 0.5f)).coerceIn(0.55f, 1.25f)
     }
 
     fun computeCardState(
@@ -357,10 +413,12 @@ object PosterLivePhotoSpec {
         cardOrderIndex: Int,
         timeSec: Float?,
         animMode: FotoLiveAnimMode = FotoLiveAnimMode.WAVE_AND_FLIP,
+        totalDurationSec: Float = DURATION_SEC,
+        loopContinuous: Boolean = false,
     ): PosterLiveCardAnimState {
-        // Jika tidak sedang animasi atau sudah melewati fase akhir (menuju frame terakhir 3,2s),
+        // Jika tidak sedang animasi atau (khusus FotoLive non-loop) sudah melewati fase akhir,
         // kembalikan nilai statis 100% identik dengan poster asli tanpa perubahan apa pun.
-        if (timeSec == null || timeSec >= SETTLED_STATIC_SEC) {
+        if (timeSec == null || (!loopContinuous && timeSec >= SETTLED_STATIC_SEC)) {
             return PosterLiveCardAnimState(
                 visible = true,
                 cx = el.cx,
@@ -375,57 +433,98 @@ object PosterLivePhotoSpec {
                 motionBlurStrength = 0f,
                 landingEdgeGlow = 0f,
                 shineProgress = -1f,
+                sparklePulse = 1f,
             )
         }
 
         val isLeft = el.cx < 0.5f
+        val durSec = totalDurationSec.coerceAtLeast(1.5f)
+        val basePeriod = CARD_BASE_PERIODS[cardOrderIndex % CARD_BASE_PERIODS.size]
+        val phaseOffset = CARD_PHASE_OFFSETS[cardOrderIndex % CARD_PHASE_OFFSETS.size]
+        val ampScale = CARD_AMP_SCALES[cardOrderIndex % CARD_AMP_SCALES.size]
+        val sparklePulse = computeSparklePulse(timeSec, cardOrderIndex, durSec, loopContinuous)
 
         // =========================================================================================
-        // MODE 1: WAVE SAJA (Gelombang naik-turun di tempat + sapuan cahaya shine kiri-bawah ke kanan-atas)
+        // MODE 1: WAVE SAJA (Gelombang mengapung tenang bergaya elips + tilt kaca 3D + kilau kartu)
         // =========================================================================================
         if (animMode == FotoLiveAnimMode.WAVE) {
-            val waveDur = WAVE_END_SEC.coerceAtLeast(1.5f)
-            val w = (timeSec / waveDur).coerceIn(0f, 1f)
-            // Amplop sin^2(pi * w) agar mulai dari 0 secara mulus di frame awal dan kembali ke 0 mulus di akhir
-            val sinEnv = kotlin.math.sin(w * Math.PI).toFloat()
-            val env = sinEnv * sinEnv
-            // 2,5 gelombang penuh naik-turun dengan beda fase antar kartu supaya mengalir seperti ombak
-            val waveAngle = (w * 2.5f * 2f * Math.PI.toFloat()) - (cardOrderIndex * 0.78f)
-            val waveSin = kotlin.math.sin(waveAngle.toDouble()).toFloat()
-            val waveCos = kotlin.math.cos(waveAngle.toDouble()).toFloat()
-            val waveDy = -0.044f * env * waveSin
-            val waveRotX = 6.2f * env * waveSin
-            val waveRotZ = (if (isLeft) -3.0f else 3.0f) * env * waveCos
-            val edgeShimmer = (0.35f * env * ((waveSin + 1f) * 0.5f)).coerceIn(0f, 0.45f)
+            if (loopContinuous) {
+                // Loop mulus tanpa putus untuk Video (.MP4): jumlah siklus bilangan bulat selama durasi video
+                val cycles = kotlin.math.max(1f, kotlin.math.round(durSec / basePeriod))
+                val angle = (timeSec / durSec) * cycles * (2f * Math.PI.toFloat()) + phaseOffset
+                val waveSin = kotlin.math.sin(angle.toDouble()).toFloat()
+                val waveCos = kotlin.math.cos(angle.toDouble()).toFloat()
+                val driftSin = kotlin.math.sin((angle + 0.55f).toDouble()).toFloat()
 
-            // Sapuan shine diagonal dari kiri-bawah ke kanan-atas (2 kali sapuan lembut selama gelombang)
-            val shineStart1 = 0.14f + cardOrderIndex * 0.12f
-            val shineDur1 = 0.96f
-            val shineStart2 = 1.56f + cardOrderIndex * 0.12f
-            val shineDur2 = 0.96f
-            val shineProg = when {
-                timeSec in shineStart1..(shineStart1 + shineDur1) ->
-                    smoothStep01((timeSec - shineStart1) / shineDur1)
-                timeSec in shineStart2..(shineStart2 + shineDur2) ->
-                    smoothStep01((timeSec - shineStart2) / shineDur2)
-                else -> -1f
+                val waveDy = -0.0155f * ampScale * waveSin
+                val waveDx = 0.0056f * ampScale * waveCos * (if (isLeft) -1f else 1f)
+                val waveRotZ = (if (isLeft) -1.9f else 1.9f) * ampScale * driftSin
+                val waveRotX = 3.2f * ampScale * waveSin
+                val waveRotY = (if (isLeft) 2.6f else -2.6f) * ampScale * waveCos
+                val edgeShimmer = (0.28f * ((waveSin + 1f) * 0.5f)).coerceIn(0f, 0.36f)
+                val shineProg = computeContinuousShine(timeSec, cardOrderIndex)
+
+                return PosterLiveCardAnimState(
+                    visible = true,
+                    cx = el.cx + waveDx,
+                    cy = el.cy + waveDy,
+                    scale = el.scale,
+                    rotationZ = el.rotation + waveRotZ,
+                    rotX = el.rotX + waveRotX,
+                    rotY = el.rotY + waveRotY,
+                    motionBlurDxFrac = 0f,
+                    motionBlurDyFrac = 0f,
+                    motionBlurRotYDeg = 0f,
+                    motionBlurStrength = 0f,
+                    landingEdgeGlow = edgeShimmer,
+                    shineProgress = shineProg,
+                    sparklePulse = sparklePulse,
+                )
+            } else {
+                // Foto Live (3,2 detik): amplop sin^2(pi * w) agar mulai & berakhir tepat di posisi statis
+                val waveDur = WAVE_END_SEC.coerceAtLeast(1.5f)
+                val w = (timeSec / waveDur).coerceIn(0f, 1f)
+                val sinEnv = kotlin.math.sin(w * Math.PI).toFloat()
+                val env = sinEnv * sinEnv
+                val waveAngle = (w * 1.35f * 2f * Math.PI.toFloat()) + phaseOffset
+                val waveSin = kotlin.math.sin(waveAngle.toDouble()).toFloat()
+                val waveCos = kotlin.math.cos(waveAngle.toDouble()).toFloat()
+                val waveDy = -0.022f * ampScale * env * waveSin
+                val waveDx = 0.0068f * ampScale * env * waveCos * (if (isLeft) -1f else 1f)
+                val waveRotX = 4.2f * ampScale * env * waveSin
+                val waveRotY = (if (isLeft) 3.0f else -3.0f) * ampScale * env * waveCos
+                val waveRotZ = (if (isLeft) -2.2f else 2.2f) * ampScale * env * waveCos
+                val edgeShimmer = (0.32f * env * ((waveSin + 1f) * 0.5f)).coerceIn(0f, 0.40f)
+
+                val shineStart1 = 0.16f + (cardOrderIndex % 4) * 0.14f
+                val shineDur1 = 1.05f
+                val shineStart2 = 1.58f + (cardOrderIndex % 4) * 0.14f
+                val shineDur2 = 1.02f
+                val shineProg = when {
+                    timeSec in shineStart1..(shineStart1 + shineDur1) ->
+                        smoothStep01((timeSec - shineStart1) / shineDur1)
+                    timeSec in shineStart2..(shineStart2 + shineDur2) ->
+                        smoothStep01((timeSec - shineStart2) / shineDur2)
+                    else -> -1f
+                }
+
+                return PosterLiveCardAnimState(
+                    visible = true,
+                    cx = el.cx + waveDx,
+                    cy = el.cy + waveDy,
+                    scale = el.scale,
+                    rotationZ = el.rotation + waveRotZ,
+                    rotX = el.rotX + waveRotX,
+                    rotY = el.rotY + waveRotY,
+                    motionBlurDxFrac = 0f,
+                    motionBlurDyFrac = 0f,
+                    motionBlurRotYDeg = 0f,
+                    motionBlurStrength = 0f,
+                    landingEdgeGlow = edgeShimmer,
+                    shineProgress = shineProg,
+                    sparklePulse = 1f + (sparklePulse - 1f) * env,
+                )
             }
-
-            return PosterLiveCardAnimState(
-                visible = true,
-                cx = el.cx,
-                cy = el.cy + waveDy,
-                scale = el.scale,
-                rotationZ = el.rotation + waveRotZ,
-                rotX = el.rotX + waveRotX,
-                rotY = el.rotY,
-                motionBlurDxFrac = 0f,
-                motionBlurDyFrac = 0f,
-                motionBlurRotYDeg = 0f,
-                motionBlurStrength = 0f,
-                landingEdgeGlow = edgeShimmer,
-                shineProgress = shineProg,
-            )
         }
 
         // =========================================================================================
@@ -437,7 +536,6 @@ object PosterLivePhotoSpec {
         val tStart = FIRST_CARD_DELAY_SEC + cardOrderIndex * stagger
 
         if (timeSec <= tStart) {
-            // Di awal klip sebelum jadwal kartu dilempar masuk, kartu belum terlihat di layar.
             return PosterLiveCardAnimState(
                 visible = false,
                 cx = el.cx,
@@ -452,17 +550,16 @@ object PosterLivePhotoSpec {
                 motionBlurStrength = 0f,
                 landingEdgeGlow = 0f,
                 shineProgress = -1f,
+                sparklePulse = 1f,
             )
         }
 
         val u = ((timeSec - tStart) / flightDur).coerceIn(0f, 1f)
 
-        // Posisi awal di luar tepi layar: kartu kiri dari tepi kiri, kartu kanan dari tepi kanan
         val offscreenMargin = 0.52f * el.scale.coerceAtLeast(0.75f)
         val startCx = if (isLeft) -offscreenMargin else 1f + offscreenMargin
         val startCy = el.cy + (if (el.cy < 0.5f) -0.035f else 0.035f)
 
-        // Kurva deselerasi halus dengan sedikit overshoot (easeOutBack lembut), berhenti tepat di 1.0f saat u == 1f
         val posFactor = if (u >= 1f) {
             1f
         } else {
@@ -474,8 +571,6 @@ object PosterLivePhotoSpec {
         val baseCx = if (u >= 1f) el.cx else startCx + (el.cx - startCx) * posFactor
         val baseCy = if (u >= 1f) el.cy else startCy + (el.cy - startCy) * posFactor
 
-        // Flip 3D sumbu vertikal 1,5 putaran (540°): sempat terbalik (sekitar ±180° di tengah lintasan)
-        // lalu kembali menghadap depan tepat di sudut kemiringan asli (el.rotY) saat mendarat.
         val rotYOffset = if (u >= 1f) {
             0f
         } else {
@@ -486,7 +581,6 @@ object PosterLivePhotoSpec {
         }
         val baseRotY = el.rotY + rotYOffset
 
-        // Sedikit rotasi sumbu Z saat dilempar yang mereda halus ke sudut asli (el.rotation)
         val rotZOffset = if (u >= 1f) {
             0f
         } else {
@@ -494,7 +588,6 @@ object PosterLivePhotoSpec {
         }
         val baseRotZ = el.rotation + rotZOffset
 
-        // Sedikit perspektif dinamis sumbu X saat melayang, kembali tepat ke el.rotX saat mendarat
         val rotXOffset = if (u >= 1f) {
             0f
         } else {
@@ -502,28 +595,41 @@ object PosterLivePhotoSpec {
         }
         val baseRotX = el.rotX + rotXOffset
 
-        // Fase 2 (hanya untuk WAVE_AND_FLIP): Setelah kartu mendarat (u >= 1f), kartu bergerak naik-turun
-        // seperti gelombang dengan beda fase antar kartu, lalu mereda mulus hingga benar-benar berhenti.
+        // Fase 2 (WAVE_AND_FLIP): setelah kartu mendarat (u >= 1f), lanjut gelombang elips halus
         val tLand = tStart + flightDur
+        var waveDx = 0f
         var waveDy = 0f
         var waveRotX = 0f
+        var waveRotY = 0f
         var waveRotZ = 0f
-        if (!isFlippedOnly && timeSec > tLand && timeSec < WAVE_END_SEC) {
-            val waveDur = (WAVE_END_SEC - tLand).coerceAtLeast(0.90f)
-            val w = ((timeSec - tLand) / waveDur).coerceIn(0f, 1f)
-            // Amplop sin^2(pi * w) agar mulai dari 0 secara mulus saat mendarat dan kembali ke 0 mulus di akhir
-            val sinEnv = kotlin.math.sin(w * Math.PI).toFloat()
-            val env = sinEnv * sinEnv
-            // 2 gelombang penuh naik-turun yang tenang dengan beda fase antar kartu
-            val waveAngle = (w * 2.0f * 2f * Math.PI.toFloat()) - (cardOrderIndex * 0.75f)
-            val waveSin = kotlin.math.sin(waveAngle.toDouble()).toFloat()
-            val waveCos = kotlin.math.cos(waveAngle.toDouble()).toFloat()
-            waveDy = -0.038f * env * waveSin
-            waveRotX = 5.5f * env * waveSin
-            waveRotZ = (if (isLeft) -2.6f else 2.6f) * env * waveCos
+        if (!isFlippedOnly && timeSec > tLand) {
+            if (loopContinuous) {
+                val sinceLand = timeSec - tLand
+                val blendIn = smoothStep01(sinceLand / 0.55f)
+                val angle = (sinceLand / basePeriod) * (2f * Math.PI.toFloat()) + phaseOffset
+                val waveSin = kotlin.math.sin(angle.toDouble()).toFloat()
+                val waveCos = kotlin.math.cos(angle.toDouble()).toFloat()
+                waveDy = -0.0155f * ampScale * blendIn * waveSin
+                waveDx = 0.0054f * ampScale * blendIn * waveCos * (if (isLeft) -1f else 1f)
+                waveRotX = 3.2f * ampScale * blendIn * waveSin
+                waveRotY = (if (isLeft) 2.5f else -2.5f) * ampScale * blendIn * waveCos
+                waveRotZ = (if (isLeft) -1.9f else 1.9f) * ampScale * blendIn * waveCos
+            } else if (timeSec < WAVE_END_SEC) {
+                val waveDur = (WAVE_END_SEC - tLand).coerceAtLeast(0.90f)
+                val w = ((timeSec - tLand) / waveDur).coerceIn(0f, 1f)
+                val sinEnv = kotlin.math.sin(w * Math.PI).toFloat()
+                val env = sinEnv * sinEnv
+                val waveAngle = (w * 1.25f * 2f * Math.PI.toFloat()) + phaseOffset
+                val waveSin = kotlin.math.sin(waveAngle.toDouble()).toFloat()
+                val waveCos = kotlin.math.cos(waveAngle.toDouble()).toFloat()
+                waveDy = -0.020f * ampScale * env * waveSin
+                waveDx = 0.006f * ampScale * env * waveCos * (if (isLeft) -1f else 1f)
+                waveRotX = 3.8f * ampScale * env * waveSin
+                waveRotY = (if (isLeft) 2.6f else -2.6f) * ampScale * env * waveCos
+                waveRotZ = (if (isLeft) -2.0f else 2.0f) * ampScale * env * waveCos
+            }
         }
 
-        // Motion blur lembut searah lintasan terbang saat kecepatan tinggi, memudar ke 0 saat melambat/mendarat
         val blurWindow = 0.86f
         val motionBlurStrength = if (u >= blurWindow) {
             0f
@@ -535,7 +641,6 @@ object PosterLivePhotoSpec {
         val motionBlurDyFrac = (el.cy - startCy) * 0.082f * motionBlurStrength
         val motionBlurRotYDeg = (if (isLeft) -22f else 22f) * motionBlurStrength
 
-        // Kilau cahaya halus di tepi kartu tepat saat mendarat, lalu mereda ke 0 sebelum klip berakhir
         val landingPeakSec = tStart + flightDur * 0.95f
         val landingHalfWidthSec = if (isFlippedOnly) 0.34f else 0.24f
         val distFromLanding = kotlin.math.abs(timeSec - landingPeakSec) / landingHalfWidthSec
@@ -546,29 +651,31 @@ object PosterLivePhotoSpec {
             x * x * (3f - 2f * x)
         }
 
-        // Sapuan cahaya shine diagonal dari kiri-bawah ke kanan-atas saat/setelah kartu mendarat
         val shineStartSec = tStart + flightDur * 0.72f
         val shineDurSec = if (isFlippedOnly) 0.76f else 1.05f
         val shineProg = if (timeSec in shineStartSec..(shineStartSec + shineDurSec)) {
             smoothStep01((timeSec - shineStartSec) / shineDurSec)
+        } else if (loopContinuous && timeSec > tLand + 0.8f) {
+            computeContinuousShine(timeSec - tLand, cardOrderIndex)
         } else {
             -1f
         }
 
         return PosterLiveCardAnimState(
             visible = true,
-            cx = baseCx,
+            cx = baseCx + waveDx,
             cy = baseCy + waveDy,
             scale = el.scale,
             rotationZ = baseRotZ + waveRotZ,
             rotX = baseRotX + waveRotX,
-            rotY = baseRotY,
+            rotY = baseRotY + waveRotY,
             motionBlurDxFrac = motionBlurDxFrac,
             motionBlurDyFrac = motionBlurDyFrac,
             motionBlurRotYDeg = motionBlurRotYDeg,
             motionBlurStrength = motionBlurStrength,
             landingEdgeGlow = landingEdgeGlow,
             shineProgress = shineProg,
+            sparklePulse = if (u >= 1f) sparklePulse else 1f,
         )
     }
 }
