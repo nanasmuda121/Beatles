@@ -6,6 +6,7 @@ package com.nanzbeatles.nanas.poster
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -235,7 +236,22 @@ class PosterViewModel @Inject constructor(
         photoValidationMessage = null
         videoBgJob = viewModelScope.launch {
             try {
-                val probed = PosterVideoBackgroundHelper.probeVideo(context, uri)
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+                var probed = PosterVideoBackgroundHelper.probeVideo(context, uri)
+                if (probed == null) {
+                    // Fallback: salin stream URI ke cache lokal (mengatasi penyedia file/cloud yang tidak seekable)
+                    val localCopy = withContext(Dispatchers.IO) {
+                        copyVideoUriToLocalCache(uri)
+                    }
+                    if (localCopy != null) {
+                        probed = PosterVideoBackgroundHelper.probeVideo(context, Uri.fromFile(localCopy))
+                    }
+                }
                 if (probed == null) {
                     photoValidationMessage = "Video tidak dapat dibaca. Pilih file video MP4/MOV yang valid."
                     videoBgLoading = false
@@ -265,6 +281,27 @@ class PosterViewModel @Inject constructor(
             } finally {
                 videoBgLoading = false
             }
+        }
+    }
+
+    private fun copyVideoUriToLocalCache(uri: Uri): File? {
+        return try {
+            val dir = File(context.cacheDir, "poster_video_bg").apply {
+                if (exists()) listFiles()?.forEach { runCatching { it.delete() } }
+                mkdirs()
+            }
+            val target = File(dir, "bg_${System.currentTimeMillis()}.mp4")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(target).use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
+                }
+            } ?: return null
+            if (target.exists() && target.length() > 1024L) target else {
+                target.delete()
+                null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 

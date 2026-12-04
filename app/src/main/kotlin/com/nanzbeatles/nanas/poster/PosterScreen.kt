@@ -531,22 +531,89 @@ private fun SongsStep(vm: PosterViewModel) {
 // 3. Foto orang
 // ---------------------------------------------------------------------------------------------
 
+private fun createVideoDocumentIntent(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+    addCategory(Intent.CATEGORY_OPENABLE)
+    type = "video/*"
+    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("video/*"))
+}
+
+private fun createVideoFallbackIntent(): Intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+    addCategory(Intent.CATEGORY_OPENABLE)
+    type = "video/*"
+}
+
+private fun createPhotoOrVideoDocumentIntent(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+    addCategory(Intent.CATEGORY_OPENABLE)
+    type = "*/*"
+    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+}
+
+private fun isVideoUri(context: android.content.Context, uri: android.net.Uri): Boolean {
+    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+    if (mime.startsWith("video/", ignoreCase = true)) return true
+    val lower = uri.toString().lowercase()
+    return lower.endsWith(".mp4") ||
+        lower.endsWith(".mov") ||
+        lower.endsWith(".mkv") ||
+        lower.endsWith(".webm") ||
+        lower.endsWith(".3gp") ||
+        lower.endsWith(".m4v") ||
+        lower.endsWith(".avi")
+}
+
 @Composable
 private fun PhotosStep(vm: PosterViewModel) {
+    val context = LocalContext.current
     val multiPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(PosterMetrics.MAX_PHOTOS)
     ) { uris -> vm.addPhotos(uris) }
-    val singlePicker = rememberLauncherForActivityResult(
+    val singleMediaPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val uri = res.data?.data
+        if (uri != null) {
+            if (isVideoUri(context, uri)) {
+                vm.setVideoBackground(uri, autoSwitchToVideo = true)
+            } else {
+                vm.addPhotos(listOf(uri))
+            }
+        }
+    }
+    val singlePhotoFallbackPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) vm.addPhotos(listOf(uri)) }
     val videoBgPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) vm.setVideoBackground(uri, autoSwitchToVideo = true) }
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val uri = res.data?.data
+        if (uri != null) vm.setVideoBackground(uri, autoSwitchToVideo = true)
+    }
 
     val single = vm.maxPhotos == 1
+    fun launchVideoPicker() {
+        try {
+            videoBgPicker.launch(createVideoDocumentIntent())
+        } catch (_: Exception) {
+            try {
+                videoBgPicker.launch(createVideoFallbackIntent())
+            } catch (_: Exception) {
+            }
+        }
+    }
     fun launchPicker() {
-        val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        if (single) singlePicker.launch(req) else multiPicker.launch(req)
+        if (single) {
+            try {
+                singleMediaPicker.launch(createPhotoOrVideoDocumentIntent())
+            } catch (_: Exception) {
+                singlePhotoFallbackPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            }
+        } else {
+            multiPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
     }
 
     val loading = vm.photos.any { it.status == SlotStatus.LOADING }
@@ -633,11 +700,7 @@ private fun PhotosStep(vm: PosterViewModel) {
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     TextButton(
-                                        onClick = {
-                                            videoBgPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                            )
-                                        },
+                                        onClick = ::launchVideoPicker,
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     ) { Text("Ganti Video") }
                                     TextButton(
@@ -661,11 +724,7 @@ private fun PhotosStep(vm: PosterViewModel) {
                             )
                             Spacer(Modifier.width(8.dp))
                             OutlinedButton(
-                                onClick = {
-                                    videoBgPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                    )
-                                },
+                                onClick = ::launchVideoPicker,
                                 enabled = !vm.videoBgLoading,
                             ) {
                                 if (vm.videoBgLoading) {
@@ -2299,9 +2358,20 @@ private fun EditorPanel(
         if (uri != null) vm.setCustomMode2Background(uri)
     }
     val customVideoBgPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val uri = res.data?.data
         if (uri != null) vm.setVideoBackground(uri, autoSwitchToVideo = true)
+    }
+    fun launchEditorVideoPicker() {
+        try {
+            customVideoBgPicker.launch(createVideoDocumentIntent())
+        } catch (_: Exception) {
+            try {
+                customVideoBgPicker.launch(createVideoFallbackIntent())
+            } catch (_: Exception) {
+            }
+        }
     }
 
     Column(
@@ -2739,11 +2809,7 @@ private fun EditorPanel(
                                     Text("BG Foto")
                                 }
                                 OutlinedButton(
-                                    onClick = {
-                                        customVideoBgPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                        )
-                                    },
+                                    onClick = ::launchEditorVideoPicker,
                                     enabled = !vm.videoBgLoading,
                                     modifier = Modifier.weight(1f),
                                 ) {
@@ -2762,6 +2828,9 @@ private fun EditorPanel(
                                 TextButton(onClick = { vm.clearCustomMode2Background() }) {
                                     Text("Pakai Background Asli")
                                 }
+                            }
+                            vm.photoValidationMessage?.let {
+                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             }
                         }
 
