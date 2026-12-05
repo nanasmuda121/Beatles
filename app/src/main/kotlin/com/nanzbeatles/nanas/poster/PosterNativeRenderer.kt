@@ -8,7 +8,7 @@
  *   upscale dari kotak pratinjau editor yang kecil
  * - Mendukung penuh kedua tema kartu Mode 2 (Glassmorphism Card & Akrilik Klasik), perspektif 3D
  *   Camera, motion blur saat Flip, kilau shine khusus di kartu (tidak menutupi gambar asli),
- *   kilau bintang optik (StarFlare) berkedip, layer background foto/video, cutout, stiker, & watermark.
+ *   kilau bintang optik (StarFlare) berkedip, zoom halus background+karakter, stiker, & watermark.
  */
 
 package com.nanzbeatles.nanas.poster
@@ -58,6 +58,7 @@ class PosterNativeRenderer(
     private val fotoLiveAnimMode: FotoLiveAnimMode,
     private val sparkle: Boolean,
     private val posterShine: Boolean,
+    private val bgBreathZoom: Boolean = true,
     private val animDurationSec: Float,
     private val loopContinuous: Boolean,
     private val waveSpeed: Float,
@@ -128,15 +129,11 @@ class PosterNativeRenderer(
 
     /**
      * Merender 1 frame penuh ke [canvas] pada timestamp [timeSec] (`null` = posisi statis poster).
-     * Jika [videoBgFrame] tersedia, dipakai sebagai isi layer BACKGROUND utama.
-     * Jika [videoFgCutoutFrame] tersedia (dari Video Background Remover), digambar di depan
-     * kartu-kartu kaca tepat sejajar dengan posisi video background (efek 3D depth bergerak).
+     * Menerapkan animasi zoom-in & zoom-out sangat pelan pada background foto + karakter saat [bgBreathZoom] aktif.
      */
     fun renderFrame(
         canvas: Canvas,
         timeSec: Float?,
-        videoBgFrame: Bitmap? = null,
-        videoFgCutoutFrame: Bitmap? = null,
     ) {
         canvas.drawColor(Color.rgb(16, 18, 23))
 
@@ -156,10 +153,17 @@ class PosterNativeRenderer(
         }
 
         val totalCards = cardElementsOrder.size.coerceAtLeast(1)
-        val lastCardIndex = elements.indexOfLast { it.kind == ElementKind.CARD }
-        var videoFgDrawn = false
+        val photoZoom = if (mode == PosterMode.PHOTO3D && bgBreathZoom && timeSec != null) {
+            PosterLivePhotoSpec.computePhotoBreathZoom(
+                timeSec = timeSec,
+                totalDurationSec = animDurationSec,
+                loopContinuous = loopContinuous,
+            )
+        } else {
+            1f
+        }
 
-        for ((elIdx, el) in elements.withIndex()) {
+        for (el in elements) {
             val (bw, bh) = baseSize(el, cw, ch)
 
             if (mode == PosterMode.PHOTO3D && el.kind == ElementKind.CARD && timeSec != null) {
@@ -229,13 +233,10 @@ class PosterNativeRenderer(
             } else {
                 when (el.kind) {
                     ElementKind.BACKGROUND -> {
-                        val bgBmp = if (mode == PosterMode.PHOTO3D && el.refIndex == 0 && videoBgFrame != null && !videoBgFrame.isRecycled) {
-                            videoBgFrame
-                        } else {
-                            backgrounds.getOrNull(el.refIndex)
-                        }
+                        val bgBmp = backgrounds.getOrNull(el.refIndex)
                         if (bgBmp != null && !bgBmp.isRecycled) {
-                            drawElementBitmapCrop(canvas, bgBmp, el, bw, bh)
+                            val drawEl = if (photoZoom != 1f) PosterLivePhotoSpec.applyPhotoBreathZoom(el, photoZoom) else el
+                            drawElementBitmapCrop(canvas, bgBmp, drawEl, bw, bh)
                         }
                     }
                     ElementKind.CARD -> {
@@ -265,10 +266,11 @@ class PosterNativeRenderer(
                     ElementKind.CUTOUT -> {
                         val cutBmp = cutouts.getOrNull(el.refIndex)
                         if (cutBmp != null && !cutBmp.isRecycled) {
-                            if (el.fill) {
-                                drawElementBitmapCrop(canvas, cutBmp, el, bw, bh)
+                            val drawEl = if (photoZoom != 1f) PosterLivePhotoSpec.applyPhotoBreathZoom(el, photoZoom) else el
+                            if (drawEl.fill) {
+                                drawElementBitmapCrop(canvas, cutBmp, drawEl, bw, bh)
                             } else {
-                                drawElementBitmapFit(canvas, cutBmp, el, bw, bh, fillBounds = true)
+                                drawElementBitmapFit(canvas, cutBmp, drawEl, bw, bh, fillBounds = true)
                             }
                         }
                     }
@@ -281,17 +283,6 @@ class PosterNativeRenderer(
                     }
                 }
             }
-
-            if (!videoFgDrawn && mode == PosterMode.PHOTO3D && videoFgCutoutFrame != null && !videoFgCutoutFrame.isRecycled &&
-                elIdx == lastCardIndex
-            ) {
-                drawVideoFgCutout(canvas, videoFgCutoutFrame)
-                videoFgDrawn = true
-            }
-        }
-
-        if (!videoFgDrawn && mode == PosterMode.PHOTO3D && videoFgCutoutFrame != null && !videoFgCutoutFrame.isRecycled) {
-            drawVideoFgCutout(canvas, videoFgCutoutFrame)
         }
 
         if (mode == PosterMode.PHOTO3D) {
@@ -299,23 +290,10 @@ class PosterNativeRenderer(
         }
     }
 
-    private fun drawVideoFgCutout(canvas: Canvas, videoFgCutoutFrame: Bitmap) {
-        val bgEl = elements.firstOrNull { it.kind == ElementKind.BACKGROUND && it.refIndex == 0 }
-        if (bgEl != null) {
-            val (bw, bh) = baseSize(bgEl, cw, ch)
-            drawElementBitmapCrop(canvas, videoFgCutoutFrame, bgEl, bw, bh)
-        } else {
-            drawBitmapCenterCrop(canvas, videoFgCutoutFrame, RectF(0f, 0f, cw, ch), bitmapPaint)
-        }
-    }
-
     /** Merender poster statis beresolusi penuh (untuk Simpan/Bagikan Foto .PNG tanpa blur pratinjau). */
-    fun renderStaticBitmap(
-        videoBgFrame: Bitmap? = null,
-        videoFgCutoutFrame: Bitmap? = null,
-    ): Bitmap {
+    fun renderStaticBitmap(): Bitmap {
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        renderFrame(Canvas(out), timeSec = null, videoBgFrame = videoBgFrame, videoFgCutoutFrame = videoFgCutoutFrame)
+        renderFrame(Canvas(out), timeSec = null)
         return out
     }
 

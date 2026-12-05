@@ -152,7 +152,7 @@ import kotlin.math.roundToInt
 private fun stepTitle(step: PosterStep) = when (step) {
     PosterStep.MODE -> "Buat Poster"
     PosterStep.SONGS -> "Pilih lagu daftar putar"
-    PosterStep.PHOTOS -> "Media (Foto / Video)"
+    PosterStep.PHOTOS -> "Pilih foto"
     PosterStep.CUTOUT -> "Hapus background"
     PosterStep.BACKGROUND -> "Background"
     PosterStep.EDITOR -> "Edit poster"
@@ -288,7 +288,7 @@ private fun ModeStep(vm: PosterViewModel) {
                 Text("Mode 2: Foto Live (Motion Photo .JPG)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Text(
                     "Motion Photo (.JPG • 3,2 detik • 30fps) dengan efek gelombang melayang halus, flip 3D, " +
-                        "tampilan kaca transparan & kilau bintang khusus di kartu.",
+                        "zoom halus background foto, serta tampilan kaca transparan & kilau bintang khusus di kartu.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
@@ -363,8 +363,8 @@ private fun ModeStep(vm: PosterViewModel) {
                     Text("Mode 2: Poster Video (MP4 + Lagu)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 }
                 Text(
-                    "Render video .MP4 (30fps) dengan kartu kaca transparan bergelombang halus + kilau bintang di kartu. " +
-                        "Background bisa pakai Video atau Foto, dan kamu bebas memilih lagu pengiring serta durasi video.",
+                    "Render video .MP4 HD/Full HD (30fps) dengan kartu kaca transparan bergelombang halus, " +
+                        "animasi zoom sangat pelan pada foto, serta bebas pilih lagu pengiring, durasi & pratinjau lirik.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
@@ -535,94 +535,23 @@ private fun SongsStep(vm: PosterViewModel) {
 // 3. Foto orang
 // ---------------------------------------------------------------------------------------------
 
-private fun createVideoDocumentIntent(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-    addCategory(Intent.CATEGORY_OPENABLE)
-    type = "video/*"
-    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("video/*"))
-}
-
-private fun createVideoFallbackIntent(): Intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-    addCategory(Intent.CATEGORY_OPENABLE)
-    type = "video/*"
-}
-
-private fun createPhotoOrVideoDocumentIntent(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-    addCategory(Intent.CATEGORY_OPENABLE)
-    type = "*/*"
-    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
-}
-
-private fun isVideoUri(context: android.content.Context, uri: android.net.Uri): Boolean {
-    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
-    if (mime.startsWith("video/", ignoreCase = true)) return true
-    val lower = uri.toString().lowercase()
-    return lower.endsWith(".mp4") ||
-        lower.endsWith(".mov") ||
-        lower.endsWith(".mkv") ||
-        lower.endsWith(".webm") ||
-        lower.endsWith(".3gp") ||
-        lower.endsWith(".m4v") ||
-        lower.endsWith(".avi")
-}
-
 @Composable
 private fun PhotosStep(vm: PosterViewModel) {
-    val context = LocalContext.current
     val multiPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(PosterMetrics.MAX_PHOTOS)
     ) { uris -> vm.addPhotos(uris) }
-    val singleMediaPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val uri = res.data?.data
-        if (uri != null) {
-            if (isVideoUri(context, uri)) {
-                vm.setVideoBackground(uri, autoSwitchToVideo = true)
-            } else {
-                vm.addPhotos(listOf(uri))
-            }
-        }
-    }
-    val singlePhotoFallbackPicker = rememberLauncherForActivityResult(
+    val singlePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) vm.addPhotos(listOf(uri)) }
-    val videoBgPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val uri = res.data?.data
-        if (uri != null) vm.setVideoBackground(uri, autoSwitchToVideo = true)
-    }
 
     val single = vm.maxPhotos == 1
-    fun launchVideoPicker() {
-        try {
-            videoBgPicker.launch(createVideoDocumentIntent())
-        } catch (_: Exception) {
-            try {
-                videoBgPicker.launch(createVideoFallbackIntent())
-            } catch (_: Exception) {
-            }
-        }
-    }
     fun launchPicker() {
-        if (single) {
-            try {
-                singleMediaPicker.launch(createPhotoOrVideoDocumentIntent())
-            } catch (_: Exception) {
-                singlePhotoFallbackPicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
-            }
-        } else {
-            multiPicker.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
-        }
+        val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        if (single) singlePicker.launch(req) else multiPicker.launch(req)
     }
 
     val loading = vm.photos.any { it.status == SlotStatus.LOADING }
     val ready = vm.readyPhotos.size
-    val hasVideoBg = vm.videoBackground != null
 
     Column(
         Modifier
@@ -633,122 +562,13 @@ private fun PhotosStep(vm: PosterViewModel) {
     ) {
         Text(
             if (single) {
-                "Pilih 1 Foto (bisa dipisah karakter & background) atau pilih Video sebagai background poster. " +
-                    "Jika memakai Video background saja, kamu bisa langsung lanjut ke Editor."
+                "Pilih 1 foto terbaik. Karakter dan background akan dipisahkan otomatis agar bisa digeser terpisah di editor."
             } else {
                 "Tambahkan minimal 1 foto (maksimal ${PosterMetrics.MAX_PHOTOS} foto untuk 3 kartu lagu). " +
                     "Karakter akan dipisahkan otomatis dari objek sekitar."
             },
             style = MaterialTheme.typography.bodyMedium,
         )
-
-        if (vm.mode == PosterMode.PHOTO3D) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                ),
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Rounded.Videocam, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            "Background Video (Opsional)",
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                    }
-                    val vb = vm.videoBackground
-                    if (vb != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.Black),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                vb.previewBitmap?.let { bmp ->
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                                if (vm.videoBgLoading) {
-                                    CircularProgressIndicator(
-                                        Modifier.size(22.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Color.White,
-                                    )
-                                }
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "Video siap (${vb.width}×${vb.height} • ${(vb.durationMs / 1000L).coerceAtLeast(1L)} dtk)",
-                                    fontWeight = FontWeight.SemiBold,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                Text(
-                                    if (vm.videoBgLoading) "Menyiapkan pratinjau frame video..."
-                                    else "Otomatis menggunakan mode render Video (.MP4)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    TextButton(
-                                        onClick = ::launchVideoPicker,
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    ) { Text("Ganti Video") }
-                                    TextButton(
-                                        onClick = { vm.clearVideoBackground() },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    ) { Text("Hapus") }
-                                }
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        VideoCutoutEngineSection(vm = vm)
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                "Ingin latar bergerak? Pilih video dari galeri sebagai background poster.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            OutlinedButton(
-                                onClick = ::launchVideoPicker,
-                                enabled = !vm.videoBgLoading,
-                            ) {
-                                if (vm.videoBgLoading) {
-                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Text("Pilih Video")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Text(
-                if (hasVideoBg) "Foto Karakter Depan (Opsional — boleh dikosongkan):" else "Foto Background / Karakter:",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             vm.photos.forEach { slot ->
                 Box(
@@ -894,16 +714,12 @@ private fun PhotosStep(vm: PosterViewModel) {
 
         Button(
             onClick = {
-                if (ready >= 1) {
-                    vm.currentPhoto = 0
-                    vm.goTo(PosterStep.CUTOUT)
-                } else if (vm.mode == PosterMode.PHOTO3D && hasVideoBg) {
-                    vm.enterEditor()
-                }
+                vm.currentPhoto = 0
+                vm.goTo(PosterStep.CUTOUT)
             },
-            enabled = (ready >= 1 || (vm.mode == PosterMode.PHOTO3D && hasVideoBg)) && !loading && !vm.videoBgLoading,
+            enabled = ready >= 1 && !loading,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (ready == 0 && hasVideoBg) "Lanjut ke Editor Video" else "Lanjut") }
+        ) { Text("Lanjut") }
     }
 }
 
@@ -1380,7 +1196,6 @@ private fun EditorStep(vm: PosterViewModel) {
     val isAnimatedMode = isFotoLive || isVideoMode
 
     var livePhotoTimeSec by remember { mutableStateOf<Float?>(null) }
-    var exportVideoBgFrame by remember { mutableStateOf<Bitmap?>(null) }
     var targetFrameSeq by remember { mutableIntStateOf(0) }
     val recordedFrameSeq = remember { java.util.concurrent.atomic.AtomicInteger(0) }
     var isPreviewingLivePhoto by remember { mutableStateOf(false) }
@@ -1500,137 +1315,96 @@ private fun EditorStep(vm: PosterViewModel) {
         vm.prepareLivePhotoMode2()
 
         scope.launch {
-            var cutoutSession: VideoForegroundCutoutSession? = null
-            try {
-                val vb = vm.videoBackground
-                if (vb != null && vm.videoCutoutMode != VideoCutoutEngineMode.OFF) {
-                    cutoutSession = vm.prepareVideoCutoutSession { stage ->
-                        exportStageText = stage
-                    }
-                }
-                val (origW, origH) = vm.targetExportResolution()
-                val tempJpegFile = vm.createTempLivePhotoFile()
-                val activeCutout = cutoutSession
+            val (origW, origH) = vm.targetExportResolution()
+            val tempJpegFile = vm.createTempLivePhotoFile()
 
-                val result = PosterLiveVideoExporter.exportMotionPhotoNative(
-                    outputJpegFile = tempJpegFile,
-                    origWidth = origW,
-                    origHeight = origH,
-                    renderStillBitmap = { targetW, targetH ->
-                        val renderer = withContext(Dispatchers.Main) {
-                            vm.createNativeRenderer(
-                                width = targetW,
-                                height = targetH,
-                                loopContinuous = false,
-                                animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
-                            )
+            val result = PosterLiveVideoExporter.exportMotionPhotoNative(
+                outputJpegFile = tempJpegFile,
+                origWidth = origW,
+                origHeight = origH,
+                renderStillBitmap = { targetW, targetH ->
+                    val renderer = withContext(Dispatchers.Main) {
+                        vm.createNativeRenderer(
+                            width = targetW,
+                            height = targetH,
+                            loopContinuous = false,
+                            animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
+                        )
+                    }
+                    try {
+                        renderer.renderStaticBitmap()
+                    } finally {
+                        renderer.release()
+                    }
+                },
+                createMicroVideoSession = { videoW, videoH ->
+                    val renderer = withContext(Dispatchers.Main) {
+                        vm.createNativeRenderer(
+                            width = videoW,
+                            height = videoH,
+                            loopContinuous = false,
+                            animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
+                        )
+                    }
+                    object : PosterLiveVideoExporter.NativeLivePhotoRenderSession {
+                        override suspend fun renderFrame(
+                            canvas: android.graphics.Canvas,
+                            frameIndex: Int,
+                            totalFrames: Int,
+                            timeSec: Float?,
+                        ) {
+                            renderer.renderFrame(canvas = canvas, timeSec = timeSec)
                         }
-                        var firstBg: Bitmap? = null
-                        val firstReader = if (vb != null) {
-                            withContext(Dispatchers.IO) {
-                                SequentialVideoFrameReader(context, vb.uri, vb.durationMs, maxSide = max(targetW, targetH))
-                            }
-                        } else null
-                        try {
-                            firstBg = firstReader?.readFrameDirectAtUs(0L)
-                            val firstFg = if (firstBg != null && activeCutout != null) {
-                                activeCutout.extractForeground(firstBg, 0f)
-                            } else null
-                            renderer.renderStaticBitmap(
-                                videoBgFrame = firstBg,
-                                videoFgCutoutFrame = firstFg,
-                            )
-                        } finally {
+
+                        override fun release() {
                             renderer.release()
-                            try { firstReader?.release() } catch (_: Exception) {}
                         }
-                    },
-                    createMicroVideoSession = { videoW, videoH ->
-                        val renderer = withContext(Dispatchers.Main) {
-                            vm.createNativeRenderer(
-                                width = videoW,
-                                height = videoH,
-                                loopContinuous = false,
-                                animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
-                            )
-                        }
-                        val reader = if (vb != null) {
-                            SequentialVideoFrameReader(context, vb.uri, vb.durationMs, maxSide = max(videoW, videoH))
-                        } else null
-                        object : PosterLiveVideoExporter.NativeLivePhotoRenderSession {
-                            override suspend fun renderFrame(
-                                canvas: android.graphics.Canvas,
-                                frameIndex: Int,
-                                totalFrames: Int,
-                                timeSec: Float?,
-                            ) {
-                                val bgUs = ((timeSec ?: 0f) * 1_000_000f).toLong()
-                                val bgFrame = reader?.readFrameDirectAtUs(bgUs)
-                                val fgFrame = if (bgFrame != null && activeCutout != null) {
-                                    activeCutout.extractForeground(bgFrame, timeSec ?: 0f)
-                                } else null
-                                renderer.renderFrame(
-                                    canvas = canvas,
-                                    timeSec = timeSec,
-                                    videoBgFrame = bgFrame,
-                                    videoFgCutoutFrame = fgFrame,
-                                )
-                            }
-
-                            override fun release() {
-                                renderer.release()
-                                try { reader?.release() } catch (_: Exception) {}
-                            }
-                        }
-                    },
-                    onProgress = { p ->
-                        liveExportProgress = p
-                        exportStageText = "Merender Foto Live HD (${(p * 100).toInt()}%)..."
-                    },
-                )
-
-                val outFile = result.getOrNull()
-                if (outFile == null) {
-                    busy = false
-                    isExportingLivePhoto = false
-                    exportStageText = null
-                    message = result.exceptionOrNull()?.message ?: "Gagal membuat Foto Live / Motion Photo"
-                    return@launch
-                }
-
-                if (shareAfter) {
-                    busy = false
-                    isExportingLivePhoto = false
-                    exportStageText = null
-                    val uri = vm.shareLivePhotoFile(outFile)
-                    if (uri == null) {
-                        message = "Gagal menyiapkan Foto Live untuk dibagikan"
-                    } else {
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "image/jpeg"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(send, "Bagikan Foto Live (Motion Photo .JPG)"))
                     }
+                },
+                onProgress = { p ->
+                    liveExportProgress = p
+                    exportStageText = "Merender Foto Live HD (${(p * 100).toInt()}%)..."
+                },
+            )
+
+            val outFile = result.getOrNull()
+            if (outFile == null) {
+                busy = false
+                isExportingLivePhoto = false
+                exportStageText = null
+                message = result.exceptionOrNull()?.message ?: "Gagal membuat Foto Live / Motion Photo"
+                return@launch
+            }
+
+            if (shareAfter) {
+                busy = false
+                isExportingLivePhoto = false
+                exportStageText = null
+                val uri = vm.shareLivePhotoFile(outFile)
+                if (uri == null) {
+                    message = "Gagal menyiapkan Foto Live untuk dibagikan"
                 } else {
-                    val noticeSuffix = vm.videoCutoutNotice?.let { "\n\nCatatan: $it" }.orEmpty()
-                    vm.saveLivePhotoFile(outFile) { saveRes ->
-                        if (saveRes is PosterSaveResult.NeedsPermission) {
-                            pendingLiveVideo = outFile
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                                permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            }
-                        } else {
-                            busy = false
-                            isExportingLivePhoto = false
-                            exportStageText = null
-                            message = resultMessage(saveRes) + noticeSuffix
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(send, "Bagikan Foto Live (Motion Photo .JPG)"))
+                }
+            } else {
+                vm.saveLivePhotoFile(outFile) { saveRes ->
+                    if (saveRes is PosterSaveResult.NeedsPermission) {
+                        pendingLiveVideo = outFile
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                            permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                         }
+                    } else {
+                        busy = false
+                        isExportingLivePhoto = false
+                        exportStageText = null
+                        message = resultMessage(saveRes)
                     }
                 }
-            } finally {
-                try { cutoutSession?.release() } catch (_: Exception) {}
             }
         }
     }
@@ -1646,135 +1420,102 @@ private fun EditorStep(vm: PosterViewModel) {
         vm.prepareLivePhotoMode2()
 
         scope.launch {
-            var cutoutSession: VideoForegroundCutoutSession? = null
-            var tempBgAudioFile: File? = null
-            try {
-                // 1. Siapkan audio (lagu pilihan / audio video background / tanpa audio)
-                val audioResult = vm.resolveVideoAudioFile { stage, prog ->
+            // 1. Siapkan audio (lagu pilihan / tanpa audio)
+            val audioResult = vm.resolveVideoAudioFile { stage, prog ->
+                exportStageText = stage
+                liveExportProgress = prog
+            }
+            if (audioResult.isFailure && vm.videoAudioSource == VideoAudioSource.SONG) {
+                val err = audioResult.exceptionOrNull()?.message ?: "Gagal memuat audio lagu"
+                busy = false
+                isExportingLivePhoto = false
+                exportStageText = null
+                message = "Gagal menyiapkan lagu pengiring: $err. Coba lagi atau ubah sumber audio."
+                return@launch
+            }
+            val audioFile = audioResult.getOrNull()
+
+            val (origW, origH) = vm.targetExportResolution()
+            val tempMp4File = vm.createTempPosterVideoFile()
+            val durSec = vm.videoDurationSec.coerceIn(3, 300).toFloat()
+            val quality = vm.videoQuality
+
+            // 2. Render 100% off-screen pada resolusi penuh (1080p Full HD / 720p HD) tanpa VSync stall
+            val result = PosterLiveVideoExporter.exportPosterVideoNative(
+                outputFile = tempMp4File,
+                origWidth = origW,
+                origHeight = origH,
+                durationSec = durSec,
+                quality = quality,
+                audioFile = audioFile,
+                createFrameSession = { videoW, videoH ->
+                    val renderer = withContext(Dispatchers.Main) {
+                        vm.createNativeRenderer(
+                            width = videoW,
+                            height = videoH,
+                            loopContinuous = true,
+                            animDurationSec = durSec,
+                        )
+                    }
+                    object : PosterLiveVideoExporter.NativeVideoRenderSession {
+                        override suspend fun renderFrame(
+                            canvas: android.graphics.Canvas,
+                            frameIndex: Int,
+                            totalFrames: Int,
+                            timeSec: Float,
+                        ) {
+                            renderer.renderFrame(canvas = canvas, timeSec = timeSec)
+                        }
+
+                        override fun release() {
+                            renderer.release()
+                        }
+                    }
+                },
+                onProgress = { stage, p ->
                     exportStageText = stage
-                    liveExportProgress = prog
-                }
-                if (audioResult.isFailure && vm.videoAudioSource == VideoAudioSource.SONG) {
-                    val err = audioResult.exceptionOrNull()?.message ?: "Gagal memuat audio lagu"
-                    busy = false
-                    isExportingLivePhoto = false
-                    exportStageText = null
-                    message = "Gagal menyiapkan lagu pengiring: $err. Coba lagi atau ubah sumber audio."
-                    return@launch
-                }
-                val audioFile = audioResult.getOrNull()
-                if (vm.videoAudioSource == VideoAudioSource.BACKGROUND_VIDEO) {
-                    tempBgAudioFile = audioFile
-                }
+                    liveExportProgress = (0.18f + p * 0.82f).coerceIn(0f, 1f)
+                },
+            )
 
-                // 2. Siapkan Video Background Remover (Cloud AI BiRefNet A10G atau AI Lokal ML Kit STREAM_MODE)
-                val vb = vm.videoBackground
-                if (vb != null && vm.videoCutoutMode != VideoCutoutEngineMode.OFF) {
-                    cutoutSession = vm.prepareVideoCutoutSession { stage ->
-                        exportStageText = stage
-                    }
-                }
+            val outFile = result.getOrNull()
+            if (outFile == null) {
+                busy = false
+                isExportingLivePhoto = false
+                exportStageText = null
+                message = result.exceptionOrNull()?.message ?: "Gagal merender video poster"
+                return@launch
+            }
 
-                val (origW, origH) = vm.targetExportResolution()
-                val tempMp4File = vm.createTempPosterVideoFile()
-                val durSec = vm.videoDurationSec.coerceIn(3, 300).toFloat()
-                val quality = vm.videoQuality
-                val activeCutout = cutoutSession
-
-                // 3. Render 100% off-screen pada resolusi penuh (1080p Full HD / 720p HD) tanpa VSync stall
-                val result = PosterLiveVideoExporter.exportPosterVideoNative(
-                    outputFile = tempMp4File,
-                    origWidth = origW,
-                    origHeight = origH,
-                    durationSec = durSec,
-                    quality = quality,
-                    audioFile = audioFile,
-                    createFrameSession = { videoW, videoH ->
-                        val renderer = withContext(Dispatchers.Main) {
-                            vm.createNativeRenderer(
-                                width = videoW,
-                                height = videoH,
-                                loopContinuous = true,
-                                animDurationSec = durSec,
-                            )
-                        }
-                        val reader = if (vb != null) {
-                            SequentialVideoFrameReader(context, vb.uri, vb.durationMs, maxSide = max(videoW, videoH))
-                        } else null
-                        object : PosterLiveVideoExporter.NativeVideoRenderSession {
-                            override suspend fun renderFrame(
-                                canvas: android.graphics.Canvas,
-                                frameIndex: Int,
-                                totalFrames: Int,
-                                timeSec: Float,
-                            ) {
-                                val bgFrame = reader?.readFrameDirectAtUs((timeSec * 1_000_000f).toLong())
-                                val fgFrame = if (bgFrame != null && activeCutout != null) {
-                                    activeCutout.extractForeground(bgFrame, timeSec)
-                                } else null
-                                renderer.renderFrame(
-                                    canvas = canvas,
-                                    timeSec = timeSec,
-                                    videoBgFrame = bgFrame,
-                                    videoFgCutoutFrame = fgFrame,
-                                )
-                            }
-
-                            override fun release() {
-                                renderer.release()
-                                try { reader?.release() } catch (_: Exception) {}
-                            }
-                        }
-                    },
-                    onProgress = { stage, p ->
-                        exportStageText = stage
-                        liveExportProgress = (0.18f + p * 0.82f).coerceIn(0f, 1f)
-                    },
-                )
-
-                val outFile = result.getOrNull()
-                if (outFile == null) {
-                    busy = false
-                    isExportingLivePhoto = false
-                    exportStageText = null
-                    message = result.exceptionOrNull()?.message ?: "Gagal merender video poster"
-                    return@launch
-                }
-
-                if (shareAfter) {
-                    busy = false
-                    isExportingLivePhoto = false
-                    exportStageText = null
-                    val uri = vm.sharePosterVideoFile(outFile)
-                    if (uri == null) {
-                        message = "Gagal menyiapkan video untuk dibagikan"
-                    } else {
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "video/mp4"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(send, "Bagikan Poster Video (.MP4)"))
-                    }
+            if (shareAfter) {
+                busy = false
+                isExportingLivePhoto = false
+                exportStageText = null
+                val uri = vm.sharePosterVideoFile(outFile)
+                if (uri == null) {
+                    message = "Gagal menyiapkan video untuk dibagikan"
                 } else {
-                    val noticeSuffix = vm.videoCutoutNotice?.let { "\n\nCatatan: $it" }.orEmpty()
-                    vm.savePosterVideoFile(outFile) { saveRes ->
-                        if (saveRes is PosterSaveResult.NeedsPermission) {
-                            pendingPosterVideo = outFile
-                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                                permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            }
-                        } else {
-                            busy = false
-                            isExportingLivePhoto = false
-                            exportStageText = null
-                            message = resultMessage(saveRes) + noticeSuffix
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "video/mp4"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(send, "Bagikan Poster Video (.MP4)"))
+                }
+            } else {
+                vm.savePosterVideoFile(outFile) { saveRes ->
+                    if (saveRes is PosterSaveResult.NeedsPermission) {
+                        pendingPosterVideo = outFile
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                            permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                         }
+                    } else {
+                        busy = false
+                        isExportingLivePhoto = false
+                        exportStageText = null
+                        message = resultMessage(saveRes)
                     }
                 }
-            } finally {
-                try { cutoutSession?.release() } catch (_: Exception) {}
-                try { tempBgAudioFile?.delete() } catch (_: Exception) {}
             }
         }
     }
@@ -1787,42 +1528,20 @@ private fun EditorStep(vm: PosterViewModel) {
         vm.select(null)
         vm.prepareLivePhotoMode2()
         val (origW, origH) = vm.targetExportResolution()
-        val vb = vm.videoBackground
         val renderer = vm.createNativeRenderer(
             width = origW,
             height = origH,
             loopContinuous = false,
             animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
         )
-        var cutoutSession: VideoForegroundCutoutSession? = null
-        var reader: SequentialVideoFrameReader? = null
         return try {
-            if (vb != null) {
-                if (vm.videoCutoutMode != VideoCutoutEngineMode.OFF) {
-                    cutoutSession = vm.prepareVideoCutoutSession { }
-                }
-                reader = withContext(Dispatchers.IO) {
-                    SequentialVideoFrameReader(context, vb.uri, vb.durationMs, maxSide = max(origW, origH))
-                }
-            }
-            val activeReader = reader
-            val activeCutout = cutoutSession
             withContext(Dispatchers.Default) {
-                val firstBg = activeReader?.readFrameDirectAtUs(0L)
-                val firstFg = if (firstBg != null && activeCutout != null) {
-                    activeCutout.extractForeground(firstBg, 0f)
-                } else null
-                renderer.renderStaticBitmap(
-                    videoBgFrame = firstBg,
-                    videoFgCutoutFrame = firstFg,
-                )
+                renderer.renderStaticBitmap()
             }
         } catch (_: Throwable) {
             null
         } finally {
             renderer.release()
-            try { reader?.release() } catch (_: Exception) {}
-            try { cutoutSession?.release() } catch (_: Exception) {}
         }
     }
 
@@ -1878,12 +1597,6 @@ private fun EditorStep(vm: PosterViewModel) {
         }
     }
 
-    val displayedVideoBgFrame = when {
-        isExportingLivePhoto && exportVideoBgFrame != null -> exportVideoBgFrame
-        vm.videoBackground != null -> vm.previewVideoFrameAt(livePhotoTimeSec)
-        else -> null
-    }
-
     Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(
             Modifier
@@ -1903,7 +1616,6 @@ private fun EditorStep(vm: PosterViewModel) {
                     livePhotoTimeSec = livePhotoTimeSec,
                     animDurationSec = if (isVideoMode) vm.videoDurationSec.toFloat() else PosterLivePhotoSpec.DURATION_SEC,
                     loopContinuous = isVideoMode,
-                    videoBgFrame = displayedVideoBgFrame,
                     frameSeq = targetFrameSeq,
                     onFrameRecorded = { seq -> recordedFrameSeq.set(seq) },
                 )
@@ -2039,7 +1751,6 @@ private fun EditorStep(vm: PosterViewModel) {
                                 val short = if (title.length > 14) "${title.take(14)}…" else title
                                 "$short • ${vm.videoDurationSec}s • $qualShort"
                             }
-                            VideoAudioSource.BACKGROUND_VIDEO -> "Audio BG • ${vm.videoDurationSec}s • $qualShort"
                             VideoAudioSource.MUTE -> "Tanpa Audio • ${vm.videoDurationSec}s • $qualShort"
                         }
                         FilterChip(
@@ -2291,105 +2002,6 @@ private fun AnimSpeedDialog(
 }
 
 @Composable
-private fun VideoCutoutEngineSection(vm: PosterViewModel) {
-    var showTokenDialog by remember { mutableStateOf(false) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "Video Background Remover (Subjek di depan kartu)",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            VideoCutoutEngineMode.entries.forEach { modeOpt ->
-                FilterChip(
-                    selected = vm.videoCutoutMode == modeOpt,
-                    onClick = { vm.videoCutoutMode = modeOpt },
-                    label = { Text(modeOpt.label) },
-                )
-            }
-        }
-        Text(
-            vm.videoCutoutMode.subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (vm.videoCutoutMode == VideoCutoutEngineMode.CLOUD_BIREFNET) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    if (vm.hfVideoBgToken.isNotBlank()) "HF Token aktif (kuota A10G lebih besar)"
-                    else "Mode gratis tanpa key (fallback otomatis ke AI Lokal)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = { showTokenDialog = true },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(if (vm.hfVideoBgToken.isNotBlank()) "Ubah Token" else "HF Token (Opsional)")
-                }
-            }
-        }
-        vm.videoCutoutNotice?.let { notice ->
-            Text(
-                notice,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary,
-            )
-        }
-    }
-
-    if (showTokenDialog) {
-        var tokenDraft by remember(vm.hfVideoBgToken) { mutableStateOf(vm.hfVideoBgToken) }
-        AlertDialog(
-            onDismissRequest = { showTokenDialog = false },
-            title = { Text("HuggingFace Token (Opsional)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Engine Cloud AI BiRefNet A10G berjalan gratis tanpa token, namun kuota IP publik ZeroGPU terbatas. " +
-                            "Buat token Read gratis di huggingface.co/settings/tokens (dimulai hf_...) untuk kuota lebih besar.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = tokenDraft,
-                        onValueChange = { tokenDraft = it },
-                        label = { Text("HF Token (hf_...)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.updateHfVideoBgToken(tokenDraft)
-                        showTokenDialog = false
-                    },
-                ) { Text("Simpan") }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        vm.updateHfVideoBgToken("")
-                        showTokenDialog = false
-                    },
-                ) { Text("Hapus / Batal") }
-            },
-        )
-    }
-}
-
-@Composable
 private fun PosterLyricEndpointRow(
     badgeText: String,
     badgeColor: Color,
@@ -2438,8 +2050,6 @@ private fun VideoAudioDurationDialog(
         list
     }
     val activeSong = vm.videoAudioSong ?: candidateSongs.firstOrNull()
-    val hasBgAudio = vm.videoBackground?.hasAudio == true
-    val bgSec = vm.videoBackground?.let { ((it.durationMs + 500L) / 1000L).toInt().coerceIn(3, 300) }
     var showLyricLinesPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeSong?.id, vm.videoAudioSource) {
@@ -2496,7 +2106,6 @@ private fun VideoAudioDurationDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         VideoAudioSource.entries.forEach { src ->
-                            if (src == VideoAudioSource.BACKGROUND_VIDEO && !hasBgAudio) return@forEach
                             FilterChip(
                                 selected = vm.videoAudioSource == src,
                                 onClick = {
@@ -2600,14 +2209,6 @@ private fun VideoAudioDurationDialog(
                                         }
                                     }
                                 }
-                            }
-
-                            if (bgSec != null) {
-                                FilterChip(
-                                    selected = selDurationSec == bgSec,
-                                    onClick = { vm.applyVideoDurationPreset(bgSec) },
-                                    label = { Text("Sesuai Durasi Video BG (${bgSec}d)") },
-                                )
                             }
 
                             // RangeSlider bebas awal..akhir (contoh 00:00 sampai 00:30 atau bebas di bagian mana saja)
@@ -2837,13 +2438,6 @@ private fun VideoAudioDurationDialog(
                                         label = { Text("${sec}d") },
                                     )
                                 }
-                                if (bgSec != null) {
-                                    FilterChip(
-                                        selected = vm.videoDurationSec == bgSec,
-                                        onClick = { vm.updateVideoDurationSec(bgSec) },
-                                        label = { Text("Sesuai BG (${bgSec}d)") },
-                                    )
-                                }
                             }
                             Slider(
                                 value = vm.manualVideoDurationSec.coerceIn(3, 120).toFloat(),
@@ -2892,22 +2486,6 @@ private fun EditorPanel(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) vm.setCustomMode2Background(uri)
-    }
-    val customVideoBgPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val uri = res.data?.data
-        if (uri != null) vm.setVideoBackground(uri, autoSwitchToVideo = true)
-    }
-    fun launchEditorVideoPicker() {
-        try {
-            customVideoBgPicker.launch(createVideoDocumentIntent())
-        } catch (_: Exception) {
-            try {
-                customVideoBgPicker.launch(createVideoFallbackIntent())
-            } catch (_: Exception) {
-            }
-        }
     }
 
     Column(
@@ -3329,7 +2907,7 @@ private fun EditorPanel(
                                     )
                                 }
                             }
-                            Text("Background (Foto atau Video)", style = MaterialTheme.typography.labelMedium)
+                            Text("Background Foto", style = MaterialTheme.typography.labelMedium)
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3343,32 +2921,29 @@ private fun EditorPanel(
                                     },
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Text("BG Foto")
+                                    Text("Ganti Foto Background")
                                 }
-                                OutlinedButton(
-                                    onClick = ::launchEditorVideoPicker,
-                                    enabled = !vm.videoBgLoading,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    if (vm.videoBgLoading) {
-                                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Text("BG Video")
+                                if (vm.customMode2Bg != null) {
+                                    TextButton(onClick = { vm.clearCustomMode2Background() }) {
+                                        Text("Background Asli")
                                     }
                                 }
                             }
-                            if (vm.videoBackground != null) {
-                                VideoCutoutEngineSection(vm = vm)
-                                TextButton(onClick = { vm.clearVideoBackground() }) {
-                                    Text("Hapus Video Background")
+                            if (vm.isFotoLiveMode || vm.isVideoMode) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(
+                                        checked = vm.bgBreathZoom,
+                                        onCheckedChange = {
+                                            vm.bgBreathZoom = it
+                                            onReplayPreview()
+                                        },
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "Animasi zoom sangat pelan pada foto (maju-mundur)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
                                 }
-                            } else if (vm.customMode2Bg != null) {
-                                TextButton(onClick = { vm.clearCustomMode2Background() }) {
-                                    Text("Pakai Background Asli")
-                                }
-                            }
-                            vm.photoValidationMessage?.let {
-                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             }
                         }
 

@@ -1740,12 +1740,12 @@ fun PosterContent(
     fotoLiveAnimMode: FotoLiveAnimMode = FotoLiveAnimMode.WAVE_AND_FLIP,
     sparkle: Boolean = true,
     posterShine: Boolean = true,
+    bgBreathZoom: Boolean = true,
     livePhotoTimeSec: Float? = null,
     animDurationSec: Float = PosterLivePhotoSpec.DURATION_SEC,
     loopContinuous: Boolean = false,
     waveSpeed: Float = 1.0f,
     flipSpeed: Float = 1.0f,
-    videoBgFrame: Bitmap? = null,
     frameSeq: Int = 0,
     onFrameRecorded: ((Int) -> Unit)? = null,
 ) {
@@ -1771,6 +1771,15 @@ fun PosterContent(
         elements.filter { it.kind == ElementKind.CARD }.map { it.id }
     } else {
         emptyList()
+    }
+    val photoBreathZoom = if (mode == PosterMode.PHOTO3D && bgBreathZoom && livePhotoTimeSec != null) {
+        PosterLivePhotoSpec.computePhotoBreathZoom(
+            timeSec = livePhotoTimeSec,
+            totalDurationSec = animDurationSec,
+            loopContinuous = loopContinuous,
+        )
+    } else {
+        1f
     }
 
     Box(
@@ -1890,19 +1899,19 @@ fun PosterContent(
                         }
                     }
                 } else {
+                    val renderEl = if (photoBreathZoom != 1f && (el.kind == ElementKind.BACKGROUND || el.kind == ElementKind.CUTOUT)) {
+                        PosterLivePhotoSpec.applyPhotoBreathZoom(el, photoBreathZoom)
+                    } else {
+                        el
+                    }
                     Box(
                         modifier = Modifier
                             .requiredSize(wDp, hDp)
-                            .elementTransform(el, bw, bh, cw, ch)
+                            .elementTransform(renderEl, bw, bh, cw, ch)
                     ) {
                         when (el.kind) {
                             ElementKind.BACKGROUND -> {
-                                val bgBmp = if (mode == PosterMode.PHOTO3D && el.refIndex == 0 && videoBgFrame != null && !videoBgFrame.isRecycled) {
-                                    videoBgFrame
-                                } else {
-                                    backgrounds.getOrNull(el.refIndex)
-                                }
-                                bgBmp?.let {
+                                backgrounds.getOrNull(el.refIndex)?.let {
                                     Image(
                                         bitmap = it.asImageBitmap(),
                                         contentDescription = null,
@@ -1956,7 +1965,7 @@ fun PosterContent(
         }
 
         // Efek cahaya shine kini eksklusif di dalam kartu kaca & kilau bintang tepi kartu,
-        // sehingga gambar/video background asli tetap 100% jernih tanpa lapisan kabut putih.
+        // sehingga gambar foto background asli tetap 100% jernih tanpa lapisan kabut putih.
 
         // Referensi Mode 1 tidak memakai watermark bawah; Referensi Mode 2 memiliki badge logo + nama aplikasi di bawah.
         if (mode == PosterMode.PHOTO3D) {
@@ -2112,7 +2121,6 @@ fun PosterEditorSurface(
     loopContinuous: Boolean = false,
     waveSpeed: Float = 1.0f,
     flipSpeed: Float = 1.0f,
-    videoBgFrame: Bitmap? = null,
     frameSeq: Int = 0,
     onFrameRecorded: ((Int) -> Unit)? = null,
 ) {
@@ -2143,12 +2151,12 @@ fun PosterEditorSurface(
             fotoLiveAnimMode = vm.fotoLiveAnimMode,
             sparkle = vm.sparkle,
             posterShine = vm.posterShine,
+            bgBreathZoom = vm.bgBreathZoom,
             livePhotoTimeSec = livePhotoTimeSec,
             animDurationSec = animDurationSec,
             loopContinuous = loopContinuous,
             waveSpeed = vm.waveSpeed,
             flipSpeed = vm.flipSpeed,
-            videoBgFrame = videoBgFrame,
             frameSeq = frameSeq,
             onFrameRecorded = onFrameRecorded,
         )

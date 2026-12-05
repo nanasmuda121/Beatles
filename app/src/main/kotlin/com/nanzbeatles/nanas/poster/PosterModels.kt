@@ -32,14 +32,13 @@ enum class PosterOutputFormat(val label: String, val subtitle: String) {
     ),
     VIDEO(
         label = "Video",
-        subtitle = "Video animasi (.MP4 • 30fps + lagu & background foto/video)",
+        subtitle = "Video animasi (.MP4 • 30fps + lagu & zoom halus foto)",
     ),
 }
 
 /** Sumber audio ketika merender poster sebagai Video (.MP4). */
 enum class VideoAudioSource(val label: String) {
     SONG("Lagu Pilihan"),
-    BACKGROUND_VIDEO("Audio Video BG"),
     MUTE("Tanpa Audio"),
 }
 
@@ -63,33 +62,6 @@ enum class PosterVideoQuality(
         bitrate = 9_000_000,
     ),
 }
-
-/** Mode engine pemisah karakter (background remover) khusus untuk Video Background Mode 2. */
-enum class VideoCutoutEngineMode(val label: String, val subtitle: String) {
-    OFF(
-        label = "Mati",
-        subtitle = "Kartu kaca melayang di depan seluruh video",
-    ),
-    ON_DEVICE_FAST(
-        label = "AI Lokal (Cepat & Offline)",
-        subtitle = "ML Kit Video Stream ~15ms/frame — tanpa batas durasi & tanpa kuota",
-    ),
-    CLOUD_BIREFNET(
-        label = "Cloud AI BiRefNet A10G",
-        subtitle = "HuggingFace BiRefNet A10G (gratis / opsional HF Token) + fallback otomatis ke AI Lokal",
-    ),
-}
-
-/** Metadata & thumbnail untuk background video opsional di Mode 2 Poster. */
-@Immutable
-data class PosterVideoBackground(
-    val uri: android.net.Uri,
-    val width: Int,
-    val height: Int,
-    val durationMs: Long,
-    val hasAudio: Boolean,
-    val previewBitmap: Bitmap?,
-)
 
 enum class PosterAspect(val label: String, val ratio: Float) {
     ORIGINAL("Asli Foto", 9f / 16f),
@@ -443,6 +415,47 @@ object PosterLivePhotoSpec {
         val phase = cardOrderIndex * 1.35f
         val s = kotlin.math.sin((timeSec / period) * 2.0 * Math.PI + phase).toFloat()
         return (0.76f + 0.36f * ((s + 1f) * 0.5f)).coerceIn(0.55f, 1.25f)
+    }
+
+    /**
+     * Skala animasi "breathing zoom" sangat pelan (maju sedikit lalu mundur lagi secara hampir tak terasa)
+     * untuk background foto & karakter pada Mode 2 Foto Live dan Video (.MP4):
+     * - Video (.MP4): zoom lembut 1.000x -> 1.032x -> 1.000x tiap ~12 detik (loop mulus tanpa loncatan).
+     * - Foto Live (.JPG): zoom lembut 1.000x -> 1.024x -> 1.000x selama 2,92 detik, lalu berhenti tepat 1.000x
+     *   sehingga frame awal & akhir 100% identik dengan poster statis.
+     */
+    fun computePhotoBreathZoom(
+        timeSec: Float?,
+        totalDurationSec: Float = DURATION_SEC,
+        loopContinuous: Boolean = false,
+    ): Float {
+        if (timeSec == null) return 1f
+        return if (loopContinuous) {
+            val durSec = totalDurationSec.coerceAtLeast(3f)
+            val cycles = kotlin.math.max(1f, kotlin.math.round(durSec / 12f))
+            val period = durSec / cycles
+            val phase = (timeSec / period) * 2.0 * Math.PI
+            val wave01 = (0.5 * (1.0 - kotlin.math.cos(phase))).toFloat().coerceIn(0f, 1f)
+            1f + 0.032f * wave01
+        } else {
+            if (timeSec >= SETTLED_STATIC_SEC) return 1f
+            val u = (timeSec / SETTLED_STATIC_SEC).coerceIn(0f, 1f)
+            val wave01 = (0.5 * (1.0 - kotlin.math.cos(u * 2.0 * Math.PI))).toFloat().coerceIn(0f, 1f)
+            1f + 0.024f * wave01
+        }
+    }
+
+    /**
+     * Menerapkan skala breathing zoom [zoom] terpusat pada tengah kanvas `(0.5, 0.5)` sehingga
+     * layer BACKGROUND dan CUTOUT (karakter) selalu bergerak serempak 100% menyatu tanpa geser.
+     */
+    fun applyPhotoBreathZoom(el: PosterElement, zoom: Float): PosterElement {
+        if (zoom == 1f) return el
+        return el.copy(
+            cx = 0.5f + (el.cx - 0.5f) * zoom,
+            cy = 0.5f + (el.cy - 0.5f) * zoom,
+            scale = el.scale * zoom,
+        )
     }
 
     fun computeCardState(

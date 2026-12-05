@@ -6,7 +6,6 @@ package com.nanzbeatles.nanas.poster
 
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -30,7 +29,6 @@ import androidx.media3.datasource.cache.SimpleCache
 import com.nanzbeatles.innertube.YouTube
 import com.nanzbeatles.innertube.utils.completed
 import com.nanzbeatles.nanas.BuildConfig
-import com.nanzbeatles.nanas.constants.HfVideoBgTokenKey
 import com.nanzbeatles.nanas.constants.RemoveBgApiKey
 import com.nanzbeatles.nanas.db.MusicDatabase
 import com.nanzbeatles.nanas.db.entities.LyricsEntity
@@ -124,8 +122,10 @@ class PosterViewModel @Inject constructor(
     /** Pengali kecepatan animasi Flip 3D (0.4x – 2.5x, default 1.0x). */
     var flipSpeed by mutableFloatStateOf(1.0f)
     var sparkle by mutableStateOf(true)
-    /** Efek pancaran cahaya (shine) khusus di kartu kaca (tidak menutupi gambar/video background asli). */
+    /** Efek pancaran cahaya (shine) khusus di kartu kaca (tidak menutupi gambar asli). */
     var posterShine by mutableStateOf(true)
+    /** Animasi zoom-in & zoom-out sangat pelan pada background foto + karakter (aktif di Foto Live & Video). */
+    var bgBreathZoom by mutableStateOf(true)
 
     // Pengaturan Video Poster (.MP4) — bebas rentang awal..akhir + pratinjau lirik sinkron + kualitas HD/FHD
     var videoAudioSource by mutableStateOf(VideoAudioSource.SONG)
@@ -148,14 +148,6 @@ class PosterViewModel @Inject constructor(
         private set
     private var loadedVideoLyricsSongId: String? = null
     private var videoLyricsJob: Job? = null
-
-    // Video Background Remover (subjek video di depan kartu kaca)
-    var videoCutoutMode by mutableStateOf(VideoCutoutEngineMode.OFF)
-    var hfVideoBgToken by mutableStateOf(context.dataStore.get(HfVideoBgTokenKey, ""))
-        private set
-    var videoCutoutNotice by mutableStateOf<String?>(null)
-    private var cachedCloudMatteUriKey: String? = null
-    private var cachedCloudMatteFile: File? = null
 
     val minSongs: Int get() = if (mode == PosterMode.PHOTO3D) 1 else PosterMetrics.SONG_COUNT
     val hasMaxSongs: Boolean get() = mode != PosterMode.PHOTO3D
@@ -185,7 +177,6 @@ class PosterViewModel @Inject constructor(
             photos.clear()
             currentPhoto = 0
             customMode2Bg = null
-            clearVideoBackground()
             videoAudioSong = null
             videoAudioStartSec = 0f
             videoAudioEndSec = 15f
@@ -194,8 +185,6 @@ class PosterViewModel @Inject constructor(
             videoSongLyrics = emptyList()
             loadedVideoLyricsSongId = null
             videoLyricsJob?.cancel()
-            videoCutoutMode = VideoCutoutEngineMode.OFF
-            videoCutoutNotice = null
             waveSpeed = 1.0f
             flipSpeed = 1.0f
             elements = emptyList()
@@ -205,7 +194,7 @@ class PosterViewModel @Inject constructor(
             layoutSignature = ""
             historyVersion++
         }
-        // Mode 2 default menggunakan rasio & resolusi Asli Foto/Video; Mode 1 default Poster
+        // Mode 2 default menggunakan rasio & resolusi Asli Foto; Mode 1 default Poster
         aspect = if (value == PosterMode.PHOTO3D) PosterAspect.ORIGINAL else PosterAspect.COLLAGE
         loadPlaylistSongsIfNeeded()
         step = PosterStep.SONGS
@@ -269,12 +258,7 @@ class PosterViewModel @Inject constructor(
                 }
             }
         } else {
-            manualVideoDurationSec = if (seconds <= 0) {
-                val bgSec = ((videoBackground?.durationMs ?: 15_000L) + 500L) / 1000L
-                bgSec.toInt().coerceIn(3, 300)
-            } else {
-                seconds.coerceIn(3, 300)
-            }
+            manualVideoDurationSec = if (seconds <= 0) 15 else seconds.coerceIn(3, 300)
         }
     }
 
@@ -339,98 +323,14 @@ class PosterViewModel @Inject constructor(
         }
     }
 
-    fun updateHfVideoBgToken(newToken: String) {
-        val cleaned = newToken.trim()
-        hfVideoBgToken = cleaned
-        viewModelScope.launch {
-            context.dataStore.edit { prefs ->
-                if (cleaned.isEmpty()) prefs.remove(HfVideoBgTokenKey)
-                else prefs[HfVideoBgTokenKey] = cleaned
-            }
-        }
-    }
-
-    private fun clearCloudVideoMatteCache() {
-        cachedCloudMatteFile?.let { f -> runCatching { f.delete() } }
-        cachedCloudMatteFile = null
-        cachedCloudMatteUriKey = null
-    }
-
-    /**
-     * Menyiapkan sesi Video Background Remover (Cloud AI BiRefNet A10G atau AI Lokal ML Kit STREAM_MODE).
-     * Jika Cloud AI penuh kuota/error, otomatis beralih ke AI Lokal agar ekspor tetap berhasil mulus.
-     */
-    suspend fun prepareVideoCutoutSession(
-        onProgress: (String) -> Unit,
-    ): VideoForegroundCutoutSession? {
-        if (videoCutoutMode == VideoCutoutEngineMode.OFF) return null
-        val vb = videoBackground ?: return null
-        videoCutoutNotice = null
-
-        return when (videoCutoutMode) {
-            VideoCutoutEngineMode.OFF -> null
-            VideoCutoutEngineMode.ON_DEVICE_FAST -> {
-                onProgress("Menyiapkan AI Lokal (ML Kit Video Stream)...")
-                VideoForegroundCutoutSession(context = context, cloudMatteFile = null)
-            }
-            VideoCutoutEngineMode.CLOUD_BIREFNET -> {
-                val uriKey = vb.uri.toString()
-                val existing = cachedCloudMatteFile
-                if (cachedCloudMatteUriKey == uriKey && existing != null && existing.exists() && existing.length() > 2048L) {
-                    return VideoForegroundCutoutSession(
-                        context = context,
-                        cloudMatteFile = existing,
-                        cloudMatteDurationMs = vb.durationMs,
-                    )
-                }
-                val cloudRes = CloudVideoBgRemoverClient.processVideoToGreenScreen(
-                    context = context,
-                    sourceUri = vb.uri,
-                    sourceDurationMs = vb.durationMs,
-                    hfToken = hfVideoBgToken,
-                    onProgress = onProgress,
-                )
-                val matte = cloudRes.getOrNull()
-                if (matte != null) {
-                    clearCloudVideoMatteCache()
-                    cachedCloudMatteUriKey = uriKey
-                    cachedCloudMatteFile = matte.matteVideoFile
-                    VideoForegroundCutoutSession(
-                        context = context,
-                        cloudMatteFile = matte.matteVideoFile,
-                        cloudMatteDurationMs = vb.durationMs,
-                    )
-                } else {
-                    val errText = cloudRes.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
-                        ?: "Cloud AI BiRefNet sedang sibuk"
-                    videoCutoutNotice = "$errText — beralih otomatis ke AI Lokal (ML Kit Video Stream)."
-                    onProgress("Beralih otomatis ke AI Lokal (ML Kit)...")
-                    VideoForegroundCutoutSession(context = context, cloudMatteFile = null)
-                }
-            }
-        }
-    }
-
     /** Background kustom foto opsional untuk Mode 2 jika user ingin mengganti background dengan foto lain. */
     var customMode2Bg by mutableStateOf<Bitmap?>(null)
         private set
-
-    /** Background video opsional untuk Mode 2 (bisa dipakai dengan/tanpa cutout karakter). */
-    var videoBackground by mutableStateOf<PosterVideoBackground?>(null)
-        private set
-    var videoBgLoading by mutableStateOf(false)
-        private set
-    var videoPreviewFrames by mutableStateOf<List<Bitmap>>(emptyList())
-        private set
-    var videoPreviewStepSec by mutableFloatStateOf(0.125f)
-        private set
-    private var videoBgJob: Job? = null
 
     fun setCustomMode2Background(uri: Uri) {
         viewModelScope.launch {
             try {
                 val bmp = PosterImageLoader.decode(context, uri, 1920)
-                clearVideoBackground()
                 customMode2Bg = bmp
                 ensureBackgroundElementPresent()
             } catch (_: Exception) {
@@ -440,109 +340,6 @@ class PosterViewModel @Inject constructor(
 
     fun clearCustomMode2Background() {
         customMode2Bg = null
-    }
-
-    fun setVideoBackground(uri: Uri, autoSwitchToVideo: Boolean = true) {
-        videoBgJob?.cancel()
-        videoBgLoading = true
-        photoValidationMessage = null
-        videoBgJob = viewModelScope.launch {
-            try {
-                runCatching {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                    )
-                }
-                var probed = PosterVideoBackgroundHelper.probeVideo(context, uri)
-                if (probed == null) {
-                    // Fallback: salin stream URI ke cache lokal (mengatasi penyedia file/cloud yang tidak seekable)
-                    val localCopy = withContext(Dispatchers.IO) {
-                        copyVideoUriToLocalCache(uri)
-                    }
-                    if (localCopy != null) {
-                        probed = PosterVideoBackgroundHelper.probeVideo(context, Uri.fromFile(localCopy))
-                    }
-                }
-                if (probed == null) {
-                    photoValidationMessage = "Video tidak dapat dibaca. Pilih file video MP4/MOV yang valid."
-                    videoBgLoading = false
-                    return@launch
-                }
-                customMode2Bg = null
-                clearCloudVideoMatteCache()
-                videoCutoutNotice = null
-                videoBackground = probed
-                videoPreviewFrames = emptyList()
-                if (autoSwitchToVideo && mode == PosterMode.PHOTO3D) {
-                    outputFormat = PosterOutputFormat.VIDEO
-                    if (videoAudioSong == null) {
-                        val firstSong = cards.firstOrNull()?.song ?: selectedSongs.firstOrNull()
-                        if (firstSong != null) selectVideoAudioSong(firstSong)
-                    } else {
-                        loadLyricsForVideoSong(videoAudioSong)
-                    }
-                }
-                val bgSec = ((probed.durationMs + 500L) / 1000L).toInt().coerceIn(3, 60)
-                if (bgSec in 4..30) {
-                    applyVideoDurationPreset(bgSec)
-                }
-                if (step == PosterStep.EDITOR) {
-                    ensureBackgroundElementPresent()
-                }
-                val (frames, stepSec) = PosterVideoBackgroundHelper.loadPreviewFrames(context, probed)
-                videoPreviewFrames = frames
-                videoPreviewStepSec = stepSec
-            } catch (_: Exception) {
-                photoValidationMessage = "Gagal memuat video background."
-            } finally {
-                videoBgLoading = false
-            }
-        }
-    }
-
-    private fun copyVideoUriToLocalCache(uri: Uri): File? {
-        return try {
-            val dir = File(context.cacheDir, "poster_video_bg").apply {
-                if (exists()) listFiles()?.forEach { runCatching { it.delete() } }
-                mkdirs()
-            }
-            val target = File(dir, "bg_${System.currentTimeMillis()}.mp4")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(target).use { output ->
-                    input.copyTo(output, bufferSize = 64 * 1024)
-                }
-            } ?: return null
-            if (target.exists() && target.length() > 1024L) target else {
-                target.delete()
-                null
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    fun clearVideoBackground() {
-        videoBgJob?.cancel()
-        videoBgJob = null
-        videoBackground = null
-        videoPreviewFrames = emptyList()
-        videoBgLoading = false
-        clearCloudVideoMatteCache()
-        videoCutoutNotice = null
-        if (videoAudioSource == VideoAudioSource.BACKGROUND_VIDEO) {
-            videoAudioSource = VideoAudioSource.SONG
-        }
-    }
-
-    /** Mengambil frame pratinjau video background pada waktu [timeSec] (loop mulus). */
-    fun previewVideoFrameAt(timeSec: Float?): Bitmap? {
-        val frames = videoPreviewFrames
-        if (frames.isEmpty()) return videoBackground?.previewBitmap
-        if (timeSec == null) return frames.firstOrNull() ?: videoBackground?.previewBitmap
-        val step = videoPreviewStepSec.coerceAtLeast(0.04f)
-        val idx = ((timeSec / step).toInt() % frames.size + frames.size) % frames.size
-        return frames.getOrNull(idx) ?: frames.firstOrNull()
     }
 
     private fun ensureBackgroundElementPresent() {
@@ -560,11 +357,11 @@ class PosterViewModel @Inject constructor(
         }
     }
 
-    /** Background yang dikirim ke kanvas: video thumbnail/background bersih (Mode 2) atau kolase blur (Mode 1). */
+    /** Background yang dikirim ke kanvas: background foto bersih (Mode 2) atau kolase blur (Mode 1). */
     val canvasBackgrounds: List<Bitmap>
         get() = if (mode == PosterMode.PHOTO3D) {
             val slot = readyPhotos.firstOrNull()
-            listOfNotNull(videoBackground?.previewBitmap ?: customMode2Bg ?: slot?.cleanBackground ?: slot?.original)
+            listOfNotNull(customMode2Bg ?: slot?.cleanBackground ?: slot?.original)
         } else {
             bgBlurred
         }
@@ -572,16 +369,10 @@ class PosterViewModel @Inject constructor(
     val effectiveBgMode: BackgroundMode
         get() = if (mode == PosterMode.PHOTO3D) BackgroundMode.PHOTO else bgMode
 
-    /** Rasio kanvas efektif (lebar / tinggi). Jika ORIGINAL, mengikuti rasio video/foto yang dipilih. */
+    /** Rasio kanvas efektif (lebar / tinggi). Jika ORIGINAL, mengikuti rasio foto yang dipilih. */
     val effectiveAspectRatio: Float
         get() {
             if (aspect == PosterAspect.ORIGINAL) {
-                if (mode == PosterMode.PHOTO3D) {
-                    val vb = videoBackground
-                    if (vb != null && vb.width > 0 && vb.height > 0) {
-                        return (vb.width.toFloat() / vb.height.toFloat()).coerceIn(0.35f, 2.4f)
-                    }
-                }
                 val refBmp = if (mode == PosterMode.PHOTO3D) {
                     customMode2Bg ?: readyPhotos.firstOrNull()?.original
                 } else {
@@ -932,7 +723,7 @@ class PosterViewModel @Inject constructor(
 
     fun enterEditor() {
         val hasCutout = readyPhotos.firstOrNull()?.finalBitmap != null
-        val sig = "$mode|$bgMode|${bgBlurred.size}|${readyPhotos.size}|$hasCutout|${videoBackground?.uri}|${cards.joinToString(",") { it.song.id }}"
+        val sig = "$mode|$bgMode|${bgBlurred.size}|${readyPhotos.size}|$hasCutout|${cards.joinToString(",") { it.song.id }}"
         if (elements.isEmpty() || sig != layoutSignature) {
             buildDefaultLayout()
             layoutSignature = sig
@@ -1094,7 +885,7 @@ class PosterViewModel @Inject constructor(
      */
     private fun buildPhoto3dLayout() {
         val list = ArrayList<PosterElement>()
-        val hasBg = videoBackground != null || readyPhotos.firstOrNull()?.original != null || customMode2Bg != null
+        val hasBg = readyPhotos.firstOrNull()?.original != null || customMode2Bg != null
         val hasCutout = readyPhotos.firstOrNull()?.finalBitmap != null
         if (hasBg) {
             list.add(
@@ -1526,14 +1317,8 @@ class PosterViewModel @Inject constructor(
      */
     fun targetExportResolution(): Pair<Int, Int> {
         val rawPair = run {
-            if (mode == PosterMode.PHOTO3D) {
-                val vb = videoBackground
-                if (vb != null && vb.width > 0 && vb.height > 0 && aspect == PosterAspect.ORIGINAL) {
-                    return@run vb.width.coerceAtLeast(320) to vb.height.coerceAtLeast(320)
-                }
-            }
             val refBmp = if (mode == PosterMode.PHOTO3D) {
-                videoBackground?.previewBitmap ?: customMode2Bg ?: readyPhotos.firstOrNull()?.original
+                customMode2Bg ?: readyPhotos.firstOrNull()?.original
             } else {
                 bgBlurred.firstOrNull() ?: readyPhotos.firstOrNull()?.original
             }
@@ -1683,6 +1468,7 @@ class PosterViewModel @Inject constructor(
             fotoLiveAnimMode = fotoLiveAnimMode,
             sparkle = sparkle,
             posterShine = posterShine,
+            bgBreathZoom = bgBreathZoom,
             animDurationSec = animDurationSec,
             loopContinuous = loopContinuous,
             waveSpeed = waveSpeed,
@@ -1697,25 +1483,6 @@ class PosterViewModel @Inject constructor(
         val durMs = videoDurationSec.coerceIn(3, 300) * 1000L
         return when (videoAudioSource) {
             VideoAudioSource.MUTE -> Result.success(null)
-            VideoAudioSource.BACKGROUND_VIDEO -> {
-                val vb = videoBackground ?: return Result.success(null)
-                if (!vb.hasAudio) return Result.success(null)
-                onProgress("Menyiapkan audio video background...", 0.08f)
-                val outDir = File(context.cacheDir, "temp_poster_audio").apply { mkdirs() }
-                val outFile = File(outDir, "bg_audio_${System.currentTimeMillis()}.m4a")
-                val ok = PosterVideoBackgroundHelper.extractAudioFromVideoUri(
-                    context = context,
-                    uri = vb.uri,
-                    outputFile = outFile,
-                    durationMs = durMs,
-                )
-                if (ok && outFile.exists() && outFile.length() > 512L) {
-                    Result.success(outFile)
-                } else {
-                    outFile.delete()
-                    Result.success(null)
-                }
-            }
             VideoAudioSource.SONG -> {
                 val song = videoAudioSong ?: cards.firstOrNull()?.song ?: return Result.success(null)
                 val startMs = (videoAudioStartSec.coerceAtLeast(0f) * 1000f).toLong()
@@ -1867,9 +1634,7 @@ class PosterViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        videoBgJob?.cancel()
         videoLyricsJob?.cancel()
-        clearCloudVideoMatteCache()
         remover.close()
         super.onCleared()
     }
