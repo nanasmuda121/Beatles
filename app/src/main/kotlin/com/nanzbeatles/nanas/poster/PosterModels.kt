@@ -343,6 +343,25 @@ object PosterBlur {
 }
 
 /**
+ * Status transformasi animasi kamera (zoom-in/out sangat pelan + gelombang tipis ~0,5x dari kartu)
+ * yang diterapkan serempak ke layer BACKGROUND dan CUTOUT pada Mode 2 Foto Live & Video.
+ */
+@Immutable
+data class PosterCameraAnimState(
+    val zoom: Float = 1f,
+    val dxFrac: Float = 0f,
+    val dyFrac: Float = 0f,
+    val rotZDeg: Float = 0f,
+) {
+    val isIdentity: Boolean
+        get() = zoom == 1f && dxFrac == 0f && dyFrac == 0f && rotZDeg == 0f
+
+    companion object {
+        val IDENTITY = PosterCameraAnimState()
+    }
+}
+
+/**
  * Status transformasi animasi per kartu untuk fitur "Foto Live" Mode 2 (1,5 detik • 4:5 • 60fps).
  */
 @Immutable
@@ -418,43 +437,104 @@ object PosterLivePhotoSpec {
     }
 
     /**
-     * Skala animasi "breathing zoom" sangat pelan (maju sedikit lalu mundur lagi secara hampir tak terasa)
-     * untuk background foto & karakter pada Mode 2 Foto Live dan Video (.MP4):
-     * - Video (.MP4): zoom lembut 1.000x -> 1.032x -> 1.000x tiap ~12 detik (loop mulus tanpa loncatan).
-     * - Foto Live (.JPG): zoom lembut 1.000x -> 1.024x -> 1.000x selama 2,92 detik, lalu berhenti tepat 1.000x
-     *   sehingga frame awal & akhir 100% identik dengan poster statis.
+     * Menghitung animasi kamera halus untuk background foto & karakter pada Mode 2 (Foto Live & Video):
+     * 1. **Breathing zoom sangat pelan** (zoom masuk tipis lalu mundur lagi secara hampir tak terasa).
+     * 2. **Gelombang kamera tipis ~0,5x dari gelombang kartu** (mengikuti ritme & `waveSpeed` kartu agar
+     *    terasa menyatu dengan efek 3D parallax alami, dilengkapi overscan otomatis agar tidak pernah
+     *    memunculkan pinggiran hitam di sudut kanvas).
      */
-    fun computePhotoBreathZoom(
+    fun computeCameraAnimState(
         timeSec: Float?,
         totalDurationSec: Float = DURATION_SEC,
         loopContinuous: Boolean = false,
-    ): Float {
-        if (timeSec == null) return 1f
+        waveSpeed: Float = 1.0f,
+    ): PosterCameraAnimState {
+        if (timeSec == null) return PosterCameraAnimState.IDENTITY
+        val safeWaveSpeed = waveSpeed.coerceIn(0.3f, 2.5f)
         return if (loopContinuous) {
             val durSec = totalDurationSec.coerceAtLeast(3f)
-            val cycles = kotlin.math.max(1f, kotlin.math.round(durSec / 12f))
-            val period = durSec / cycles
-            val phase = (timeSec / period) * 2.0 * Math.PI
-            val wave01 = (0.5 * (1.0 - kotlin.math.cos(phase))).toFloat().coerceIn(0f, 1f)
-            1f + 0.032f * wave01
+            // Breathing zoom sangat pelan (~14 detik 1 siklus penuh maju-mundur, loop mulus)
+            val breathCycles = kotlin.math.max(1f, kotlin.math.round(durSec / 14f))
+            val breathPeriod = durSec / breathCycles
+            val breathPhase = (timeSec / breathPeriod) * 2.0 * Math.PI
+            val breath01 = (0.5 * (1.0 - kotlin.math.cos(breathPhase))).toFloat().coerceIn(0f, 1f)
+
+            // Gelombang kamera tipis ~0,5x dari gelombang kartu (card: dy=0.0155, dx=0.0056, period=5.0s)
+            val camAngle = (timeSec * safeWaveSpeed / 5.0f) * (2.0 * Math.PI)
+            val camSin = kotlin.math.sin(camAngle).toFloat()
+            val camCos = kotlin.math.cos(camAngle).toFloat()
+            val camDrift = kotlin.math.sin(camAngle + 0.55).toFloat()
+
+            val dx = 0.0028f * camCos
+            val dy = -0.0078f * camSin
+            val rotZ = 0.52f * camDrift
+
+            // Overscan tipis konstan (1.042x) + breathing zoom (+0.030x -> 1.042x..1.072x) agar 0% tepi hitam
+            val rotRad = Math.toRadians(kotlin.math.abs(rotZ).toDouble())
+            val minSafeZoom = 1f + 2f * kotlin.math.abs(dx) + 2f * kotlin.math.abs(dy) +
+                kotlin.math.sin(rotRad).toFloat() * 1.95f
+            val zoom = max(1.042f + 0.030f * breath01, minSafeZoom)
+
+            PosterCameraAnimState(
+                zoom = zoom,
+                dxFrac = dx,
+                dyFrac = dy,
+                rotZDeg = rotZ,
+            )
         } else {
-            if (timeSec >= SETTLED_STATIC_SEC) return 1f
+            if (timeSec >= SETTLED_STATIC_SEC) return PosterCameraAnimState.IDENTITY
             val u = (timeSec / SETTLED_STATIC_SEC).coerceIn(0f, 1f)
-            val wave01 = (0.5 * (1.0 - kotlin.math.cos(u * 2.0 * Math.PI))).toFloat().coerceIn(0f, 1f)
-            1f + 0.024f * wave01
+            val sinEnv = kotlin.math.sin(u * Math.PI).toFloat()
+            val env = sinEnv * sinEnv // mulai 0 -> puncak halus -> kembali 0 tepat di akhir Foto Live
+
+            // Gelombang kamera tipis ~0,5x dari gelombang kartu Foto Live (card: dy=0.022, dx=0.0068)
+            val camAngle = (u * 1.35f * safeWaveSpeed * 2.0 * Math.PI)
+            val camSin = kotlin.math.sin(camAngle).toFloat()
+            val camCos = kotlin.math.cos(camAngle).toFloat()
+
+            val dx = 0.0034f * env * camCos
+            val dy = -0.0100f * env * camSin
+            val rotZ = 0.55f * env * camCos
+
+            val rotRad = Math.toRadians(kotlin.math.abs(rotZ).toDouble())
+            val minSafeZoom = 1f + 2f * kotlin.math.abs(dx) + 2f * kotlin.math.abs(dy) +
+                kotlin.math.sin(rotRad).toFloat() * 1.95f
+            val zoom = max(1f + 0.040f * env, minSafeZoom)
+
+            PosterCameraAnimState(
+                zoom = zoom,
+                dxFrac = dx,
+                dyFrac = dy,
+                rotZDeg = rotZ,
+            )
         }
     }
 
     /**
-     * Menerapkan skala breathing zoom [zoom] terpusat pada tengah kanvas `(0.5, 0.5)` sehingga
-     * layer BACKGROUND dan CUTOUT (karakter) selalu bergerak serempak 100% menyatu tanpa geser.
+     * Menerapkan transformasi kamera (zoom + geser gelombang + rotasi mikro) dalam koordinat piksel kanvas
+     * terpusat di `(0.5*cw, 0.5*ch)` sehingga layer BACKGROUND dan CUTOUT bergerak 100% menyatu tanpa geser.
      */
-    fun applyPhotoBreathZoom(el: PosterElement, zoom: Float): PosterElement {
-        if (zoom == 1f) return el
+    fun applyCameraToElement(
+        el: PosterElement,
+        cam: PosterCameraAnimState,
+        cw: Float,
+        ch: Float,
+    ): PosterElement {
+        if (cam.isIdentity) return el
+        val safeCw = cw.coerceAtLeast(1f)
+        val safeCh = ch.coerceAtLeast(1f)
+        val ox = (el.cx - 0.5f) * safeCw * cam.zoom
+        val oy = (el.cy - 0.5f) * safeCh * cam.zoom
+        val rad = Math.toRadians(cam.rotZDeg.toDouble())
+        val c = kotlin.math.cos(rad).toFloat()
+        val s = kotlin.math.sin(rad).toFloat()
+        val rx = ox * c - oy * s
+        val ry = ox * s + oy * c
         return el.copy(
-            cx = 0.5f + (el.cx - 0.5f) * zoom,
-            cy = 0.5f + (el.cy - 0.5f) * zoom,
-            scale = el.scale * zoom,
+            cx = 0.5f + (rx / safeCw) + cam.dxFrac,
+            cy = 0.5f + (ry / safeCh) + cam.dyFrac,
+            scale = el.scale * cam.zoom,
+            rotation = el.rotation + cam.rotZDeg,
         )
     }
 

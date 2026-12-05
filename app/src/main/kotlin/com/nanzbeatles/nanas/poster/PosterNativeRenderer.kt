@@ -153,14 +153,15 @@ class PosterNativeRenderer(
         }
 
         val totalCards = cardElementsOrder.size.coerceAtLeast(1)
-        val photoZoom = if (mode == PosterMode.PHOTO3D && bgBreathZoom && timeSec != null) {
-            PosterLivePhotoSpec.computePhotoBreathZoom(
+        val cameraAnim = if (mode == PosterMode.PHOTO3D && bgBreathZoom && timeSec != null) {
+            PosterLivePhotoSpec.computeCameraAnimState(
                 timeSec = timeSec,
                 totalDurationSec = animDurationSec,
                 loopContinuous = loopContinuous,
+                waveSpeed = waveSpeed,
             )
         } else {
-            1f
+            PosterCameraAnimState.IDENTITY
         }
 
         for (el in elements) {
@@ -235,7 +236,9 @@ class PosterNativeRenderer(
                     ElementKind.BACKGROUND -> {
                         val bgBmp = backgrounds.getOrNull(el.refIndex)
                         if (bgBmp != null && !bgBmp.isRecycled) {
-                            val drawEl = if (photoZoom != 1f) PosterLivePhotoSpec.applyPhotoBreathZoom(el, photoZoom) else el
+                            val drawEl = if (!cameraAnim.isIdentity) {
+                                PosterLivePhotoSpec.applyCameraToElement(el, cameraAnim, cw, ch)
+                            } else el
                             drawElementBitmapCrop(canvas, bgBmp, drawEl, bw, bh)
                         }
                     }
@@ -266,7 +269,9 @@ class PosterNativeRenderer(
                     ElementKind.CUTOUT -> {
                         val cutBmp = cutouts.getOrNull(el.refIndex)
                         if (cutBmp != null && !cutBmp.isRecycled) {
-                            val drawEl = if (photoZoom != 1f) PosterLivePhotoSpec.applyPhotoBreathZoom(el, photoZoom) else el
+                            val drawEl = if (!cameraAnim.isIdentity) {
+                                PosterLivePhotoSpec.applyCameraToElement(el, cameraAnim, cw, ch)
+                            } else el
                             if (drawEl.fill) {
                                 drawElementBitmapCrop(canvas, cutBmp, drawEl, bw, bh)
                             } else {

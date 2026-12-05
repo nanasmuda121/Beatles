@@ -2940,7 +2940,7 @@ private fun EditorPanel(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        "Animasi zoom sangat pelan pada foto (maju-mundur)",
+                                        "Animasi kamera (zoom pelan + gelombang tipis 0,5×)",
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                 }

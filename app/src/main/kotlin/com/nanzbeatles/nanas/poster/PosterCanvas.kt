@@ -1772,14 +1772,15 @@ fun PosterContent(
     } else {
         emptyList()
     }
-    val photoBreathZoom = if (mode == PosterMode.PHOTO3D && bgBreathZoom && livePhotoTimeSec != null) {
-        PosterLivePhotoSpec.computePhotoBreathZoom(
+    val cameraAnim = if (mode == PosterMode.PHOTO3D && bgBreathZoom && livePhotoTimeSec != null) {
+        PosterLivePhotoSpec.computeCameraAnimState(
             timeSec = livePhotoTimeSec,
             totalDurationSec = animDurationSec,
             loopContinuous = loopContinuous,
+            waveSpeed = waveSpeed,
         )
     } else {
-        1f
+        PosterCameraAnimState.IDENTITY
     }
 
     Box(
@@ -1899,8 +1900,8 @@ fun PosterContent(
                         }
                     }
                 } else {
-                    val renderEl = if (photoBreathZoom != 1f && (el.kind == ElementKind.BACKGROUND || el.kind == ElementKind.CUTOUT)) {
-                        PosterLivePhotoSpec.applyPhotoBreathZoom(el, photoBreathZoom)
+                    val renderEl = if (!cameraAnim.isIdentity && (el.kind == ElementKind.BACKGROUND || el.kind == ElementKind.CUTOUT)) {
+                        PosterLivePhotoSpec.applyCameraToElement(el, cameraAnim, cw, ch)
                     } else {
                         el
                     }
