@@ -656,6 +656,7 @@ val VideoLyricsLyricsRotationKey = intPreferencesKey("videoLyricsLyricsRotation"
 val VideoLyricsCardRotationKey = intPreferencesKey("videoLyricsCardRotation")
 val OpenRouterApiKey = stringPreferencesKey("openRouterApiKey")
 val RemoveBgApiKey = stringPreferencesKey("removeBgApiKey")
+val HfVideoBgTokenKey = stringPreferencesKey("hfVideoBgToken")
 val AiProviderKey = stringPreferencesKey("aiProvider")
 val OpenRouterBaseUrlKey = stringPreferencesKey("openRouterBaseUrl")
 val OpenRouterModelKey = stringPreferencesKey("openRouterModel")

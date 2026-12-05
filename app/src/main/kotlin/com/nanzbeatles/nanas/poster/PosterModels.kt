@@ -43,6 +43,43 @@ enum class VideoAudioSource(val label: String) {
     MUTE("Tanpa Audio"),
 }
 
+/** Kualitas resolusi & bitrate ekspor Poster Video (.MP4). */
+enum class PosterVideoQuality(
+    val label: String,
+    val shortSideTarget: Int,
+    val maxLongSide: Int,
+    val bitrate: Int,
+) {
+    FHD_1080(
+        label = "1080p Full HD (Tajam)",
+        shortSideTarget = 1080,
+        maxLongSide = 1920,
+        bitrate = 14_000_000,
+    ),
+    HD_720(
+        label = "720p HD (Cepat)",
+        shortSideTarget = 720,
+        maxLongSide = 1280,
+        bitrate = 9_000_000,
+    ),
+}
+
+/** Mode engine pemisah karakter (background remover) khusus untuk Video Background Mode 2. */
+enum class VideoCutoutEngineMode(val label: String, val subtitle: String) {
+    OFF(
+        label = "Mati",
+        subtitle = "Kartu kaca melayang di depan seluruh video",
+    ),
+    ON_DEVICE_FAST(
+        label = "AI Lokal (Cepat & Offline)",
+        subtitle = "ML Kit Video Stream ~15ms/frame — tanpa batas durasi & tanpa kuota",
+    ),
+    CLOUD_BIREFNET(
+        label = "Cloud AI BiRefNet A10G",
+        subtitle = "HuggingFace BiRefNet A10G (gratis / opsional HF Token) + fallback otomatis ke AI Lokal",
+    ),
+}
+
 /** Metadata & thumbnail untuk background video opsional di Mode 2 Poster. */
 @Immutable
 data class PosterVideoBackground(

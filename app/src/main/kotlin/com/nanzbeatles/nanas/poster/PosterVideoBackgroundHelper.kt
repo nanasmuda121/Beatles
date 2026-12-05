@@ -499,6 +499,8 @@ class SequentialVideoFrameReader(
     private var outputEos = false
     private var lastPtsUs = -1L
     private var lastFrameBitmap: Bitmap? = null
+    private var reusableRawBmp: Bitmap? = null
+    private var reusableRotBmp: Bitmap? = null
     private var argbScratch: IntArray? = null
 
     init {
@@ -603,16 +605,30 @@ class SequentialVideoFrameReader(
     }
 
     /**
-     * Mengembalikan salinan Bitmap baru (aman dipakai Compose & didaur ulang setelah capture selesai)
+     * Mengembalikan salinan Bitmap baru (aman disimpan di daftar pratinjau Compose)
      * untuk timestamp [targetTimeUs] dengan looping otomatis jika melewati durasi video.
      */
     fun readFrameAtUs(targetTimeUs: Long): Bitmap? {
+        val direct = readFrameDirectAtUs(targetTimeUs) ?: return null
+        return if (!direct.isRecycled) direct.copy(Bitmap.Config.ARGB_8888, false) else null
+    }
+
+    /**
+     * Versi zero-copy untuk thread encoder tunggal (PosterNativeRenderer):
+     * mengembalikan Bitmap internal langsung tanpa alokasi/salinan setiap frame.
+     */
+    fun readFrameDirectAtUs(targetTimeUs: Long): Bitmap? {
         val safeDur = videoDurationUs.coerceAtLeast(100_000L)
         val wrappedUs = ((targetTimeUs % safeDur) + safeDur) % safeDur
 
         if (useRetrieverFallback) {
             val ret = retriever ?: return null
-            return PosterVideoBackgroundHelper.extractRetrieverFrame(ret, wrappedUs, maxSide, exact = true)
+            val bmp = PosterVideoBackgroundHelper.extractRetrieverFrame(ret, wrappedUs, maxSide, exact = true)
+            if (bmp != null) {
+                lastFrameBitmap?.let { old -> if (old !== bmp && !old.isRecycled) try { old.recycle() } catch (_: Exception) {} }
+                lastFrameBitmap = bmp
+            }
+            return bmp
         }
 
         val ext = extractor
@@ -620,7 +636,12 @@ class SequentialVideoFrameReader(
         if (ext == null || dec == null) {
             switchToRetrieverFallback()
             val ret = retriever ?: return null
-            return PosterVideoBackgroundHelper.extractRetrieverFrame(ret, wrappedUs, maxSide, exact = true)
+            val bmp = PosterVideoBackgroundHelper.extractRetrieverFrame(ret, wrappedUs, maxSide, exact = true)
+            if (bmp != null) {
+                lastFrameBitmap?.let { old -> if (old !== bmp && !old.isRecycled) try { old.recycle() } catch (_: Exception) {} }
+                lastFrameBitmap = bmp
+            }
+            return bmp
         }
 
         // Jika wrappedUs melompat mundur (loop ke awal), reset decoder ke 0
@@ -628,10 +649,10 @@ class SequentialVideoFrameReader(
             resetToStart()
         }
 
-        // Jika frame terakhir sudah cukup dekat (<= 18ms di depan wrappedUs), kembalikan salinannya
+        // Jika frame terakhir sudah cukup dekat (<= 16ms di depan wrappedUs), langsung pakai ulang
         val cached = lastFrameBitmap
         if (cached != null && !cached.isRecycled && lastPtsUs >= 0L && wrappedUs <= lastPtsUs + 16_000L) {
-            return cached.copy(Bitmap.Config.ARGB_8888, false)
+            return cached
         }
 
         val info = MediaCodec.BufferInfo()
@@ -670,9 +691,6 @@ class SequentialVideoFrameReader(
                             try {
                                 val bmp = yuvImageToScaledRotatedBitmap(image, maxSide, rotationDegrees)
                                 if (bmp != null) {
-                                    lastFrameBitmap?.let { old ->
-                                        if (!old.isRecycled) try { old.recycle() } catch (_: Exception) {}
-                                    }
                                     lastFrameBitmap = bmp
                                     lastPtsUs = ptsUs
                                     decodedAny = true
@@ -681,12 +699,13 @@ class SequentialVideoFrameReader(
                                 try { image.close() } catch (_: Exception) {}
                             }
                         } else {
-                            // Device decoder tidak menyediakan Image YUV; beralih otomatis ke retriever
                             dec.releaseOutputBuffer(outIdx, false)
                             releaseCodecOnly()
                             switchToRetrieverFallback()
                             val ret = retriever ?: return null
-                            return PosterVideoBackgroundHelper.extractRetrieverFrame(ret, wrappedUs, maxSide, exact = true)
+                            val bmp = PosterVideoBackgroundHelper.extractRetrieverFrame(ret, wrappedUs, maxSide, exact = true)
+                            if (bmp != null) lastFrameBitmap = bmp
+                            return bmp
                         }
                     }
                     dec.releaseOutputBuffer(outIdx, false)
@@ -698,7 +717,6 @@ class SequentialVideoFrameReader(
                         break
                     }
                 } else if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER && inputEos) {
-                    // Tunggu drain sebentar
                     if (spinGuard > 240) break
                 }
             }
@@ -707,17 +725,21 @@ class SequentialVideoFrameReader(
             releaseCodecOnly()
             switchToRetrieverFallback()
             val ret = retriever ?: return null
-            return PosterVideoBackgroundHelper.extractRetrieverFrame(ret, wrappedUs, maxSide, exact = true)
+            val bmp = PosterVideoBackgroundHelper.extractRetrieverFrame(ret, wrappedUs, maxSide, exact = true)
+            if (bmp != null) lastFrameBitmap = bmp
+            return bmp
         }
 
         val finalBmp = lastFrameBitmap
         if (finalBmp != null && !finalBmp.isRecycled) {
-            return finalBmp.copy(Bitmap.Config.ARGB_8888, false)
+            return finalBmp
         }
 
         switchToRetrieverFallback()
         val ret = retriever ?: return null
-        return PosterVideoBackgroundHelper.extractRetrieverFrame(ret, wrappedUs, maxSide, exact = true)
+        val bmp = PosterVideoBackgroundHelper.extractRetrieverFrame(ret, wrappedUs, maxSide, exact = true)
+        if (bmp != null) lastFrameBitmap = bmp
+        return bmp
     }
 
     private fun yuvImageToScaledRotatedBitmap(
@@ -767,21 +789,37 @@ class SequentialVideoFrameReader(
         val invScaleX = srcW.toFloat() / dstW.toFloat()
         val invScaleY = srcH.toFloat() / dstH.toFloat()
 
+        val useBoxFilter = (invScaleX >= 1.45f || invScaleY >= 1.45f)
+        val maxY = image.height - 1
+        val maxX = image.width - 1
+
         for (dy in 0 until dstH) {
-            val sy = (cropTop + (dy * invScaleY).toInt()).coerceIn(0, image.height - 1)
+            val sy = (cropTop + (dy * invScaleY).toInt()).coerceIn(0, maxY)
+            val sy2 = if (useBoxFilter) min(maxY, sy + 1) else sy
             val syHalf = sy shr 1
             val yRowOff = sy * yRowStride
+            val yRowOff2 = sy2 * yRowStride
             val uRowOff = syHalf * uRowStride
             val vRowOff = syHalf * vRowStride
             val dstRowOff = dy * dstW
             for (dx in 0 until dstW) {
-                val sx = (cropLeft + (dx * invScaleX).toInt()).coerceIn(0, image.width - 1)
+                val sx = (cropLeft + (dx * invScaleX).toInt()).coerceIn(0, maxX)
                 val sxHalf = sx shr 1
                 val yIdx = (yRowOff + sx * yPixelStride).coerceIn(0, yCap - 1)
+                val ySample = if (useBoxFilter) {
+                    val sx2 = min(maxX, sx + 1)
+                    val y00 = yBuf.get(yIdx).toInt() and 0xFF
+                    val y10 = yBuf.get((yRowOff + sx2 * yPixelStride).coerceIn(0, yCap - 1)).toInt() and 0xFF
+                    val y01 = yBuf.get((yRowOff2 + sx * yPixelStride).coerceIn(0, yCap - 1)).toInt() and 0xFF
+                    val y11 = yBuf.get((yRowOff2 + sx2 * yPixelStride).coerceIn(0, yCap - 1)).toInt() and 0xFF
+                    (y00 + y10 + y01 + y11) shr 2
+                } else {
+                    yBuf.get(yIdx).toInt() and 0xFF
+                }
                 val uIdx = (uRowOff + sxHalf * uPixelStride).coerceIn(0, uCap - 1)
                 val vIdx = (vRowOff + sxHalf * vPixelStride).coerceIn(0, vCap - 1)
 
-                val yVal = (yBuf.get(yIdx).toInt() and 0xFF) - 16
+                val yVal = ySample - 16
                 val uVal = (uBuf.get(uIdx).toInt() and 0xFF) - 128
                 val vVal = (vBuf.get(vIdx).toInt() and 0xFF) - 128
 
@@ -797,13 +835,23 @@ class SequentialVideoFrameReader(
             }
         }
 
-        val rawBmp = Bitmap.createBitmap(argb, dstW, dstH, Bitmap.Config.ARGB_8888)
+        val rawBmp = reusableRawBmp?.takeIf { !it.isRecycled && it.width == dstW && it.height == dstH }
+            ?: Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888).also {
+                reusableRawBmp?.let { old -> if (!old.isRecycled) try { old.recycle() } catch (_: Exception) {} }
+                reusableRawBmp = it
+            }
+        rawBmp.setPixels(argb, 0, dstW, 0, 0, dstW, dstH)
+
         val normRot = ((rotationDeg % 360) + 360) % 360
         if (normRot == 0) return rawBmp
 
         val outW = if (normRot == 90 || normRot == 270) dstH else dstW
         val outH = if (normRot == 90 || normRot == 270) dstW else dstH
-        val rotated = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val rotated = reusableRotBmp?.takeIf { !it.isRecycled && it.width == outW && it.height == outH }
+            ?: Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888).also {
+                reusableRotBmp?.let { old -> if (!old.isRecycled) try { old.recycle() } catch (_: Exception) {} }
+                reusableRotBmp = it
+            }
         val canvas = Canvas(rotated)
         val matrix = Matrix().apply {
             postTranslate(-dstW / 2f, -dstH / 2f)
@@ -811,7 +859,6 @@ class SequentialVideoFrameReader(
             postTranslate(outW / 2f, outH / 2f)
         }
         canvas.drawBitmap(rawBmp, matrix, Paint(Paint.FILTER_BITMAP_FLAG))
-        try { rawBmp.recycle() } catch (_: Exception) {}
         return rotated
     }
 
@@ -827,10 +874,15 @@ class SequentialVideoFrameReader(
         releaseCodecOnly()
         try { retriever?.release() } catch (_: Exception) {}
         retriever = null
-        lastFrameBitmap?.let {
-            if (!it.isRecycled) try { it.recycle() } catch (_: Exception) {}
+        val lf = lastFrameBitmap
+        if (lf != null && lf !== reusableRawBmp && lf !== reusableRotBmp && !lf.isRecycled) {
+            try { lf.recycle() } catch (_: Exception) {}
         }
         lastFrameBitmap = null
+        reusableRawBmp?.let { if (!it.isRecycled) try { it.recycle() } catch (_: Exception) {} }
+        reusableRawBmp = null
+        reusableRotBmp?.let { if (!it.isRecycled) try { it.recycle() } catch (_: Exception) {} }
+        reusableRotBmp = null
         argbScratch = null
     }
 }

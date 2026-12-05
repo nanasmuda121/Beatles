@@ -83,12 +83,15 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -144,6 +147,7 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 private fun stepTitle(step: PosterStep) = when (step) {
     PosterStep.MODE -> "Buat Poster"
@@ -710,6 +714,8 @@ private fun PhotosStep(vm: PosterViewModel) {
                                 }
                             }
                         }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        VideoCutoutEngineSection(vm = vm)
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1440,7 +1446,7 @@ private fun EditorStep(vm: PosterViewModel) {
                 livePhotoTimeSec = 0f
                 val startNs = withFrameNanos { it }
                 if (isVideoMode) {
-                    val loopDurSec = vm.videoDurationSec.coerceIn(3, 30).toFloat()
+                    val loopDurSec = vm.videoDurationSec.coerceIn(3, 300).toFloat()
                     while (true) {
                         val nowNs = withFrameNanos { it }
                         val elapsedSec = ((nowNs - startNs).coerceAtLeast(0L).toDouble() / 1_000_000_000.0).toFloat()
@@ -1489,81 +1495,142 @@ private fun EditorStep(vm: PosterViewModel) {
         busy = true
         isExportingLivePhoto = true
         liveExportProgress = 0f
-        exportStageText = "Merender Foto Live..."
+        exportStageText = "Merender Foto Live resolusi penuh..."
         vm.select(null)
         vm.prepareLivePhotoMode2()
 
         scope.launch {
-            livePhotoTimeSec = null
-            val initSeq = targetFrameSeq + 1
-            targetFrameSeq = initSeq
-            withFrameNanos { }
-
-            val (origW, origH) = vm.targetExportResolution()
-            val tempJpegFile = vm.createTempLivePhotoFile()
-            val result = PosterLiveVideoExporter.exportMotionPhotoJpeg(
-                outputJpegFile = tempJpegFile,
-                origWidth = origW,
-                origHeight = origH,
-                captureFrame = { _, _, timeSec ->
-                    withContext(Dispatchers.Main) {
-                        livePhotoTimeSec = timeSec
-                        val nextSeq = targetFrameSeq + 1
-                        targetFrameSeq = nextSeq
-                        var waitTicks = 0
-                        while (recordedFrameSeq.get() < nextSeq && waitTicks < 4) {
-                            withFrameNanos { }
-                            waitTicks++
-                        }
-                        capture()
+            var cutoutSession: VideoForegroundCutoutSession? = null
+            try {
+                val vb = vm.videoBackground
+                if (vb != null && vm.videoCutoutMode != VideoCutoutEngineMode.OFF) {
+                    cutoutSession = vm.prepareVideoCutoutSession { stage ->
+                        exportStageText = stage
                     }
-                },
-                onProgress = { p ->
-                    liveExportProgress = p
-                },
-            )
-
-            livePhotoTimeSec = null
-            targetFrameSeq++
-
-            val outFile = result.getOrNull()
-            if (outFile == null) {
-                busy = false
-                isExportingLivePhoto = false
-                exportStageText = null
-                message = result.exceptionOrNull()?.message ?: "Gagal membuat Foto Live / Motion Photo"
-                return@launch
-            }
-
-            if (shareAfter) {
-                busy = false
-                isExportingLivePhoto = false
-                exportStageText = null
-                val uri = vm.shareLivePhotoFile(outFile)
-                if (uri == null) {
-                    message = "Gagal menyiapkan Foto Live untuk dibagikan"
-                } else {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "image/jpeg"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(Intent.createChooser(send, "Bagikan Foto Live (Motion Photo .JPG)"))
                 }
-            } else {
-                vm.saveLivePhotoFile(outFile) { saveRes ->
-                    if (saveRes is PosterSaveResult.NeedsPermission) {
-                        pendingLiveVideo = outFile
-                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                            permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                val (origW, origH) = vm.targetExportResolution()
+                val tempJpegFile = vm.createTempLivePhotoFile()
+                val activeCutout = cutoutSession
+
+                val result = PosterLiveVideoExporter.exportMotionPhotoNative(
+                    outputJpegFile = tempJpegFile,
+                    origWidth = origW,
+                    origHeight = origH,
+                    renderStillBitmap = { targetW, targetH ->
+                        val renderer = withContext(Dispatchers.Main) {
+                            vm.createNativeRenderer(
+                                width = targetW,
+                                height = targetH,
+                                loopContinuous = false,
+                                animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
+                            )
                         }
+                        var firstBg: Bitmap? = null
+                        val firstReader = if (vb != null) {
+                            withContext(Dispatchers.IO) {
+                                SequentialVideoFrameReader(context, vb.uri, vb.durationMs, maxSide = max(targetW, targetH))
+                            }
+                        } else null
+                        try {
+                            firstBg = firstReader?.readFrameDirectAtUs(0L)
+                            val firstFg = if (firstBg != null && activeCutout != null) {
+                                activeCutout.extractForeground(firstBg, 0f)
+                            } else null
+                            renderer.renderStaticBitmap(
+                                videoBgFrame = firstBg,
+                                videoFgCutoutFrame = firstFg,
+                            )
+                        } finally {
+                            renderer.release()
+                            try { firstReader?.release() } catch (_: Exception) {}
+                        }
+                    },
+                    createMicroVideoSession = { videoW, videoH ->
+                        val renderer = withContext(Dispatchers.Main) {
+                            vm.createNativeRenderer(
+                                width = videoW,
+                                height = videoH,
+                                loopContinuous = false,
+                                animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
+                            )
+                        }
+                        val reader = if (vb != null) {
+                            SequentialVideoFrameReader(context, vb.uri, vb.durationMs, maxSide = max(videoW, videoH))
+                        } else null
+                        object : PosterLiveVideoExporter.NativeLivePhotoRenderSession {
+                            override suspend fun renderFrame(
+                                canvas: android.graphics.Canvas,
+                                frameIndex: Int,
+                                totalFrames: Int,
+                                timeSec: Float?,
+                            ) {
+                                val bgUs = ((timeSec ?: 0f) * 1_000_000f).toLong()
+                                val bgFrame = reader?.readFrameDirectAtUs(bgUs)
+                                val fgFrame = if (bgFrame != null && activeCutout != null) {
+                                    activeCutout.extractForeground(bgFrame, timeSec ?: 0f)
+                                } else null
+                                renderer.renderFrame(
+                                    canvas = canvas,
+                                    timeSec = timeSec,
+                                    videoBgFrame = bgFrame,
+                                    videoFgCutoutFrame = fgFrame,
+                                )
+                            }
+
+                            override fun release() {
+                                renderer.release()
+                                try { reader?.release() } catch (_: Exception) {}
+                            }
+                        }
+                    },
+                    onProgress = { p ->
+                        liveExportProgress = p
+                        exportStageText = "Merender Foto Live HD (${(p * 100).toInt()}%)..."
+                    },
+                )
+
+                val outFile = result.getOrNull()
+                if (outFile == null) {
+                    busy = false
+                    isExportingLivePhoto = false
+                    exportStageText = null
+                    message = result.exceptionOrNull()?.message ?: "Gagal membuat Foto Live / Motion Photo"
+                    return@launch
+                }
+
+                if (shareAfter) {
+                    busy = false
+                    isExportingLivePhoto = false
+                    exportStageText = null
+                    val uri = vm.shareLivePhotoFile(outFile)
+                    if (uri == null) {
+                        message = "Gagal menyiapkan Foto Live untuk dibagikan"
                     } else {
-                        busy = false
-                        isExportingLivePhoto = false
-                        exportStageText = null
-                        message = resultMessage(saveRes)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/jpeg"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(send, "Bagikan Foto Live (Motion Photo .JPG)"))
+                    }
+                } else {
+                    val noticeSuffix = vm.videoCutoutNotice?.let { "\n\nCatatan: $it" }.orEmpty()
+                    vm.saveLivePhotoFile(outFile) { saveRes ->
+                        if (saveRes is PosterSaveResult.NeedsPermission) {
+                            pendingLiveVideo = outFile
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                                permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            }
+                        } else {
+                            busy = false
+                            isExportingLivePhoto = false
+                            exportStageText = null
+                            message = resultMessage(saveRes) + noticeSuffix
+                        }
                     }
                 }
+            } finally {
+                try { cutoutSession?.release() } catch (_: Exception) {}
             }
         }
     }
@@ -1574,14 +1641,12 @@ private fun EditorStep(vm: PosterViewModel) {
         busy = true
         isExportingLivePhoto = true
         liveExportProgress = 0f
-        exportStageText = "Menyiapkan render video..."
+        exportStageText = "Menyiapkan render video ${vm.videoQuality.label}..."
         vm.select(null)
         vm.prepareLivePhotoMode2()
 
         scope.launch {
-            var videoReader: SequentialVideoFrameReader? = null
-            var prevBgBmp: Bitmap? = null
-            var curBgBmp: Bitmap? = null
+            var cutoutSession: VideoForegroundCutoutSession? = null
             var tempBgAudioFile: File? = null
             try {
                 // 1. Siapkan audio (lagu pilihan / audio video background / tanpa audio)
@@ -1602,51 +1667,63 @@ private fun EditorStep(vm: PosterViewModel) {
                     tempBgAudioFile = audioFile
                 }
 
-                // 2. Siapkan pembaca frame video background (jika background berupa video)
+                // 2. Siapkan Video Background Remover (Cloud AI BiRefNet A10G atau AI Lokal ML Kit STREAM_MODE)
                 val vb = vm.videoBackground
-                if (vb != null) {
-                    exportStageText = "Membuka video background..."
-                    videoReader = withContext(Dispatchers.IO) {
-                        SequentialVideoFrameReader(context, vb.uri, vb.durationMs, maxSide = 1080)
+                if (vb != null && vm.videoCutoutMode != VideoCutoutEngineMode.OFF) {
+                    cutoutSession = vm.prepareVideoCutoutSession { stage ->
+                        exportStageText = stage
                     }
                 }
 
                 val (origW, origH) = vm.targetExportResolution()
                 val tempMp4File = vm.createTempPosterVideoFile()
-                val durSec = vm.videoDurationSec.coerceIn(3, 30).toFloat()
+                val durSec = vm.videoDurationSec.coerceIn(3, 300).toFloat()
+                val quality = vm.videoQuality
+                val activeCutout = cutoutSession
 
-                val result = PosterLiveVideoExporter.exportPosterVideoMp4(
+                // 3. Render 100% off-screen pada resolusi penuh (1080p Full HD / 720p HD) tanpa VSync stall
+                val result = PosterLiveVideoExporter.exportPosterVideoNative(
                     outputFile = tempMp4File,
                     origWidth = origW,
                     origHeight = origH,
                     durationSec = durSec,
+                    quality = quality,
                     audioFile = audioFile,
-                    captureFrame = { _, _, timeSec ->
-                        val decodedBg = videoReader?.let { reader ->
-                            withContext(Dispatchers.IO) {
-                                reader.readFrameAtUs((timeSec * 1_000_000f).toLong())
-                            }
+                    createFrameSession = { videoW, videoH ->
+                        val renderer = withContext(Dispatchers.Main) {
+                            vm.createNativeRenderer(
+                                width = videoW,
+                                height = videoH,
+                                loopContinuous = true,
+                                animDurationSec = durSec,
+                            )
                         }
-                        withContext(Dispatchers.Main) {
-                            val toRecycle = prevBgBmp
-                            prevBgBmp = curBgBmp
-                            if (decodedBg != null) {
-                                curBgBmp = decodedBg
-                                exportVideoBgFrame = decodedBg
+                        val reader = if (vb != null) {
+                            SequentialVideoFrameReader(context, vb.uri, vb.durationMs, maxSide = max(videoW, videoH))
+                        } else null
+                        object : PosterLiveVideoExporter.NativeVideoRenderSession {
+                            override suspend fun renderFrame(
+                                canvas: android.graphics.Canvas,
+                                frameIndex: Int,
+                                totalFrames: Int,
+                                timeSec: Float,
+                            ) {
+                                val bgFrame = reader?.readFrameDirectAtUs((timeSec * 1_000_000f).toLong())
+                                val fgFrame = if (bgFrame != null && activeCutout != null) {
+                                    activeCutout.extractForeground(bgFrame, timeSec)
+                                } else null
+                                renderer.renderFrame(
+                                    canvas = canvas,
+                                    timeSec = timeSec,
+                                    videoBgFrame = bgFrame,
+                                    videoFgCutoutFrame = fgFrame,
+                                )
                             }
-                            livePhotoTimeSec = timeSec
-                            val nextSeq = targetFrameSeq + 1
-                            targetFrameSeq = nextSeq
-                            var waitTicks = 0
-                            while (recordedFrameSeq.get() < nextSeq && waitTicks < 4) {
-                                withFrameNanos { }
-                                waitTicks++
+
+                            override fun release() {
+                                renderer.release()
+                                try { reader?.release() } catch (_: Exception) {}
                             }
-                            val captured = capture()
-                            if (toRecycle != null && toRecycle !== curBgBmp && !toRecycle.isRecycled) {
-                                try { toRecycle.recycle() } catch (_: Exception) {}
-                            }
-                            captured
                         }
                     },
                     onProgress = { stage, p ->
@@ -1654,11 +1731,6 @@ private fun EditorStep(vm: PosterViewModel) {
                         liveExportProgress = (0.18f + p * 0.82f).coerceIn(0f, 1f)
                     },
                 )
-
-                exportVideoBgFrame = null
-                livePhotoTimeSec = null
-                targetFrameSeq++
-                withFrameNanos { }
 
                 val outFile = result.getOrNull()
                 if (outFile == null) {
@@ -1685,6 +1757,7 @@ private fun EditorStep(vm: PosterViewModel) {
                         context.startActivity(Intent.createChooser(send, "Bagikan Poster Video (.MP4)"))
                     }
                 } else {
+                    val noticeSuffix = vm.videoCutoutNotice?.let { "\n\nCatatan: $it" }.orEmpty()
                     vm.savePosterVideoFile(outFile) { saveRes ->
                         if (saveRes is PosterSaveResult.NeedsPermission) {
                             pendingPosterVideo = outFile
@@ -1695,18 +1768,61 @@ private fun EditorStep(vm: PosterViewModel) {
                             busy = false
                             isExportingLivePhoto = false
                             exportStageText = null
-                            message = resultMessage(saveRes)
+                            message = resultMessage(saveRes) + noticeSuffix
                         }
                     }
                 }
             } finally {
-                exportVideoBgFrame = null
-                livePhotoTimeSec = null
-                try { videoReader?.release() } catch (_: Exception) {}
-                prevBgBmp?.let { if (!it.isRecycled) try { it.recycle() } catch (_: Exception) {} }
-                curBgBmp?.let { if (!it.isRecycled) try { it.recycle() } catch (_: Exception) {} }
+                try { cutoutSession?.release() } catch (_: Exception) {}
                 try { tempBgAudioFile?.delete() } catch (_: Exception) {}
             }
+        }
+    }
+
+    suspend fun renderStaticExportBitmap(): Bitmap? {
+        if (vm.mode != PosterMode.PHOTO3D) {
+            withFrameNanos { }
+            return capture()
+        }
+        vm.select(null)
+        vm.prepareLivePhotoMode2()
+        val (origW, origH) = vm.targetExportResolution()
+        val vb = vm.videoBackground
+        val renderer = vm.createNativeRenderer(
+            width = origW,
+            height = origH,
+            loopContinuous = false,
+            animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
+        )
+        var cutoutSession: VideoForegroundCutoutSession? = null
+        var reader: SequentialVideoFrameReader? = null
+        return try {
+            if (vb != null) {
+                if (vm.videoCutoutMode != VideoCutoutEngineMode.OFF) {
+                    cutoutSession = vm.prepareVideoCutoutSession { }
+                }
+                reader = withContext(Dispatchers.IO) {
+                    SequentialVideoFrameReader(context, vb.uri, vb.durationMs, maxSide = max(origW, origH))
+                }
+            }
+            val activeReader = reader
+            val activeCutout = cutoutSession
+            withContext(Dispatchers.Default) {
+                val firstBg = activeReader?.readFrameDirectAtUs(0L)
+                val firstFg = if (firstBg != null && activeCutout != null) {
+                    activeCutout.extractForeground(firstBg, 0f)
+                } else null
+                renderer.renderStaticBitmap(
+                    videoBgFrame = firstBg,
+                    videoFgCutoutFrame = firstFg,
+                )
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            renderer.release()
+            try { reader?.release() } catch (_: Exception) {}
+            try { cutoutSession?.release() } catch (_: Exception) {}
         }
     }
 
@@ -1715,8 +1831,7 @@ private fun EditorStep(vm: PosterViewModel) {
         stopPreview()
         busy = true
         scope.launch {
-            withFrameNanos { }
-            val bmp = capture()
+            val bmp = renderStaticExportBitmap()
             if (bmp == null) {
                 busy = false
                 message = "Gagal membuat gambar poster"
@@ -1741,8 +1856,7 @@ private fun EditorStep(vm: PosterViewModel) {
         stopPreview()
         busy = true
         scope.launch {
-            withFrameNanos { }
-            val bmp = capture()
+            val bmp = renderStaticExportBitmap()
             if (bmp == null) {
                 busy = false
                 message = "Gagal membuat gambar poster"
@@ -1918,14 +2032,15 @@ private fun EditorStep(vm: PosterViewModel) {
                         )
                     }
                     if (isVideoMode) {
+                        val qualShort = if (vm.videoQuality == PosterVideoQuality.FHD_1080) "1080p" else "720p"
                         val audioBadge = when (vm.videoAudioSource) {
                             VideoAudioSource.SONG -> {
                                 val title = vm.videoAudioSong?.title ?: vm.cards.firstOrNull()?.song?.title ?: "Pilih Lagu"
                                 val short = if (title.length > 14) "${title.take(14)}…" else title
-                                "$short • ${vm.videoDurationSec}s"
+                                "$short • ${vm.videoDurationSec}s • $qualShort"
                             }
-                            VideoAudioSource.BACKGROUND_VIDEO -> "Audio Video BG • ${vm.videoDurationSec}s"
-                            VideoAudioSource.MUTE -> "Tanpa Audio • ${vm.videoDurationSec}s"
+                            VideoAudioSource.BACKGROUND_VIDEO -> "Audio BG • ${vm.videoDurationSec}s • $qualShort"
+                            VideoAudioSource.MUTE -> "Tanpa Audio • ${vm.videoDurationSec}s • $qualShort"
                         }
                         FilterChip(
                             selected = true,
@@ -2176,6 +2291,140 @@ private fun AnimSpeedDialog(
 }
 
 @Composable
+private fun VideoCutoutEngineSection(vm: PosterViewModel) {
+    var showTokenDialog by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "Video Background Remover (Subjek di depan kartu)",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            VideoCutoutEngineMode.entries.forEach { modeOpt ->
+                FilterChip(
+                    selected = vm.videoCutoutMode == modeOpt,
+                    onClick = { vm.videoCutoutMode = modeOpt },
+                    label = { Text(modeOpt.label) },
+                )
+            }
+        }
+        Text(
+            vm.videoCutoutMode.subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (vm.videoCutoutMode == VideoCutoutEngineMode.CLOUD_BIREFNET) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    if (vm.hfVideoBgToken.isNotBlank()) "HF Token aktif (kuota A10G lebih besar)"
+                    else "Mode gratis tanpa key (fallback otomatis ke AI Lokal)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { showTokenDialog = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(if (vm.hfVideoBgToken.isNotBlank()) "Ubah Token" else "HF Token (Opsional)")
+                }
+            }
+        }
+        vm.videoCutoutNotice?.let { notice ->
+            Text(
+                notice,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
+    }
+
+    if (showTokenDialog) {
+        var tokenDraft by remember(vm.hfVideoBgToken) { mutableStateOf(vm.hfVideoBgToken) }
+        AlertDialog(
+            onDismissRequest = { showTokenDialog = false },
+            title = { Text("HuggingFace Token (Opsional)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Engine Cloud AI BiRefNet A10G berjalan gratis tanpa token, namun kuota IP publik ZeroGPU terbatas. " +
+                            "Buat token Read gratis di huggingface.co/settings/tokens (dimulai hf_...) untuk kuota lebih besar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = tokenDraft,
+                        onValueChange = { tokenDraft = it },
+                        label = { Text("HF Token (hf_...)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.updateHfVideoBgToken(tokenDraft)
+                        showTokenDialog = false
+                    },
+                ) { Text("Simpan") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        vm.updateHfVideoBgToken("")
+                        showTokenDialog = false
+                    },
+                ) { Text("Hapus / Batal") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PosterLyricEndpointRow(
+    badgeText: String,
+    badgeColor: Color,
+    badgeTextColor: Color,
+    lyricText: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = badgeColor,
+        ) {
+            Text(
+                text = badgeText,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = badgeTextColor,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        Text(
+            text = lyricText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
 private fun VideoAudioDurationDialog(
     vm: PosterViewModel,
     onDismiss: () -> Unit,
@@ -2188,92 +2437,327 @@ private fun VideoAudioDurationDialog(
         allPlaylistSongs.forEach { if (seen.add(it.id)) list.add(it) }
         list
     }
-    val durationPresets = remember(vm.videoBackground) {
-        val base = mutableListOf(5, 10, 15, 20, 30)
-        val bgSec = vm.videoBackground?.let { ((it.durationMs + 500L) / 1000L).toInt().coerceIn(3, 30) }
-        if (bgSec != null && bgSec !in base) {
-            base.add(bgSec)
-            base.sort()
-        }
-        base
-    }
+    val activeSong = vm.videoAudioSong ?: candidateSongs.firstOrNull()
     val hasBgAudio = vm.videoBackground?.hasAudio == true
+    val bgSec = vm.videoBackground?.let { ((it.durationMs + 500L) / 1000L).toInt().coerceIn(3, 300) }
+    var showLyricLinesPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeSong?.id, vm.videoAudioSource) {
+        if (vm.videoAudioSource == VideoAudioSource.SONG && activeSong != null) {
+            if (vm.videoAudioSong == null) {
+                vm.selectVideoAudioSong(activeSong)
+            } else {
+                vm.loadLyricsForVideoSong(activeSong)
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Lagu & Durasi Video Poster") },
+        title = { Text("Lagu, Durasi & Kualitas Video") },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 440.dp)
+                    .heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Durasi Video (.MP4)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    durationPresets.forEach { sec ->
-                        val bg = vm.videoBackground
-                        val isBgDur = bg != null &&
-                            ((bg.durationMs + 500L) / 1000L).toInt().coerceIn(3, 30) == sec
-                        FilterChip(
-                            selected = vm.videoDurationSec == sec,
-                            onClick = { vm.updateVideoDurationSec(sec) },
-                            label = { Text(if (isBgDur) "${sec} dtk (BG)" else "${sec} dtk") },
-                        )
-                    }
-                }
-
-                Text("Sumber Audio", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    VideoAudioSource.entries.forEach { src ->
-                        if (src == VideoAudioSource.BACKGROUND_VIDEO && !hasBgAudio) return@forEach
-                        FilterChip(
-                            selected = vm.videoAudioSource == src,
-                            onClick = {
-                                vm.videoAudioSource = src
-                                if (src == VideoAudioSource.SONG && vm.videoAudioSong == null) {
-                                    vm.videoAudioSong = candidateSongs.firstOrNull()
-                                }
-                            },
-                            label = { Text(src.label) },
-                        )
-                    }
-                }
-
-                if (vm.videoAudioSource == VideoAudioSource.SONG) {
-                    val activeSong = vm.videoAudioSong ?: candidateSongs.firstOrNull()
-                    if (activeSong != null) {
-                        val maxStart = (activeSong.durationSec - vm.videoDurationSec).coerceAtLeast(0)
-                        val startInt = vm.videoAudioStartSec.toInt().coerceIn(0, maxStart)
-                        val endInt = (startInt + vm.videoDurationSec).coerceAtMost(activeSong.durationSec)
-                        Text(
-                            text = "Potong Lagu: ${formatSecMmSs(startInt)} – ${formatSecMmSs(endInt)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        if (maxStart > 0) {
-                            Slider(
-                                value = vm.videoAudioStartSec.coerceIn(0f, maxStart.toFloat()),
-                                onValueChange = { vm.videoAudioStartSec = it },
-                                valueRange = 0f..maxStart.toFloat(),
+                // 1. Kualitas Video (.MP4)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Kualitas Render Video (.MP4)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PosterVideoQuality.entries.forEach { qual ->
+                            FilterChip(
+                                selected = vm.videoQuality == qual,
+                                onClick = { vm.videoQuality = qual },
+                                label = { Text(qual.label) },
                             )
                         }
                     }
+                }
 
+                // 2. Sumber Audio
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Sumber Audio",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        VideoAudioSource.entries.forEach { src ->
+                            if (src == VideoAudioSource.BACKGROUND_VIDEO && !hasBgAudio) return@forEach
+                            FilterChip(
+                                selected = vm.videoAudioSource == src,
+                                onClick = {
+                                    vm.videoAudioSource = src
+                                    if (src == VideoAudioSource.SONG && activeSong != null) {
+                                        vm.selectVideoAudioSong(activeSong)
+                                    }
+                                },
+                                label = { Text(src.label) },
+                            )
+                        }
+                    }
+                }
+
+                // 3. Durasi & Rentang Waktu Klip (Bebas + Pratinjau Lirik Sinkron seperti Video Lyrics)
+                if (vm.videoAudioSource == VideoAudioSource.SONG && activeSong != null) {
+                    val songDurFloat = activeSong.durationSec.coerceAtLeast(3).toFloat()
+                    val clampedStart = vm.videoAudioStartSec.coerceIn(0f, (songDurFloat - 3f).coerceAtLeast(0f))
+                    val clampedEnd = vm.videoAudioEndSec.coerceIn((clampedStart + 3f).coerceAtMost(songDurFloat), songDurFloat)
+                    val startInt = clampedStart.roundToInt()
+                    val endInt = clampedEnd.roundToInt()
+                    val selDurationSec = (endInt - startInt).coerceAtLeast(3)
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Durasi & Rentang Klip",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                ) {
+                                    Text(
+                                        text = "${formatSecMmSs(startInt)} – ${formatSecMmSs(endInt)} • ${selDurationSec}d",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+
+                            // 4 Preset Durasi (15 Detik, 30 Detik, 60 Detik, Penuh) seperti Video Lyrics
+                            val presets = listOf(
+                                15 to "15 Detik",
+                                30 to "30 Detik",
+                                60 to "60 Detik",
+                                -1 to "Penuh",
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                presets.forEach { (dur, label) ->
+                                    val isSelected = if (dur == -1) {
+                                        clampedStart <= 1f && clampedEnd >= minOf(songDurFloat, 300f) - 1f
+                                    } else {
+                                        selDurationSec == dur
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { vm.applyVideoDurationPreset(dur) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surface,
+                                        border = if (isSelected) null else BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                        ),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                                else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (bgSec != null) {
+                                FilterChip(
+                                    selected = selDurationSec == bgSec,
+                                    onClick = { vm.applyVideoDurationPreset(bgSec) },
+                                    label = { Text("Sesuai Durasi Video BG (${bgSec}d)") },
+                                )
+                            }
+
+                            // RangeSlider bebas awal..akhir (contoh 00:00 sampai 00:30 atau bebas di bagian mana saja)
+                            RangeSlider(
+                                value = clampedStart..clampedEnd,
+                                onValueChange = { range ->
+                                    if (range.endInclusive - range.start >= 3f) {
+                                        vm.updateVideoClipRange(range.start, range.endInclusive)
+                                    }
+                                },
+                                valueRange = 0f..songDurFloat,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+
+                            // Pratinjau Lirik AWAL & AKHIR (persis seperti Video Lyrics!)
+                            val lyrics = vm.videoSongLyrics
+                            val startLyricText = remember(lyrics, clampedStart, vm.videoSongLyricsLoading) {
+                                when {
+                                    vm.videoSongLyricsLoading -> "Memuat lirik sinkron..."
+                                    lyrics.isEmpty() -> "(Lirik instrumental / belum tersedia)"
+                                    else -> {
+                                        val startMs = (clampedStart * 1000L).toLong()
+                                        lyrics.findLast { it.time <= startMs }?.text
+                                            ?: lyrics.firstOrNull()?.text
+                                            ?: "(Lirik instrumental / belum tersedia)"
+                                    }
+                                }
+                            }
+                            val endLyricText = remember(lyrics, clampedEnd, vm.videoSongLyricsLoading) {
+                                when {
+                                    vm.videoSongLyricsLoading -> "Memuat lirik sinkron..."
+                                    lyrics.isEmpty() -> "(Lirik instrumental / belum tersedia)"
+                                    else -> {
+                                        val endMs = (clampedEnd * 1000L).toLong()
+                                        lyrics.findLast { it.time <= endMs }?.text
+                                            ?: lyrics.lastOrNull()?.text
+                                            ?: "(Lirik instrumental / belum tersedia)"
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (vm.videoSongLyricsLoading) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                        Text(
+                                            "Mencari lirik sinkron lagu...",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                PosterLyricEndpointRow(
+                                    badgeText = "AWAL ${formatSecMmSs(startInt)}",
+                                    badgeColor = MaterialTheme.colorScheme.primaryContainer,
+                                    badgeTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    lyricText = startLyricText,
+                                )
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                )
+                                PosterLyricEndpointRow(
+                                    badgeText = "AKHIR ${formatSecMmSs(endInt)}",
+                                    badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    badgeTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    lyricText = endLyricText,
+                                )
+                                if (lyrics.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = { showLyricLinesPicker = !showLyricLinesPicker },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                    ) {
+                                        Text(
+                                            if (showLyricLinesPicker) "Tutup daftar baris lirik"
+                                            else "Pilih titik awal dari baris lirik (${lyrics.size} baris)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
+                                    if (showLyricLinesPicker) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 150.dp)
+                                                .verticalScroll(rememberScrollState()),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            lyrics.forEach { entry ->
+                                                val secF = (entry.time / 1000f).coerceIn(0f, (songDurFloat - 3f).coerceAtLeast(0f))
+                                                val isActive = entry.time in ((clampedStart * 1000L).toLong())..((clampedEnd * 1000L).toLong())
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(
+                                                            if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                                            else Color.Transparent
+                                                        )
+                                                        .clickable {
+                                                            val keepDur = (clampedEnd - clampedStart).coerceAtLeast(3f)
+                                                            val newEnd = (secF + keepDur).coerceAtMost(songDurFloat)
+                                                            vm.updateVideoClipRange(secF, newEnd)
+                                                        }
+                                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Text(
+                                                        formatSecMmSs(secF.roundToInt()),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    )
+                                                    Text(
+                                                        entry.text,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Daftar Lagu Pengiring
                     Text(
                         "Pilih Lagu Pengiring:",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                     candidateSongs.forEach { song ->
-                        val selected = (vm.videoAudioSong?.id ?: candidateSongs.firstOrNull()?.id) == song.id
+                        val selected = activeSong.id == song.id
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2299,7 +2783,7 @@ private fun VideoAudioDurationDialog(
                             Column(Modifier.weight(1f)) {
                                 Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                                 Text(
-                                    song.artist,
+                                    "${song.artist} • ${formatSecMmSs(song.durationSec)}",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodySmall,
@@ -2314,6 +2798,58 @@ private fun VideoAudioDurationDialog(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
+                        }
+                    }
+                } else {
+                    // Tanpa lagu (Audio Video BG atau Mute) -> durasi bebas 3..120 detik
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Durasi Video (.MP4)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${vm.videoDurationSec} detik",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(10, 15, 30, 60).forEach { sec ->
+                                    FilterChip(
+                                        selected = vm.videoDurationSec == sec,
+                                        onClick = { vm.updateVideoDurationSec(sec) },
+                                        label = { Text("${sec}d") },
+                                    )
+                                }
+                                if (bgSec != null) {
+                                    FilterChip(
+                                        selected = vm.videoDurationSec == bgSec,
+                                        onClick = { vm.updateVideoDurationSec(bgSec) },
+                                        label = { Text("Sesuai BG (${bgSec}d)") },
+                                    )
+                                }
+                            }
+                            Slider(
+                                value = vm.manualVideoDurationSec.coerceIn(3, 120).toFloat(),
+                                onValueChange = { vm.manualVideoDurationSec = it.roundToInt().coerceIn(3, 120) },
+                                valueRange = 3f..120f,
+                            )
                         }
                     }
                 }
@@ -2770,13 +3306,14 @@ private fun EditorPanel(
                                 }
                             }
                             if (vm.isVideoMode) {
+                                val qualShort = if (vm.videoQuality == PosterVideoQuality.FHD_1080) "1080p" else "720p"
                                 OutlinedButton(
                                     onClick = onOpenVideoAudioDialog,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Pilih Lagu & Durasi Video (${vm.videoDurationSec} dtk)")
+                                    Text("Lagu, Lirik, Durasi & Kualitas (${vm.videoDurationSec}d • $qualShort)")
                                 }
                             }
                             Text("Tema Kartu Mode 2", style = MaterialTheme.typography.labelMedium)
@@ -2821,6 +3358,7 @@ private fun EditorPanel(
                                 }
                             }
                             if (vm.videoBackground != null) {
+                                VideoCutoutEngineSection(vm = vm)
                                 TextButton(onClick = { vm.clearVideoBackground() }) {
                                     Text("Hapus Video Background")
                                 }

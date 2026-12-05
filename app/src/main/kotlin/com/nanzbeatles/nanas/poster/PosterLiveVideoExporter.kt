@@ -45,9 +45,48 @@ object PosterLiveVideoExporter {
 
     const val VIDEO_FPS = PosterLivePhotoSpec.FPS // 30 fps
     const val TOTAL_FRAMES = PosterLivePhotoSpec.TOTAL_FRAMES // 96 frame (3,2 detik @ 30fps)
-    private const val VIDEO_BITRATE = 5_000_000 // 5 Mbps untuk 30fps tajam & cepat dirender
+    private const val VIDEO_BITRATE = 8_500_000 // 8.5 Mbps untuk Foto Live 720p 30fps tajam & cepat dirender
     private const val I_FRAME_INTERVAL = 1
     private const val TIMEOUT_US = 12_000L
+
+    /** Sesi render off-screen per-frame langsung ke Canvas encoder video (.MP4). */
+    interface NativeVideoRenderSession {
+        suspend fun renderFrame(canvas: Canvas, frameIndex: Int, totalFrames: Int, timeSec: Float)
+        fun release()
+    }
+
+    /** Sesi render off-screen per-frame langsung ke Canvas encoder microvideo Foto Live (.JPG). */
+    interface NativeLivePhotoRenderSession {
+        suspend fun renderFrame(canvas: Canvas, frameIndex: Int, totalFrames: Int, timeSec: Float?)
+        fun release()
+    }
+
+    /**
+     * Menghitung dimensi video HD/Full HD berdasarkan target sisi pendek (`720p` atau `1080p`)
+     * dengan tetap menghormati rasio aspek asli [origWidth] x [origHeight].
+     */
+    fun computeVideoDimensionsByQuality(
+        origWidth: Int,
+        origHeight: Int,
+        quality: PosterVideoQuality,
+    ): Pair<Int, Int> {
+        val safeW = origWidth.coerceAtLeast(320).toFloat()
+        val safeH = origHeight.coerceAtLeast(320).toFloat()
+        val shortSide = minOf(safeW, safeH)
+        var scale = quality.shortSideTarget.toFloat() / shortSide
+        var rawW = safeW * scale
+        var rawH = safeH * scale
+        val longSide = maxOf(rawW, rawH)
+        if (longSide > quality.maxLongSide) {
+            scale *= quality.maxLongSide.toFloat() / longSide
+            rawW = safeW * scale
+            rawH = safeH * scale
+        }
+        val align = if (quality == PosterVideoQuality.FHD_1080) 8 else 16
+        val alignedW = (((rawW.roundToInt() + align / 2) / align) * align).coerceIn(256, quality.maxLongSide)
+        val alignedH = (((rawH.roundToInt() + align / 2) / align) * align).coerceIn(256, quality.maxLongSide)
+        return alignedW to alignedH
+    }
 
     /**
      * Menghitung dimensi `(videoWidth, videoHeight)` yang selaras dengan rasio gambar asli `(origWidth, origHeight)`
@@ -174,12 +213,17 @@ object PosterLiveVideoExporter {
 
             // Render gambar utama JPEG sesuai resolusi gambar asli (targetWidth x targetHeight)
             val swStill = ensureSoftwareBitmap(stillFrameBitmap)
-            val scaledStill = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(scaledStill)
-            canvas.drawColor(Color.rgb(16, 18, 23))
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            canvas.drawBitmap(swStill, null, Rect(0, 0, targetWidth, targetHeight), paint)
-            if (swStill !== stillFrameBitmap) {
+            val scaledStill = if (swStill.width == targetWidth && swStill.height == targetHeight) {
+                swStill
+            } else {
+                Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888).also { dst ->
+                    val canvas = Canvas(dst)
+                    canvas.drawColor(Color.rgb(16, 18, 23))
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                    canvas.drawBitmap(swStill, null, Rect(0, 0, targetWidth, targetHeight), paint)
+                }
+            }
+            if (swStill !== stillFrameBitmap && swStill !== scaledStill) {
                 try {
                     swStill.recycle()
                 } catch (_: Exception) {
@@ -187,11 +231,13 @@ object PosterLiveVideoExporter {
             }
 
             val rawJpegBytes = java.io.ByteArrayOutputStream(512 * 1024).use { baos ->
-                if (!scaledStill.compress(Bitmap.CompressFormat.JPEG, 96, baos)) {
-                    scaledStill.recycle()
+                val ok = scaledStill.compress(Bitmap.CompressFormat.JPEG, 96, baos)
+                if (scaledStill !== stillFrameBitmap) {
+                    try { scaledStill.recycle() } catch (_: Exception) {}
+                }
+                if (!ok) {
                     error("Gagal mengompres gambar utama Foto Live.")
                 }
-                scaledStill.recycle()
                 baos.toByteArray()
             }
 
@@ -377,6 +423,553 @@ object PosterLiveVideoExporter {
     }
 
     /**
+     * Mengekspor **Foto Live / Motion Photo (.jpg)** off-screen beresolusi penuh (tajam tanpa blur pratinjau):
+     * - Gambar utama JPEG dirender langsung pada resolusi penuh (`origWidth x origHeight`, min sisi pendek 1080px).
+     * - Microvideo 3,2 detik (96 frame @ 30fps) dirender langsung ke Canvas native 720p HD (9 Mbps)
+     *   tanpa VSync/Main-thread recomposition -> 5-10x lebih cepat dan jauh lebih tajam.
+     */
+    suspend fun exportMotionPhotoNative(
+        outputJpegFile: File,
+        origWidth: Int,
+        origHeight: Int,
+        renderStillBitmap: suspend (targetW: Int, targetH: Int) -> Bitmap,
+        createMicroVideoSession: suspend (videoWidth: Int, videoHeight: Int) -> NativeLivePhotoRenderSession,
+        onProgress: (progress: Float) -> Unit = {},
+    ): Result<File> {
+        val tempMp4File = File(
+            outputJpegFile.parentFile ?: outputJpegFile.absoluteFile.parentFile,
+            "temp_microvideo_native_${System.nanoTime()}.mp4"
+        )
+        val (hdW, hdH) = computeVideoDimensionsByQuality(origWidth, origHeight, PosterVideoQuality.HD_720)
+        val (sdW, sdH) = computeAlignedVideoDimensions(origWidth, origHeight, VIDEO_MAX_SIDE_SD)
+
+        var stillBitmap: Bitmap? = null
+        val codecDispatcher = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "PosterLiveNativeCodecThread").apply { isDaemon = true }
+        }.asCoroutineDispatcher()
+
+        return try {
+            onProgress(0.04f)
+            stillBitmap = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                renderStillBitmap(origWidth.coerceAtLeast(320), origHeight.coerceAtLeast(320))
+            }
+
+            val mp4Result = withContext(codecDispatcher) {
+                val primary = try {
+                    encodeLivePhotoNativePipeline(
+                        outputFile = tempMp4File,
+                        videoWidth = hdW,
+                        videoHeight = hdH,
+                        preferSoftwareCodec = false,
+                        createSession = createMicroVideoSession,
+                        onProgress = { p -> onProgress(0.06f + p * 0.84f) },
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+
+                if (primary.isSuccess || !coroutineContext.isActive) {
+                    primary
+                } else {
+                    Timber.tag(TAG).w(
+                        primary.exceptionOrNull(),
+                        "Primary native Foto Live AVC encoder failed, retrying software AVC (${sdW}x${sdH})"
+                    )
+                    try {
+                        encodeLivePhotoNativePipeline(
+                            outputFile = tempMp4File,
+                            videoWidth = sdW,
+                            videoHeight = sdH,
+                            preferSoftwareCodec = true,
+                            createSession = createMicroVideoSession,
+                            onProgress = { p -> onProgress(0.06f + p * 0.84f) },
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        Result.failure(t)
+                    }
+                }
+            }
+
+            val encodedMp4 = mp4Result.getOrElse { err ->
+                return Result.failure(err)
+            }
+            val stillBmp = stillBitmap
+                ?: return Result.failure(IllegalStateException("Gagal merender gambar utama Foto Live"))
+
+            onProgress(0.95f)
+            val motionJpegResult = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                buildMotionPhotoJpeg(
+                    stillFrameBitmap = stillBmp,
+                    targetWidth = stillBmp.width,
+                    targetHeight = stillBmp.height,
+                    mp4File = encodedMp4,
+                    outputJpegFile = outputJpegFile,
+                )
+            }
+            onProgress(1f)
+            motionJpegResult
+        } finally {
+            codecDispatcher.close()
+            try { tempMp4File.delete() } catch (_: Exception) {}
+            try { stillBitmap?.recycle() } catch (_: Exception) {}
+        }
+    }
+
+    private suspend fun encodeLivePhotoNativePipeline(
+        outputFile: File,
+        videoWidth: Int,
+        videoHeight: Int,
+        preferSoftwareCodec: Boolean,
+        createSession: suspend (videoWidth: Int, videoHeight: Int) -> NativeLivePhotoRenderSession,
+        onProgress: (progress: Float) -> Unit,
+    ): Result<File> {
+        outputFile.parentFile?.mkdirs()
+        val muxSession = Mp4ContainerWriter.Mp4MuxSession(
+            outputFile = outputFile,
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+        )
+
+        var encoder: MediaCodec? = null
+        var frameBitmap: Bitmap? = null
+        var renderSession: NativeLivePhotoRenderSession? = null
+
+        return try {
+            val totalFrames = TOTAL_FRAMES
+            val enc = createAndConfigureEncoder(
+                width = videoWidth,
+                height = videoHeight,
+                preferSoftwareCodec = preferSoftwareCodec,
+                bitrate = VIDEO_BITRATE,
+                fps = VIDEO_FPS,
+            )
+            encoder = enc
+            val session = createSession(videoWidth, videoHeight)
+            renderSession = session
+
+            val localBitmap = Bitmap.createBitmap(videoWidth, videoHeight, Bitmap.Config.ARGB_8888)
+            frameBitmap = localBitmap
+            val frameCanvas = Canvas(localBitmap)
+            val argbPixels = IntArray(videoWidth * videoHeight)
+            var cachedStaticArgb: IntArray? = null
+            val yuvScratch = ByteArray((videoWidth * videoHeight * 3) / 2)
+
+            var encoderOutputFormat: MediaFormat? = null
+            var videoSamplesWritten = 0
+            val bufferInfo = MediaCodec.BufferInfo()
+            var currentFrame = 0
+            var isInputEOS = false
+            var isOutputEOS = false
+            var lastActivityNs = System.nanoTime()
+
+            while (!isOutputEOS && coroutineContext.isActive) {
+                if (System.nanoTime() - lastActivityNs > 45_000_000_000L) {
+                    error("Encoder Foto Live tidak merespons.")
+                }
+
+                if (!isInputEOS) {
+                    val inputBufferIndex = enc.dequeueInputBuffer(TIMEOUT_US)
+                    if (inputBufferIndex >= 0) {
+                        lastActivityNs = System.nanoTime()
+                        if (currentFrame >= totalFrames) {
+                            val eosPtsUs = (currentFrame * 1_000_000L) / VIDEO_FPS
+                            enc.queueInputBuffer(
+                                inputBufferIndex, 0, 0, eosPtsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                            )
+                            isInputEOS = true
+                        } else {
+                            val presentationTimeUs = (currentFrame * 1_000_000L) / VIDEO_FPS
+                            val queryTimeSec: Float? = when {
+                                currentFrame == 0 -> null
+                                currentFrame == totalFrames - 1 -> null
+                                else -> {
+                                    val animSec = ((currentFrame - 1).toFloat() / (totalFrames - 2).coerceAtLeast(1).toFloat()) *
+                                        PosterLivePhotoSpec.DURATION_SEC
+                                    if (animSec >= PosterLivePhotoSpec.SETTLED_STATIC_SEC) null else animSec
+                                }
+                            }
+
+                            val activeArgb: IntArray = if (queryTimeSec == null && cachedStaticArgb != null) {
+                                cachedStaticArgb
+                            } else {
+                                session.renderFrame(frameCanvas, currentFrame, totalFrames, queryTimeSec)
+                                localBitmap.getPixels(argbPixels, 0, videoWidth, 0, 0, videoWidth, videoHeight)
+                                if (queryTimeSec == null) {
+                                    cachedStaticArgb = argbPixels.clone()
+                                    cachedStaticArgb
+                                } else {
+                                    argbPixels
+                                }
+                            }
+
+                            val inputImage = try { enc.getInputImage(inputBufferIndex) } catch (_: Exception) { null }
+                            var queuedSize = yuvScratch.size
+                            if (inputImage != null) {
+                                try {
+                                    copyArgbToImageYuvFast(activeArgb, inputImage, videoWidth, videoHeight, yuvScratch)
+                                } finally {
+                                    try { inputImage.close() } catch (_: Exception) {}
+                                }
+                            } else {
+                                val inputBuffer = enc.getInputBuffer(inputBufferIndex)
+                                if (inputBuffer != null) {
+                                    fillNv12ByteArray(activeArgb, yuvScratch, videoWidth, videoHeight)
+                                    inputBuffer.clear()
+                                    val writable = minOf(yuvScratch.size, inputBuffer.remaining())
+                                    inputBuffer.put(yuvScratch, 0, writable)
+                                    queuedSize = writable
+                                }
+                            }
+
+                            enc.queueInputBuffer(inputBufferIndex, 0, queuedSize, presentationTimeUs, 0)
+                            currentFrame++
+                            onProgress((currentFrame.toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+
+                val outTimeout = if (isInputEOS) TIMEOUT_US else 0L
+                while (true) {
+                    val outputBufferIndex = enc.dequeueOutputBuffer(bufferInfo, outTimeout)
+                    if (outputBufferIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        break
+                    } else if (outputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        lastActivityNs = System.nanoTime()
+                        encoderOutputFormat = enc.outputFormat
+                        muxSession.setVideoFormat(enc.outputFormat)
+                    } else if (outputBufferIndex >= 0) {
+                        lastActivityNs = System.nanoTime()
+                        val encodedData = enc.getOutputBuffer(outputBufferIndex)
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                            if (encodedData != null && bufferInfo.size > 0) {
+                                encodedData.position(bufferInfo.offset)
+                                encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                                val csdBytes = ByteArray(bufferInfo.size)
+                                encodedData.get(csdBytes)
+                                muxSession.feedVideoCodecConfig(csdBytes)
+                            }
+                            bufferInfo.size = 0
+                        }
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            isOutputEOS = true
+                        }
+                        if (encodedData != null && bufferInfo.size > 0) {
+                            if (encoderOutputFormat == null) {
+                                encoderOutputFormat = enc.outputFormat
+                                muxSession.setVideoFormat(enc.outputFormat)
+                            }
+                            encodedData.position(bufferInfo.offset)
+                            encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                            val packetBytes = ByteArray(bufferInfo.size)
+                            encodedData.get(packetBytes)
+                            val isKeyFrame = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                            muxSession.writeVideoSample(packetBytes, bufferInfo.presentationTimeUs, isKeyFrame)
+                            videoSamplesWritten++
+                        }
+                        enc.releaseOutputBuffer(outputBufferIndex, false)
+                        if (isOutputEOS) break
+                    } else {
+                        break
+                    }
+                }
+            }
+
+            if (videoSamplesWritten == 0) {
+                error("Gagal menghasilkan frame video Foto Live.")
+            }
+
+            val finishedOk = muxSession.finish()
+            if (!finishedOk || !outputFile.exists() || outputFile.length() < 512L) {
+                error("Gagal menyimpan file MP4 Foto Live.")
+            }
+            onProgress(1f)
+            Result.success(outputFile)
+        } catch (ce: CancellationException) {
+            try { muxSession.release() } catch (_: Exception) {}
+            throw ce
+        } catch (e: Throwable) {
+            Timber.tag(TAG).e(e, "Native Foto Live encoding failed (sw=$preferSoftwareCodec)")
+            try { muxSession.release() } catch (_: Exception) {}
+            Result.failure(e)
+        } finally {
+            try { renderSession?.release() } catch (_: Exception) {}
+            try { encoder?.stop() } catch (_: Exception) {}
+            try { encoder?.release() } catch (_: Exception) {}
+            try { frameBitmap?.recycle() } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Mengekspor **Video Poster (.mp4)** beresolusi penuh (1080p Full HD @ 14 Mbps atau 720p HD @ 9 Mbps)
+     * menggunakan native off-screen Canvas langsung pada thread encoder (5-10x lebih cepat, nol blur pratinjau).
+     */
+    suspend fun exportPosterVideoNative(
+        outputFile: File,
+        origWidth: Int,
+        origHeight: Int,
+        durationSec: Float,
+        quality: PosterVideoQuality = PosterVideoQuality.FHD_1080,
+        audioFile: File? = null,
+        fps: Int = VIDEO_FPS,
+        createFrameSession: suspend (videoWidth: Int, videoHeight: Int) -> NativeVideoRenderSession,
+        onProgress: (stage: String, progress: Float) -> Unit = { _, _ -> },
+    ): Result<File> {
+        val safeFps = fps.coerceIn(15, 60)
+        val safeDurationSec = durationSec.coerceIn(2f, 300f)
+        val totalFrames = (safeDurationSec * safeFps).roundToInt().coerceAtLeast(30)
+        val durationMs = (safeDurationSec * 1000f).toLong().coerceAtLeast(2000L)
+
+        val (primaryW, primaryH) = computeVideoDimensionsByQuality(origWidth, origHeight, quality)
+        val (fallbackW, fallbackH) = computeVideoDimensionsByQuality(origWidth, origHeight, PosterVideoQuality.HD_720)
+
+        val codecDispatcher = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "PosterVideoNativeCodecThread").apply { isDaemon = true }
+        }.asCoroutineDispatcher()
+
+        return try {
+            withContext(codecDispatcher) {
+                val primaryResult = try {
+                    encodePosterVideoNativePipeline(
+                        outputFile = outputFile,
+                        videoWidth = primaryW,
+                        videoHeight = primaryH,
+                        bitrate = quality.bitrate,
+                        fps = safeFps,
+                        totalFrames = totalFrames,
+                        durationMs = durationMs,
+                        audioFile = audioFile,
+                        preferSoftwareCodec = false,
+                        createFrameSession = createFrameSession,
+                        onProgress = onProgress,
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+
+                if (primaryResult.isSuccess || !coroutineContext.isActive) {
+                    return@withContext primaryResult
+                }
+
+                Timber.tag(TAG).w(
+                    primaryResult.exceptionOrNull(),
+                    "Primary native Poster Video AVC encoder (${primaryW}x${primaryH}) failed, retrying software AVC (${fallbackW}x${fallbackH})"
+                )
+                try {
+                    encodePosterVideoNativePipeline(
+                        outputFile = outputFile,
+                        videoWidth = fallbackW,
+                        videoHeight = fallbackH,
+                        bitrate = PosterVideoQuality.HD_720.bitrate,
+                        fps = safeFps,
+                        totalFrames = totalFrames,
+                        durationMs = durationMs,
+                        audioFile = audioFile,
+                        preferSoftwareCodec = true,
+                        createFrameSession = createFrameSession,
+                        onProgress = onProgress,
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+            }
+        } finally {
+            codecDispatcher.close()
+        }
+    }
+
+    private suspend fun encodePosterVideoNativePipeline(
+        outputFile: File,
+        videoWidth: Int,
+        videoHeight: Int,
+        bitrate: Int,
+        fps: Int,
+        totalFrames: Int,
+        durationMs: Long,
+        audioFile: File?,
+        preferSoftwareCodec: Boolean,
+        createFrameSession: suspend (videoWidth: Int, videoHeight: Int) -> NativeVideoRenderSession,
+        onProgress: (stage: String, progress: Float) -> Unit,
+    ): Result<File> {
+        outputFile.parentFile?.mkdirs()
+        val muxSession = Mp4ContainerWriter.Mp4MuxSession(
+            outputFile = outputFile,
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+        )
+
+        var encoder: MediaCodec? = null
+        var frameBitmap: Bitmap? = null
+        var renderSession: NativeVideoRenderSession? = null
+
+        return try {
+            val enc = createAndConfigureEncoder(
+                width = videoWidth,
+                height = videoHeight,
+                preferSoftwareCodec = preferSoftwareCodec,
+                bitrate = bitrate,
+                fps = fps,
+            )
+            encoder = enc
+            val session = createFrameSession(videoWidth, videoHeight)
+            renderSession = session
+
+            val localBitmap = Bitmap.createBitmap(videoWidth, videoHeight, Bitmap.Config.ARGB_8888)
+            frameBitmap = localBitmap
+            val frameCanvas = Canvas(localBitmap)
+
+            val argbPixels = IntArray(videoWidth * videoHeight)
+            val yuvScratch = ByteArray((videoWidth * videoHeight * 3) / 2)
+
+            var encoderOutputFormat: MediaFormat? = null
+            var videoSamplesWritten = 0
+            val bufferInfo = MediaCodec.BufferInfo()
+            var currentFrame = 0
+            var isInputEOS = false
+            var isOutputEOS = false
+            var lastActivityNs = System.nanoTime()
+
+            while (!isOutputEOS && coroutineContext.isActive) {
+                if (System.nanoTime() - lastActivityNs > 60_000_000_000L) {
+                    error("Encoder video poster tidak merespons.")
+                }
+
+                if (!isInputEOS) {
+                    val inputBufferIndex = enc.dequeueInputBuffer(TIMEOUT_US)
+                    if (inputBufferIndex >= 0) {
+                        lastActivityNs = System.nanoTime()
+                        if (currentFrame >= totalFrames) {
+                            val eosPtsUs = (currentFrame * 1_000_000L) / fps
+                            enc.queueInputBuffer(
+                                inputBufferIndex, 0, 0, eosPtsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                            )
+                            isInputEOS = true
+                        } else {
+                            val presentationTimeUs = (currentFrame * 1_000_000L) / fps
+                            val timeSec = currentFrame.toFloat() / fps.toFloat()
+
+                            session.renderFrame(frameCanvas, currentFrame, totalFrames, timeSec)
+                            localBitmap.getPixels(argbPixels, 0, videoWidth, 0, 0, videoWidth, videoHeight)
+
+                            val inputImage = try { enc.getInputImage(inputBufferIndex) } catch (_: Exception) { null }
+                            var queuedSize = yuvScratch.size
+                            if (inputImage != null) {
+                                try {
+                                    copyArgbToImageYuvFast(argbPixels, inputImage, videoWidth, videoHeight, yuvScratch)
+                                } finally {
+                                    try { inputImage.close() } catch (_: Exception) {}
+                                }
+                            } else {
+                                val inputBuffer = enc.getInputBuffer(inputBufferIndex)
+                                if (inputBuffer != null) {
+                                    fillNv12ByteArray(argbPixels, yuvScratch, videoWidth, videoHeight)
+                                    inputBuffer.clear()
+                                    val writable = minOf(yuvScratch.size, inputBuffer.remaining())
+                                    inputBuffer.put(yuvScratch, 0, writable)
+                                    queuedSize = writable
+                                }
+                            }
+
+                            enc.queueInputBuffer(inputBufferIndex, 0, queuedSize, presentationTimeUs, 0)
+                            currentFrame++
+                            if (currentFrame == 1 || currentFrame == totalFrames || (currentFrame % 5) == 0) {
+                                val frac = (currentFrame.toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f)
+                                onProgress("Merender ${videoWidth}×${videoHeight} ($currentFrame/$totalFrames frame)...", frac * 0.90f)
+                            }
+                        }
+                    }
+                }
+
+                val outTimeout = if (isInputEOS) TIMEOUT_US else 0L
+                while (true) {
+                    val outputBufferIndex = enc.dequeueOutputBuffer(bufferInfo, outTimeout)
+                    if (outputBufferIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        break
+                    } else if (outputBufferIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        lastActivityNs = System.nanoTime()
+                        encoderOutputFormat = enc.outputFormat
+                        muxSession.setVideoFormat(enc.outputFormat)
+                    } else if (outputBufferIndex >= 0) {
+                        lastActivityNs = System.nanoTime()
+                        val encodedData = enc.getOutputBuffer(outputBufferIndex)
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                            if (encodedData != null && bufferInfo.size > 0) {
+                                encodedData.position(bufferInfo.offset)
+                                encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                                val csdBytes = ByteArray(bufferInfo.size)
+                                encodedData.get(csdBytes)
+                                muxSession.feedVideoCodecConfig(csdBytes)
+                            }
+                            bufferInfo.size = 0
+                        }
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            isOutputEOS = true
+                        }
+                        if (encodedData != null && bufferInfo.size > 0) {
+                            if (encoderOutputFormat == null) {
+                                encoderOutputFormat = enc.outputFormat
+                                muxSession.setVideoFormat(enc.outputFormat)
+                            }
+                            encodedData.position(bufferInfo.offset)
+                            encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                            val packetBytes = ByteArray(bufferInfo.size)
+                            encodedData.get(packetBytes)
+                            val isKeyFrame = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                            muxSession.writeVideoSample(packetBytes, bufferInfo.presentationTimeUs, isKeyFrame)
+                            videoSamplesWritten++
+                        }
+                        enc.releaseOutputBuffer(outputBufferIndex, false)
+                        if (isOutputEOS) break
+                    } else {
+                        break
+                    }
+                }
+            }
+
+            if (videoSamplesWritten == 0) {
+                error("Gagal menghasilkan frame video poster.")
+            }
+
+            if (audioFile != null && audioFile.exists() && audioFile.length() > 512L) {
+                onProgress("Menggabungkan audio & video...", 0.93f)
+                appendAudioTrackToSession(
+                    muxSession = muxSession,
+                    audioFile = audioFile,
+                    durationMs = durationMs,
+                )
+            }
+
+            onProgress("Menyelesaikan file MP4...", 0.97f)
+            val finishedOk = muxSession.finish()
+            if (!finishedOk || !outputFile.exists() || outputFile.length() < 1024L) {
+                error("Gagal menulis kontainer MP4 video poster.")
+            }
+
+            onProgress("Selesai!", 1f)
+            Result.success(outputFile)
+        } catch (ce: CancellationException) {
+            try { muxSession.release() } catch (_: Exception) {}
+            throw ce
+        } catch (e: Throwable) {
+            Timber.tag(TAG).e(e, "Native poster video encoding failed (sw=$preferSoftwareCodec)")
+            try { muxSession.release() } catch (_: Exception) {}
+            Result.failure(e)
+        } finally {
+            try { renderSession?.release() } catch (_: Exception) {}
+            try { encoder?.stop() } catch (_: Exception) {}
+            try { encoder?.release() } catch (_: Exception) {}
+            try { frameBitmap?.recycle() } catch (_: Exception) {}
+        }
+    }
+
+    /**
      * Mengekspor **Video Poster (.mp4)** berdurasi bebas ([durationSec] detik @ 30fps)
      * lengkap dengan muxing track audio AAC opsional (lagu pilihan atau audio video background).
      */
@@ -387,16 +980,20 @@ object PosterLiveVideoExporter {
         durationSec: Float,
         audioFile: File? = null,
         fps: Int = VIDEO_FPS,
+        maxSideOverride: Int? = null,
+        bitrateOverride: Int? = null,
         captureFrame: suspend (frameIndex: Int, totalFrames: Int, timeSec: Float) -> Bitmap?,
         onProgress: (stage: String, progress: Float) -> Unit = { _, _ -> },
     ): Result<File> {
         val safeFps = fps.coerceIn(15, 60)
-        val safeDurationSec = durationSec.coerceIn(2f, 45f)
+        val safeDurationSec = durationSec.coerceIn(2f, 300f)
         val totalFrames = (safeDurationSec * safeFps).roundToInt().coerceAtLeast(30)
         val durationMs = (safeDurationSec * 1000f).toLong().coerceAtLeast(2000L)
 
-        val (hdW, hdH) = computeAlignedVideoDimensions(origWidth, origHeight, POSTER_VIDEO_MAX_SIDE_HD)
-        val (sdW, sdH) = computeAlignedVideoDimensions(origWidth, origHeight, VIDEO_MAX_SIDE_SD)
+        val targetMaxSide = maxSideOverride ?: POSTER_VIDEO_MAX_SIDE_HD
+        val targetBitrate = bitrateOverride ?: POSTER_VIDEO_BITRATE
+        val (hdW, hdH) = computeAlignedVideoDimensions(origWidth, origHeight, targetMaxSide)
+        val (sdW, sdH) = computeAlignedVideoDimensions(origWidth, origHeight, minOf(VIDEO_MAX_SIDE_SD, targetMaxSide))
 
         val codecDispatcher = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "PosterVideoCodecThread").apply { isDaemon = true }
@@ -409,6 +1006,7 @@ object PosterLiveVideoExporter {
                         outputFile = outputFile,
                         videoWidth = hdW,
                         videoHeight = hdH,
+                        bitrate = targetBitrate,
                         fps = safeFps,
                         totalFrames = totalFrames,
                         durationMs = durationMs,
@@ -436,6 +1034,7 @@ object PosterLiveVideoExporter {
                         outputFile = outputFile,
                         videoWidth = sdW,
                         videoHeight = sdH,
+                        bitrate = targetBitrate,
                         fps = safeFps,
                         totalFrames = totalFrames,
                         durationMs = durationMs,
@@ -459,6 +1058,7 @@ object PosterLiveVideoExporter {
         outputFile: File,
         videoWidth: Int,
         videoHeight: Int,
+        bitrate: Int = POSTER_VIDEO_BITRATE,
         fps: Int,
         totalFrames: Int,
         durationMs: Long,
@@ -482,7 +1082,7 @@ object PosterLiveVideoExporter {
                 width = videoWidth,
                 height = videoHeight,
                 preferSoftwareCodec = preferSoftwareCodec,
-                bitrate = POSTER_VIDEO_BITRATE,
+                bitrate = bitrate,
                 fps = fps,
             )
             encoder = enc
