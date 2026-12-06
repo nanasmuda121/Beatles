@@ -17,6 +17,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -57,10 +58,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -72,6 +78,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.Videocam
@@ -100,11 +107,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -134,12 +143,18 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.media3.common.Player
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
+import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.R
+import com.nanzbeatles.nanas.extensions.toMediaItem
+import com.nanzbeatles.nanas.models.MediaMetadata
+import com.nanzbeatles.nanas.playback.queues.ListQueue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -1203,7 +1218,6 @@ private fun EditorStep(vm: PosterViewModel) {
     var liveExportProgress by remember { mutableFloatStateOf(0f) }
     var exportStageText by remember { mutableStateOf<String?>(null) }
     var showVideoAudioDialog by remember { mutableStateOf(false) }
-    var showAnimSpeedDialog by remember { mutableStateOf(false) }
     var previewJob by remember { mutableStateOf<Job?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -1679,89 +1693,91 @@ private fun EditorStep(vm: PosterViewModel) {
             }
         }
 
-        // Bar format output (Foto | Foto Live | Video), kontrol pratinjau animasi, & pilihan lagu video
+        // Bar ringkas format output (Foto | Foto Live | Video) + tombol cepat Audio/Durasi untuk Video
         if (vm.mode == PosterMode.PHOTO3D) {
-            Surface(
-                tonalElevation = 2.dp,
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth(),
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
+                    modifier = if (isVideoMode) Modifier else Modifier.fillMaxWidth(),
                 ) {
-                    PosterOutputFormat.entries.forEach { fmt ->
-                        FilterChip(
-                            selected = vm.outputFormat == fmt,
-                            onClick = { vm.changeOutputFormat(fmt) },
-                            enabled = !busy,
-                            label = { Text(fmt.label) },
-                        )
+                    Row(
+                        modifier = Modifier.padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PosterOutputFormat.entries.forEach { fmt ->
+                            val selected = vm.outputFormat == fmt
+                            Surface(
+                                onClick = { if (!busy) vm.changeOutputFormat(fmt) },
+                                shape = RoundedCornerShape(11.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                modifier = if (isVideoMode) Modifier else Modifier.weight(1f),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(
+                                        horizontal = if (isVideoMode) 11.dp else 8.dp,
+                                        vertical = 7.dp,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = fmt.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
-                    if (isAnimatedMode) {
-                        FilterChip(
-                            selected = isPreviewingLivePhoto,
-                            onClick = ::togglePreview,
-                            enabled = !busy,
-                            leadingIcon = {
-                                Icon(
-                                    if (isPreviewingLivePhoto) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
-                            label = { Text(if (isPreviewingLivePhoto) "Jeda" else "Pratinjau") },
-                        )
-                        FotoLiveAnimMode.entries.forEach { anim ->
-                            FilterChip(
-                                selected = vm.fotoLiveAnimMode == anim,
-                                onClick = {
-                                    vm.fotoLiveAnimMode = anim
-                                    playLivePhotoPreview()
-                                },
-                                enabled = !busy,
-                                label = { Text(anim.label) },
+                }
+                if (isVideoMode) {
+                    val qualShort = if (vm.videoQuality == PosterVideoQuality.FHD_1080) "1080p" else "720p"
+                    val audioBadge = when (vm.videoAudioSource) {
+                        VideoAudioSource.SONG -> {
+                            val title = vm.videoAudioSong?.title ?: vm.cards.firstOrNull()?.song?.title ?: "Pilih Lagu"
+                            val short = if (title.length > 12) "${title.take(12)}…" else title
+                            "$short • ${vm.videoDurationSec}d • $qualShort"
+                        }
+                        VideoAudioSource.MUTE -> "Bisu • ${vm.videoDurationSec}d • $qualShort"
+                    }
+                    Surface(
+                        onClick = { if (!busy) showVideoAudioDialog = true },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = audioBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        val speedLabel = when (vm.fotoLiveAnimMode) {
-                            FotoLiveAnimMode.WAVE -> "Wave ${formatSpeedX(vm.waveSpeed)}"
-                            FotoLiveAnimMode.FLIPPED -> "Flip ${formatSpeedX(vm.flipSpeed)}"
-                            FotoLiveAnimMode.WAVE_AND_FLIP ->
-                                "W ${formatSpeedX(vm.waveSpeed)} • F ${formatSpeedX(vm.flipSpeed)}"
-                        }
-                        FilterChip(
-                            selected = vm.waveSpeed != 1.0f || vm.flipSpeed != 1.0f,
-                            onClick = { showAnimSpeedDialog = true },
-                            enabled = !busy,
-                            leadingIcon = {
-                                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            label = { Text(speedLabel) },
-                        )
-                    }
-                    if (isVideoMode) {
-                        val qualShort = if (vm.videoQuality == PosterVideoQuality.FHD_1080) "1080p" else "720p"
-                        val audioBadge = when (vm.videoAudioSource) {
-                            VideoAudioSource.SONG -> {
-                                val title = vm.videoAudioSong?.title ?: vm.cards.firstOrNull()?.song?.title ?: "Pilih Lagu"
-                                val short = if (title.length > 14) "${title.take(14)}…" else title
-                                "$short • ${vm.videoDurationSec}s • $qualShort"
-                            }
-                            VideoAudioSource.MUTE -> "Tanpa Audio • ${vm.videoDurationSec}s • $qualShort"
-                        }
-                        FilterChip(
-                            selected = true,
-                            onClick = { showVideoAudioDialog = true },
-                            enabled = !busy,
-                            leadingIcon = {
-                                Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            label = { Text(audioBadge) },
-                        )
                     }
                 }
             }
@@ -1781,7 +1797,6 @@ private fun EditorStep(vm: PosterViewModel) {
 
         EditorPanel(
             vm = vm,
-            onOpenVideoAudioDialog = { showVideoAudioDialog = true },
             onReplayPreview = ::playLivePhotoPreview,
         )
         Surface(
@@ -1860,17 +1875,6 @@ private fun EditorStep(vm: PosterViewModel) {
         )
     }
 
-    if (showAnimSpeedDialog) {
-        AnimSpeedDialog(
-            vm = vm,
-            onDismiss = { showAnimSpeedDialog = false },
-            onApplyAndPreview = {
-                showAnimSpeedDialog = false
-                playLivePhotoPreview()
-            },
-        )
-    }
-
     if (message != null) {
         AlertDialog(
             onDismissRequest = { message = null },
@@ -1889,117 +1893,7 @@ private fun formatSecMmSs(sec: Int): String {
 private fun formatSpeedX(speed: Float): String =
     String.format(java.util.Locale.US, "%.1fx", speed)
 
-private val SPEED_PRESETS = listOf(0.5f, 1.0f, 1.5f, 2.0f)
-
-@Composable
-private fun AnimSpeedDialog(
-    vm: PosterViewModel,
-    onDismiss: () -> Unit,
-    onApplyAndPreview: () -> Unit,
-) {
-    val showWave = vm.fotoLiveAnimMode != FotoLiveAnimMode.FLIPPED
-    val showFlip = vm.fotoLiveAnimMode != FotoLiveAnimMode.WAVE
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Kecepatan Wave & Flip") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = "Atur seberapa pelan atau cepat gerakan animasi kartu (berlaku untuk pratinjau, Foto Live, dan ekspor Video).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                if (showWave) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Kecepatan Wave", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
-                            Text(
-                                formatSpeedX(vm.waveSpeed),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                        Slider(
-                            value = vm.waveSpeed.coerceIn(0.3f, 2.5f),
-                            onValueChange = { vm.waveSpeed = (kotlin.math.round(it * 10f) / 10f).coerceIn(0.3f, 2.5f) },
-                            valueRange = 0.3f..2.5f,
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SPEED_PRESETS.forEach { preset ->
-                                FilterChip(
-                                    selected = kotlin.math.abs(vm.waveSpeed - preset) < 0.05f,
-                                    onClick = { vm.waveSpeed = preset },
-                                    label = { Text(formatSpeedX(preset)) },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (showFlip) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Kecepatan Flip 3D", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
-                            Text(
-                                formatSpeedX(vm.flipSpeed),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                        Slider(
-                            value = vm.flipSpeed.coerceIn(0.4f, 2.5f),
-                            onValueChange = { vm.flipSpeed = (kotlin.math.round(it * 10f) / 10f).coerceIn(0.4f, 2.5f) },
-                            valueRange = 0.4f..2.5f,
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SPEED_PRESETS.forEach { preset ->
-                                FilterChip(
-                                    selected = kotlin.math.abs(vm.flipSpeed - preset) < 0.05f,
-                                    onClick = { vm.flipSpeed = preset },
-                                    label = { Text(formatSpeedX(preset)) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = {
-                    vm.waveSpeed = 1.0f
-                    vm.flipSpeed = 1.0f
-                }
-            ) { Text("Reset 1.0x") }
-        },
-        confirmButton = {
-            TextButton(onClick = onApplyAndPreview) { Text("Pratinjau") }
-        },
-    )
-}
+private enum class PosterPreviewSnippet { NONE, START, FULL, END }
 
 @Composable
 private fun PosterLyricEndpointRow(
@@ -2041,6 +1935,7 @@ private fun VideoAudioDurationDialog(
     vm: PosterViewModel,
     onDismiss: () -> Unit,
 ) {
+    val playerConnection = LocalPlayerConnection.current
     val allPlaylistSongs by vm.playlistSongs.collectAsState()
     val candidateSongs = remember(vm.selectedSongs.toList(), allPlaylistSongs) {
         val seen = LinkedHashSet<String>()
@@ -2050,9 +1945,62 @@ private fun VideoAudioDurationDialog(
         list
     }
     val activeSong = vm.videoAudioSong ?: candidateSongs.firstOrNull()
-    var showLyricLinesPicker by remember { mutableStateOf(false) }
+
+    var previewSnippet by remember { mutableStateOf(PosterPreviewSnippet.NONE) }
+    var previewStartMs by remember { mutableLongStateOf(0L) }
+    var previewStopMs by remember { mutableLongStateOf(0L) }
+    var previewPosMs by remember { mutableLongStateOf(0L) }
+
+    fun stopAudioPreview() {
+        if (previewSnippet != PosterPreviewSnippet.NONE) {
+            playerConnection?.player?.pause()
+            previewSnippet = PosterPreviewSnippet.NONE
+        }
+    }
+
+    fun startAudioSnippet(
+        snippet: PosterPreviewSnippet,
+        song: PosterSong,
+        fromMs: Long,
+        toMs: Long,
+    ) {
+        val conn = playerConnection ?: return
+        val player = conn.player
+        if (previewSnippet == snippet) {
+            stopAudioPreview()
+            return
+        }
+        val safeFrom = fromMs.coerceAtLeast(0L)
+        val safeTo = toMs.coerceAtLeast(safeFrom + 800L)
+        previewStartMs = safeFrom
+        previewStopMs = safeTo
+        previewPosMs = safeFrom
+
+        if (player.currentMediaItem?.mediaId != song.id) {
+            val meta = MediaMetadata(
+                id = song.id,
+                title = song.title,
+                artists = listOf(MediaMetadata.Artist(id = null, name = song.artist)),
+                duration = song.durationSec.coerceAtLeast(1),
+                thumbnailUrl = song.thumbnailUrl,
+            )
+            conn.playQueue(
+                ListQueue(
+                    title = song.title,
+                    items = listOf(meta.toMediaItem()),
+                    startIndex = 0,
+                    position = safeFrom,
+                )
+            )
+        } else {
+            player.seekTo(safeFrom)
+        }
+        player.play()
+        previewSnippet = snippet
+    }
 
     LaunchedEffect(activeSong?.id, vm.videoAudioSource) {
+        stopAudioPreview()
         if (vm.videoAudioSource == VideoAudioSource.SONG && activeSong != null) {
             if (vm.videoAudioSong == null) {
                 vm.selectVideoAudioSong(activeSong)
@@ -2062,21 +2010,91 @@ private fun VideoAudioDurationDialog(
         }
     }
 
+    LaunchedEffect(previewSnippet, previewStartMs, previewStopMs, activeSong?.id) {
+        if (previewSnippet == PosterPreviewSnippet.NONE) return@LaunchedEffect
+        val targetSongId = activeSong?.id ?: run {
+            previewSnippet = PosterPreviewSnippet.NONE
+            return@LaunchedEffect
+        }
+        delay(80L)
+        var ensuredSeek = false
+        var ticksSinceReady = 0
+        var waitTicks = 0
+        while (previewSnippet != PosterPreviewSnippet.NONE) {
+            val player = playerConnection?.player ?: break
+            val sameSong = player.currentMediaItem?.mediaId == targetSongId
+            val state = player.playbackState
+
+            if (!sameSong || state == Player.STATE_BUFFERING || state == Player.STATE_IDLE) {
+                waitTicks++
+                if (sameSong && !player.playWhenReady && waitTicks > 12) {
+                    previewSnippet = PosterPreviewSnippet.NONE
+                    break
+                }
+                if (waitTicks > 150) {
+                    previewSnippet = PosterPreviewSnippet.NONE
+                    break
+                }
+                delay(50L)
+                continue
+            }
+
+            if (!ensuredSeek) {
+                if (kotlin.math.abs(player.currentPosition - previewStartMs) > 1200L) {
+                    player.seekTo(previewStartMs)
+                    ensuredSeek = true
+                    ticksSinceReady = 0
+                    delay(60L)
+                    continue
+                }
+                ensuredSeek = true
+            }
+
+            ticksSinceReady++
+            val cur = player.currentPosition.coerceAtLeast(0L)
+            previewPosMs = cur
+
+            val pastStop = cur >= previewStopMs && (ticksSinceReady >= 4 || cur < previewStopMs + 1500L)
+            if (pastStop || state == Player.STATE_ENDED) {
+                player.pause()
+                previewSnippet = PosterPreviewSnippet.NONE
+                break
+            }
+
+            if (!player.playWhenReady) {
+                previewSnippet = PosterPreviewSnippet.NONE
+                break
+            }
+            delay(40L)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (previewSnippet != PosterPreviewSnippet.NONE) {
+                playerConnection?.player?.pause()
+            }
+        }
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Lagu, Durasi & Kualitas Video") },
+        onDismissRequest = {
+            stopAudioPreview()
+            onDismiss()
+        },
+        title = { Text("Audio, Lirik & Kualitas Video") },
         text = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 520.dp)
+                    .heightIn(max = 540.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // 1. Kualitas Video (.MP4)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "Kualitas Render Video (.MP4)",
+                        "Kualitas Render (.MP4)",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -2109,6 +2127,7 @@ private fun VideoAudioDurationDialog(
                             FilterChip(
                                 selected = vm.videoAudioSource == src,
                                 onClick = {
+                                    if (src == VideoAudioSource.MUTE) stopAudioPreview()
                                     vm.videoAudioSource = src
                                     if (src == VideoAudioSource.SONG && activeSong != null) {
                                         vm.selectVideoAudioSong(activeSong)
@@ -2120,13 +2139,15 @@ private fun VideoAudioDurationDialog(
                     }
                 }
 
-                // 3. Durasi & Rentang Waktu Klip (Bebas + Pratinjau Lirik Sinkron seperti Video Lyrics)
+                // 3. Durasi, Preview Awal/Akhir & Lirik
                 if (vm.videoAudioSource == VideoAudioSource.SONG && activeSong != null) {
                     val songDurFloat = activeSong.durationSec.coerceAtLeast(3).toFloat()
                     val clampedStart = vm.videoAudioStartSec.coerceIn(0f, (songDurFloat - 3f).coerceAtLeast(0f))
                     val clampedEnd = vm.videoAudioEndSec.coerceIn((clampedStart + 3f).coerceAtMost(songDurFloat), songDurFloat)
                     val startInt = clampedStart.roundToInt()
                     val endInt = clampedEnd.roundToInt()
+                    val startMs = (clampedStart * 1000L).toLong()
+                    val endMs = (clampedEnd * 1000L).toLong().coerceAtLeast(startMs + 3000L)
                     val selDurationSec = (endInt - startInt).coerceAtLeast(3)
 
                     Surface(
@@ -2146,7 +2167,7 @@ private fun VideoAudioDurationDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "Durasi & Rentang Klip",
+                                    text = "Rentang Klip Lagu",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -2155,7 +2176,7 @@ private fun VideoAudioDurationDialog(
                                     color = MaterialTheme.colorScheme.primaryContainer,
                                 ) {
                                     Text(
-                                        text = "${formatSecMmSs(startInt)} – ${formatSecMmSs(endInt)} • ${selDurationSec}d",
+                                        text = "${formatSecMmSs(startInt)} – ${formatSecMmSs(endInt)} (${selDurationSec}d)",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2164,11 +2185,11 @@ private fun VideoAudioDurationDialog(
                                 }
                             }
 
-                            // 4 Preset Durasi (15 Detik, 30 Detik, 60 Detik, Penuh) seperti Video Lyrics
+                            // 4 Preset Durasi
                             val presets = listOf(
-                                15 to "15 Detik",
-                                30 to "30 Detik",
-                                60 to "60 Detik",
+                                15 to "15d",
+                                30 to "30d",
+                                60 to "60d",
                                 -1 to "Penuh",
                             )
                             Row(
@@ -2185,7 +2206,10 @@ private fun VideoAudioDurationDialog(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .clickable { vm.applyVideoDurationPreset(dur) },
+                                            .clickable {
+                                                stopAudioPreview()
+                                                vm.applyVideoDurationPreset(dur)
+                                            },
                                         shape = RoundedCornerShape(10.dp),
                                         color = if (isSelected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.surface,
@@ -2195,7 +2219,7 @@ private fun VideoAudioDurationDialog(
                                         ),
                                     ) {
                                         Box(
-                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            modifier = Modifier.padding(vertical = 7.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Text(
@@ -2211,11 +2235,11 @@ private fun VideoAudioDurationDialog(
                                 }
                             }
 
-                            // RangeSlider bebas awal..akhir (contoh 00:00 sampai 00:30 atau bebas di bagian mana saja)
                             RangeSlider(
                                 value = clampedStart..clampedEnd,
                                 onValueChange = { range ->
                                     if (range.endInclusive - range.start >= 3f) {
+                                        stopAudioPreview()
                                         vm.updateVideoClipRange(range.start, range.endInclusive)
                                     }
                                 },
@@ -2227,30 +2251,196 @@ private fun VideoAudioDurationDialog(
                                 modifier = Modifier.fillMaxWidth(),
                             )
 
-                            // Pratinjau Lirik AWAL & AKHIR (persis seperti Video Lyrics!)
+                            // Tombol Audio Preview AWAL, KLIP PENUH, dan AKHIR agar tahu persis mulai & berhenti musik
+                            val canPreviewAudio = playerConnection != null
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                val startActive = previewSnippet == PosterPreviewSnippet.START
+                                val fullActive = previewSnippet == PosterPreviewSnippet.FULL
+                                val endActive = previewSnippet == PosterPreviewSnippet.END
+
+                                Surface(
+                                    onClick = {
+                                        if (canPreviewAudio) {
+                                            val previewEnd = minOf(endMs, startMs + 3500L)
+                                            startAudioSnippet(PosterPreviewSnippet.START, activeSong, startMs, previewEnd)
+                                        }
+                                    },
+                                    enabled = canPreviewAudio,
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (startActive) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surface,
+                                    border = if (startActive) null else BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(
+                                            if (startActive) Icons.Rounded.Stop else Icons.Rounded.FastRewind,
+                                            contentDescription = null,
+                                            tint = if (startActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            if (startActive) "Henti" else "Tes Awal",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (startActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        if (canPreviewAudio) {
+                                            startAudioSnippet(PosterPreviewSnippet.FULL, activeSong, startMs, endMs)
+                                        }
+                                    },
+                                    enabled = canPreviewAudio,
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (fullActive) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                    modifier = Modifier.weight(1.1f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(
+                                            if (fullActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = if (fullActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            if (fullActive) "Henti" else "Putar Klip",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (fullActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        if (canPreviewAudio) {
+                                            val previewFrom = maxOf(startMs, endMs - 3500L)
+                                            startAudioSnippet(PosterPreviewSnippet.END, activeSong, previewFrom, endMs)
+                                        }
+                                    },
+                                    enabled = canPreviewAudio,
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (endActive) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surface,
+                                    border = if (endActive) null else BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(
+                                            if (endActive) Icons.Rounded.Stop else Icons.Rounded.FastForward,
+                                            contentDescription = null,
+                                            tint = if (endActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            if (endActive) "Henti" else "Tes Akhir",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (endActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (previewSnippet != PosterPreviewSnippet.NONE) {
+                                val span = (previewStopMs - previewStartMs).coerceAtLeast(1L)
+                                val frac = ((previewPosMs - previewStartMs).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+                                val tag = when (previewSnippet) {
+                                    PosterPreviewSnippet.START -> "Awal Klip"
+                                    PosterPreviewSnippet.FULL -> "Seluruh Klip"
+                                    PosterPreviewSnippet.END -> "Akhir Klip"
+                                    PosterPreviewSnippet.NONE -> ""
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            "▶ Memutar $tag",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            "${formatSecMmSs((previewPosMs / 1000L).toInt())} / ${formatSecMmSs((previewStopMs / 1000L).toInt())}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(frac.coerceAtLeast(0.02f))
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(MaterialTheme.colorScheme.primary),
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Pratinjau Lirik AWAL & AKHIR + Daftar Lirik Selalu Terbuka
                             val lyrics = vm.videoSongLyrics
+                            val playingLyricIdx = remember(lyrics, previewPosMs, previewSnippet) {
+                                if (previewSnippet == PosterPreviewSnippet.NONE || lyrics.isEmpty()) -1
+                                else lyrics.indexOfLast { it.time <= previewPosMs }.let { if (it >= 0) it else 0 }
+                            }
                             val startLyricText = remember(lyrics, clampedStart, vm.videoSongLyricsLoading) {
                                 when {
-                                    vm.videoSongLyricsLoading -> "Memuat lirik sinkron..."
-                                    lyrics.isEmpty() -> "(Lirik instrumental / belum tersedia)"
-                                    else -> {
-                                        val startMs = (clampedStart * 1000L).toLong()
-                                        lyrics.findLast { it.time <= startMs }?.text
-                                            ?: lyrics.firstOrNull()?.text
-                                            ?: "(Lirik instrumental / belum tersedia)"
-                                    }
+                                    vm.videoSongLyricsLoading -> "Mencari lirik..."
+                                    lyrics.isEmpty() -> "(Lirik instrumental / tidak ditemukan)"
+                                    else -> lyrics.findLast { it.time <= startMs }?.text
+                                        ?: lyrics.firstOrNull()?.text
+                                        ?: "(Lirik instrumental / tidak ditemukan)"
                                 }
                             }
                             val endLyricText = remember(lyrics, clampedEnd, vm.videoSongLyricsLoading) {
                                 when {
-                                    vm.videoSongLyricsLoading -> "Memuat lirik sinkron..."
-                                    lyrics.isEmpty() -> "(Lirik instrumental / belum tersedia)"
-                                    else -> {
-                                        val endMs = (clampedEnd * 1000L).toLong()
-                                        lyrics.findLast { it.time <= endMs }?.text
-                                            ?: lyrics.lastOrNull()?.text
-                                            ?: "(Lirik instrumental / belum tersedia)"
-                                    }
+                                    vm.videoSongLyricsLoading -> "Mencari lirik..."
+                                    lyrics.isEmpty() -> "(Lirik instrumental / tidak ditemukan)"
+                                    else -> lyrics.findLast { it.time <= endMs }?.text
+                                        ?: lyrics.lastOrNull()?.text
+                                        ?: "(Lirik instrumental / tidak ditemukan)"
                                 }
                             }
 
@@ -2258,23 +2448,69 @@ private fun VideoAudioDurationDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
                                     .padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                if (vm.videoSongLyricsLoading) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (vm.videoSongLyricsLoading) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp)
+                                            Text(
+                                                "Mencari lirik lagu...",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    } else {
+                                        val statusText = when {
+                                            lyrics.isEmpty() -> "Lirik belum tersedia"
+                                            vm.videoSongLyricsSynced -> "Lirik Sinkron${vm.videoSongLyricsProvider?.let { " • $it" }.orEmpty()}"
+                                            else -> "Lirik Teks${vm.videoSongLyricsProvider?.let { " • $it" }.orEmpty()}"
+                                        }
                                         Text(
-                                            "Mencari lirik sinkron lagu...",
+                                            text = statusText,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (lyrics.isNotEmpty()) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(enabled = !vm.videoSongLyricsLoading) {
+                                                vm.loadLyricsForVideoSong(activeSong, force = true)
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Refresh,
+                                            contentDescription = "Muat ulang lirik",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            "Muat Ulang",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Medium,
                                         )
                                     }
                                 }
+
                                 PosterLyricEndpointRow(
                                     badgeText = "AWAL ${formatSecMmSs(startInt)}",
                                     badgeColor = MaterialTheme.colorScheme.primaryContainer,
@@ -2290,59 +2526,64 @@ private fun VideoAudioDurationDialog(
                                     badgeTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     lyricText = endLyricText,
                                 )
+
                                 if (lyrics.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = { showLyricLinesPicker = !showLyricLinesPicker },
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                                    )
+                                    Text(
+                                        "Ketuk baris lirik untuk memindah titik AWAL (${lyrics.size} baris):",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 84.dp, max = 160.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
                                     ) {
-                                        Text(
-                                            if (showLyricLinesPicker) "Tutup daftar baris lirik"
-                                            else "Pilih titik awal dari baris lirik (${lyrics.size} baris)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                        )
-                                    }
-                                    if (showLyricLinesPicker) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(max = 150.dp)
-                                                .verticalScroll(rememberScrollState()),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                                        ) {
-                                            lyrics.forEach { entry ->
-                                                val secF = (entry.time / 1000f).coerceIn(0f, (songDurFloat - 3f).coerceAtLeast(0f))
-                                                val isActive = entry.time in ((clampedStart * 1000L).toLong())..((clampedEnd * 1000L).toLong())
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(
-                                                            if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                                            else Color.Transparent
-                                                        )
-                                                        .clickable {
-                                                            val keepDur = (clampedEnd - clampedStart).coerceAtLeast(3f)
-                                                            val newEnd = (secF + keepDur).coerceAtMost(songDurFloat)
-                                                            vm.updateVideoClipRange(secF, newEnd)
+                                        lyrics.forEachIndexed { idx, entry ->
+                                            val secF = (entry.time / 1000f).coerceIn(0f, (songDurFloat - 3f).coerceAtLeast(0f))
+                                            val isPlayingLine = idx == playingLyricIdx
+                                            val isInClipRange = entry.time in startMs..endMs
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(
+                                                        when {
+                                                            isPlayingLine -> MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                                                            isInClipRange -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
+                                                            else -> Color.Transparent
                                                         }
-                                                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                ) {
-                                                    Text(
-                                                        formatSecMmSs(secF.roundToInt()),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        fontWeight = FontWeight.SemiBold,
                                                     )
-                                                    Text(
-                                                        entry.text,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                }
+                                                    .clickable {
+                                                        stopAudioPreview()
+                                                        val keepDur = (clampedEnd - clampedStart).coerceAtLeast(3f)
+                                                        val newEnd = (secF + keepDur).coerceAtMost(songDurFloat)
+                                                        vm.updateVideoClipRange(secF, newEnd)
+                                                    }
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    if (isPlayingLine) "▶ ${formatSecMmSs(secF.roundToInt())}"
+                                                    else if (vm.videoSongLyricsSynced) formatSecMmSs(secF.roundToInt())
+                                                    else "•",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = if (isPlayingLine) FontWeight.Bold else FontWeight.SemiBold,
+                                                )
+                                                Text(
+                                                    entry.text,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = if (isPlayingLine) FontWeight.SemiBold else FontWeight.Normal,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
                                             }
                                         }
                                     }
@@ -2367,7 +2608,10 @@ private fun VideoAudioDurationDialog(
                                     if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                                     else Color.Transparent
                                 )
-                                .clickable { vm.selectVideoAudioSong(song) }
+                                .clickable {
+                                    stopAudioPreview()
+                                    vm.selectVideoAudioSong(song)
+                                }
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -2402,7 +2646,7 @@ private fun VideoAudioDurationDialog(
                         }
                     }
                 } else {
-                    // Tanpa lagu (Audio Video BG atau Mute) -> durasi bebas 3..120 detik
+                    // Tanpa lagu (Mute) -> durasi bebas 3..120 detik
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -2450,7 +2694,12 @@ private fun VideoAudioDurationDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Selesai") }
+            TextButton(
+                onClick = {
+                    stopAudioPreview()
+                    onDismiss()
+                }
+            ) { Text("Selesai") }
         },
     )
 }
@@ -2461,27 +2710,86 @@ private fun resultMessage(result: PosterSaveResult): String = when (result) {
     is PosterSaveResult.Failed -> "Gagal menyimpan: ${result.message}"
 }
 
-private enum class EditorTab {
-    ELEMENT,
-    STICKER,
-    CANVAS,
+private enum class EditorTab(val label: String) {
+    EDIT("Edit"),
+    EFFECTS("Efek"),
+    STICKER("Stiker"),
+    CANVAS("Kanvas"),
 }
 
-private fun kindShort(kind: ElementKind): String = when (kind) {
-    ElementKind.CARD -> "Kartu"
-    ElementKind.CUTOUT -> "Karakter"
-    ElementKind.BACKGROUND -> "Background"
-    ElementKind.STICKER -> "Stiker"
+@Composable
+private fun CompactSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    onFinished: (() -> Unit)? = null,
+    onBadgeClick: (() -> Unit)? = null,
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = if (onBadgeClick != null) Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onBadgeClick) else Modifier,
+            ) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            onValueChangeFinished = onFinished,
+        )
+    }
+}
+
+@Composable
+private fun CompactSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
 }
 
 @Composable
 private fun EditorPanel(
     vm: PosterViewModel,
-    onOpenVideoAudioDialog: () -> Unit = {},
     onReplayPreview: () -> Unit = {},
 ) {
     val sel = vm.selected
-    var selectedTab by remember { mutableStateOf(EditorTab.ELEMENT) }
+    var selectedTab by remember { mutableStateOf(EditorTab.EDIT) }
+    var showFinePosition by remember { mutableStateOf(false) }
+    var showTilt3D by remember { mutableStateOf(false) }
     val customBgPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -2491,99 +2799,41 @@ private fun EditorPanel(
     Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 210.dp, max = 265.dp)
+            .heightIn(min = 190.dp, max = 235.dp)
             .background(MaterialTheme.colorScheme.surface),
     ) {
-        // Baris Pilih Layer Cepat: memudahkan memilih Karakter saja, Background saja, atau Kartu tanpa salah sentuh
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Pilih Layer:",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val cutoutElements = vm.elements.filter { it.kind == ElementKind.CUTOUT }
-            cutoutElements.forEachIndexed { idx, el ->
-                val label = if (cutoutElements.size == 1) "Karakter" else "Karakter ${idx + 1}"
-                FilterChip(
-                    selected = sel?.id == el.id,
-                    onClick = {
-                        vm.select(el.id)
-                        selectedTab = EditorTab.ELEMENT
-                    },
-                    label = { Text(label) },
-                )
-            }
-            val bgElements = vm.elements.filter { it.kind == ElementKind.BACKGROUND }
-            bgElements.forEachIndexed { idx, el ->
-                val label = if (bgElements.size == 1) "Background" else "BG ${idx + 1}"
-                FilterChip(
-                    selected = sel?.id == el.id,
-                    onClick = {
-                        vm.select(el.id)
-                        selectedTab = EditorTab.ELEMENT
-                    },
-                    label = { Text(label) },
-                )
-            }
-            val cardElements = vm.elements.filter { it.kind == ElementKind.CARD }
-            cardElements.forEachIndexed { idx, el ->
-                val songTitle = vm.cards.getOrNull(el.refIndex)?.song?.title
-                val shortTitle = songTitle?.take(12)?.let { if (songTitle.length > 12) "$it…" else it } ?: "Kartu ${idx + 1}"
-                FilterChip(
-                    selected = sel?.id == el.id,
-                    onClick = {
-                        vm.select(el.id)
-                        selectedTab = EditorTab.ELEMENT
-                    },
-                    label = { Text(shortTitle) },
-                )
-            }
-        }
-
         TabRow(
             selectedTabIndex = selectedTab.ordinal,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Tab(
-                selected = selectedTab == EditorTab.ELEMENT,
-                onClick = { selectedTab = EditorTab.ELEMENT },
-                text = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (sel != null) "Elemen (${kindShort(sel.kind)})" else "Elemen")
-                    }
-                },
-            )
-            Tab(
-                selected = selectedTab == EditorTab.STICKER,
-                onClick = { selectedTab = EditorTab.STICKER },
-                text = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Stiker Bintang")
-                    }
-                },
-            )
-            Tab(
-                selected = selectedTab == EditorTab.CANVAS,
-                onClick = { selectedTab = EditorTab.CANVAS },
-                text = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AspectRatio, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Resolusi & Kanvas")
-                    }
-                },
-            )
+            EditorTab.entries.forEach { tab ->
+                val icon = when (tab) {
+                    EditorTab.EDIT -> Icons.Rounded.Tune
+                    EditorTab.EFFECTS -> Icons.Rounded.AutoAwesome
+                    EditorTab.STICKER -> Icons.Rounded.Star
+                    EditorTab.CANVAS -> Icons.Rounded.AspectRatio
+                }
+                Tab(
+                    selected = selectedTab == tab,
+                    onClick = { selectedTab = tab },
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = tab.label,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                )
+            }
         }
 
         Box(
@@ -2593,128 +2843,135 @@ private fun EditorPanel(
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         ) {
             when (selectedTab) {
-                EditorTab.ELEMENT -> {
+                EditorTab.EDIT -> {
                     Column(
                         Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        // Layer switcher pills + tombol aksi ringkas di satu baris
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val cutoutElements = vm.elements.filter { it.kind == ElementKind.CUTOUT }
+                            cutoutElements.forEachIndexed { idx, el ->
+                                val label = if (cutoutElements.size == 1) "Karakter" else "Karakter ${idx + 1}"
+                                FilterChip(
+                                    selected = sel?.id == el.id,
+                                    onClick = { vm.select(el.id) },
+                                    label = { Text(label, maxLines = 1) },
+                                )
+                            }
+                            val bgElements = vm.elements.filter { it.kind == ElementKind.BACKGROUND }
+                            bgElements.forEachIndexed { idx, el ->
+                                val label = if (bgElements.size == 1) "BG" else "BG ${idx + 1}"
+                                FilterChip(
+                                    selected = sel?.id == el.id,
+                                    onClick = { vm.select(el.id) },
+                                    label = { Text(label, maxLines = 1) },
+                                )
+                            }
+                            val cardElements = vm.elements.filter { it.kind == ElementKind.CARD }
+                            cardElements.forEachIndexed { idx, el ->
+                                val songTitle = vm.cards.getOrNull(el.refIndex)?.song?.title
+                                val shortTitle = songTitle?.take(10)?.let { if (songTitle.length > 10) "$it…" else it } ?: "Kartu ${idx + 1}"
+                                FilterChip(
+                                    selected = sel?.id == el.id,
+                                    onClick = { vm.select(el.id) },
+                                    label = { Text(shortTitle, maxLines = 1) },
+                                )
+                            }
+                            val stickerElements = vm.elements.filter { it.kind == ElementKind.STICKER }
+                            stickerElements.forEachIndexed { idx, el ->
+                                FilterChip(
+                                    selected = sel?.id == el.id,
+                                    onClick = { vm.select(el.id) },
+                                    label = { Text("Stiker ${idx + 1}", maxLines = 1) },
+                                )
+                            }
+                        }
+
                         if (sel == null) {
                             Box(
                                 Modifier
-                                    .fillMaxSize()
-                                    .padding(12.dp),
+                                    .fillMaxWidth()
+                                    .padding(vertical = 18.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    "Ketuk tombol 'Karakter', 'Background', atau kartu di atas (atau ketuk langsung di kanvas) untuk menggerakkan karakternya saja atau background-nya saja.",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    "Ketuk elemen di poster (atau pilih layer di atas) untuk mengatur ukuran, putaran, dan warna.",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         } else {
-                            val kindLabel = when (sel.kind) {
-                                ElementKind.CARD -> "Kartu lagu"
-                                ElementKind.CUTOUT -> "Karakter (Terpisah dari Background)"
-                                ElementKind.BACKGROUND -> "Background (Terpisah dari Karakter)"
-                                ElementKind.STICKER -> "Stiker Bintang"
-                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    kindLabel,
+                                    text = when (sel.kind) {
+                                        ElementKind.CARD -> "Kartu Lagu"
+                                        ElementKind.CUTOUT -> "Karakter"
+                                        ElementKind.BACKGROUND -> "Background"
+                                        ElementKind.STICKER -> "Stiker Bintang"
+                                    },
                                     fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton(onClick = { vm.resetSelectedElement() }) {
-                                    Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset elemen ini")
+                                IconButton(onClick = { vm.resetSelectedElement() }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset elemen", modifier = Modifier.size(18.dp))
                                 }
-                                IconButton(onClick = { vm.bringForward() }) {
-                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Maju satu layer")
+                                IconButton(onClick = { vm.bringForward() }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Maju layer", modifier = Modifier.size(18.dp))
                                 }
-                                IconButton(onClick = { vm.sendBackward() }) {
-                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Mundur satu layer")
+                                IconButton(onClick = { vm.sendBackward() }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Mundur layer", modifier = Modifier.size(18.dp))
                                 }
-                                if (sel.kind == ElementKind.CUTOUT || sel.kind == ElementKind.BACKGROUND || sel.kind == ElementKind.STICKER) {
-                                    IconButton(onClick = { vm.flipSelected() }) {
-                                        Icon(Icons.Rounded.Flip, contentDescription = "Balik horizontal")
+                                if (sel.kind != ElementKind.CARD) {
+                                    IconButton(onClick = { vm.flipSelected() }, modifier = Modifier.size(34.dp)) {
+                                        Icon(Icons.Rounded.Flip, contentDescription = "Balik", modifier = Modifier.size(18.dp))
                                     }
                                 }
-                                IconButton(onClick = { vm.deleteSelected() }) {
+                                IconButton(onClick = { vm.deleteSelected() }, modifier = Modifier.size(34.dp)) {
                                     Icon(
                                         Icons.Rounded.Delete,
-                                        contentDescription = "Hapus elemen",
+                                        contentDescription = "Hapus",
                                         tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
 
-                            SliderRow(
-                                "Posisi X (kiri / kanan)",
-                                sel.cx.coerceIn(-0.5f, 1.5f),
-                                -0.5f..1.5f,
-                                onChange = { vm.setSelectedX(it) },
+                            CompactSliderRow(
+                                label = "Ukuran",
+                                valueText = "${(sel.scale * 100).roundToInt()}%",
+                                value = sel.scale,
+                                range = 0.15f..3.5f,
+                                onChange = { vm.setSelectedScale(it) },
                             )
-                            SliderRow(
-                                "Posisi Y (atas / bawah)",
-                                sel.cy.coerceIn(-0.5f, 1.5f),
-                                -0.5f..1.5f,
-                                onChange = { vm.setSelectedY(it) },
-                            )
-                            SliderRow("Ukuran", sel.scale, 0.15f..3.5f, onChange = { vm.setSelectedScale(it) })
-                            SliderRow(
-                                "Sudut (putar)",
-                                sel.rotation.coerceIn(-180f, 180f),
-                                -180f..180f,
+                            CompactSliderRow(
+                                label = "Putar",
+                                valueText = "${sel.rotation.roundToInt()}°",
+                                value = sel.rotation.coerceIn(-180f, 180f),
+                                range = -180f..180f,
                                 onChange = { vm.setSelectedRotation(it) },
                             )
 
                             if (sel.kind == ElementKind.CARD) {
-                                SliderRow(
-                                    "Miring kiri / kanan",
-                                    sel.rotY.coerceIn(-70f, 70f),
-                                    -70f..70f,
-                                    onChange = { vm.setSelectedTiltY(it) },
-                                )
-                                SliderRow(
-                                    "Miring atas / bawah",
-                                    sel.rotX.coerceIn(-70f, 70f),
-                                    -70f..70f,
-                                    onChange = { vm.setSelectedTiltX(it) },
-                                )
                                 val card = vm.cards.getOrNull(sel.refIndex)
                                 if (card != null) {
-                                    if (vm.mode == PosterMode.PHOTO3D) {
-                                        Text(
-                                            "Tema Kartu Mode 2",
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                        Row(
-                                            Modifier.horizontalScroll(rememberScrollState()),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Mode2CardTheme.entries.forEach { theme ->
-                                                FilterChip(
-                                                    selected = vm.mode2CardTheme == theme,
-                                                    onClick = { vm.mode2CardTheme = theme },
-                                                    label = { Text(theme.label) },
-                                                )
-                                            }
-                                        }
-                                    }
-                                    SliderRow(
-                                        "Posisi progress lagu",
-                                        card.progress,
-                                        0f..1f,
-                                        onChange = { vm.updateCardProgress(sel.refIndex, it) },
-                                    )
                                     Row(
-                                        Modifier.horizontalScroll(rememberScrollState()),
+                                        Modifier
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -2726,7 +2983,7 @@ private fun EditorPanel(
                                         CARD_COLOR_PRESETS.forEach { c ->
                                             Box(
                                                 Modifier
-                                                    .size(32.dp)
+                                                    .size(28.dp)
                                                     .clip(CircleShape)
                                                     .background(Color(c))
                                                     .border(
@@ -2739,18 +2996,223 @@ private fun EditorPanel(
                                             )
                                         }
                                     }
+                                    CompactSliderRow(
+                                        label = "Progress Lagu",
+                                        valueText = "${(card.progress * 100).roundToInt()}%",
+                                        value = card.progress,
+                                        range = 0f..1f,
+                                        onChange = { vm.updateCardProgress(sel.refIndex, it) },
+                                    )
+                                }
+
+                                Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { showTilt3D = !showTilt3D }
+                                            .padding(vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "Kemiringan 3D (X/Y)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Icon(
+                                            if (showTilt3D) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    if (showTilt3D) {
+                                        CompactSliderRow(
+                                            label = "Miring Kiri / Kanan",
+                                            valueText = "${sel.rotY.roundToInt()}°",
+                                            value = sel.rotY.coerceIn(-70f, 70f),
+                                            range = -70f..70f,
+                                            onChange = { vm.setSelectedTiltY(it) },
+                                        )
+                                        CompactSliderRow(
+                                            label = "Miring Atas / Bawah",
+                                            valueText = "${sel.rotX.roundToInt()}°",
+                                            value = sel.rotX.coerceIn(-70f, 70f),
+                                            range = -70f..70f,
+                                            onChange = { vm.setSelectedTiltX(it) },
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { showFinePosition = !showFinePosition }
+                                        .padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "Posisi Presisi (X / Y)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Icon(
+                                        if (showFinePosition) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                if (showFinePosition) {
+                                    CompactSliderRow(
+                                        label = "Posisi X",
+                                        valueText = "${(sel.cx * 100).roundToInt()}%",
+                                        value = sel.cx.coerceIn(-0.5f, 1.5f),
+                                        range = -0.5f..1.5f,
+                                        onChange = { vm.setSelectedX(it) },
+                                    )
+                                    CompactSliderRow(
+                                        label = "Posisi Y",
+                                        valueText = "${(sel.cy * 100).roundToInt()}%",
+                                        value = sel.cy.coerceIn(-0.5f, 1.5f),
+                                        range = -0.5f..1.5f,
+                                        onChange = { vm.setSelectedY(it) },
+                                    )
                                 }
                             }
                         }
                     }
                 }
+
+                EditorTab.EFFECTS -> {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (vm.mode == PosterMode.PHOTO3D) {
+                            Text("Gaya Kartu", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Mode2CardTheme.entries.forEach { theme ->
+                                    val selected = vm.mode2CardTheme == theme
+                                    Surface(
+                                        onClick = { vm.mode2CardTheme = theme },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = theme.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (vm.isFotoLiveMode || vm.isVideoMode) {
+                                Text("Gerakan Kartu", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    FotoLiveAnimMode.entries.forEach { anim ->
+                                        val selected = vm.fotoLiveAnimMode == anim
+                                        Surface(
+                                            onClick = {
+                                                vm.fotoLiveAnimMode = anim
+                                                onReplayPreview()
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Box(Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = anim.label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (vm.fotoLiveAnimMode != FotoLiveAnimMode.FLIPPED) {
+                                    CompactSliderRow(
+                                        label = "Kecepatan Wave (ketuk angka = 1.0x)",
+                                        valueText = formatSpeedX(vm.waveSpeed),
+                                        value = vm.waveSpeed.coerceIn(0.3f, 2.5f),
+                                        range = 0.3f..2.5f,
+                                        onChange = { vm.waveSpeed = (kotlin.math.round(it * 10f) / 10f).coerceIn(0.3f, 2.5f) },
+                                        onFinished = onReplayPreview,
+                                        onBadgeClick = {
+                                            vm.waveSpeed = 1.0f
+                                            onReplayPreview()
+                                        },
+                                    )
+                                }
+                                if (vm.fotoLiveAnimMode != FotoLiveAnimMode.WAVE) {
+                                    CompactSliderRow(
+                                        label = "Kecepatan Flip (ketuk angka = 1.0x)",
+                                        valueText = formatSpeedX(vm.flipSpeed),
+                                        value = vm.flipSpeed.coerceIn(0.4f, 2.5f),
+                                        range = 0.4f..2.5f,
+                                        onChange = { vm.flipSpeed = (kotlin.math.round(it * 10f) / 10f).coerceIn(0.4f, 2.5f) },
+                                        onFinished = onReplayPreview,
+                                        onBadgeClick = {
+                                            vm.flipSpeed = 1.0f
+                                            onReplayPreview()
+                                        },
+                                    )
+                                }
+                                CompactSwitchRow(
+                                    label = "Kamera zoom pelan + gelombang tipis (0,5×)",
+                                    checked = vm.bgBreathZoom,
+                                    onCheckedChange = {
+                                        vm.bgBreathZoom = it
+                                        onReplayPreview()
+                                    },
+                                )
+                            }
+                        }
+
+                        CompactSwitchRow(
+                            label = "Efek shine pada kartu kaca",
+                            checked = vm.posterShine,
+                            onCheckedChange = { vm.posterShine = it },
+                        )
+                        CompactSwitchRow(
+                            label = "Kilau bintang di sudut kartu",
+                            checked = vm.sparkle,
+                            onCheckedChange = { vm.sparkle = it },
+                        )
+                    }
+                }
+
                 EditorTab.STICKER -> {
                     Column(
                         Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            "Ketuk stiker bintang untuk menambahkan ke poster:",
+                            "Ketuk stiker untuk menambah ke poster:",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2763,14 +3225,14 @@ private fun EditorPanel(
                                 Card(
                                     onClick = {
                                         vm.addSticker(idx)
-                                        selectedTab = EditorTab.ELEMENT
+                                        selectedTab = EditorTab.EDIT
                                     },
                                     shape = RoundedCornerShape(12.dp),
                                     colors = CardDefaults.cardColors(
                                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                                     ),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.size(72.dp),
+                                    modifier = Modifier.size(64.dp),
                                 ) {
                                     Box(
                                         Modifier
@@ -2781,20 +3243,16 @@ private fun EditorPanel(
                                         Image(
                                             painter = painterResource(resId),
                                             contentDescription = "Stiker bintang ${idx + 1}",
-                                            modifier = Modifier.size(54.dp),
+                                            modifier = Modifier.size(48.dp),
                                             contentScale = ContentScale.Fit,
                                         )
                                     }
                                 }
                             }
                         }
-                        Text(
-                            "Tip: Setelah ditambahkan, geser satu jari untuk pindah posisi atau dua jari untuk memutar & zoom.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline,
-                        )
                     }
                 }
+
                 EditorTab.CANVAS -> {
                     Column(
                         Modifier
@@ -2802,7 +3260,7 @@ private fun EditorPanel(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("Resolusi & Rasio Poster", style = MaterialTheme.typography.labelMedium)
+                        Text("Rasio Poster", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         Row(
                             Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2817,97 +3275,7 @@ private fun EditorPanel(
                         }
 
                         if (vm.mode == PosterMode.PHOTO3D) {
-                            if (vm.isFotoLiveMode || vm.isVideoMode) {
-                                Text("Mode Animasi Kartu", style = MaterialTheme.typography.labelMedium)
-                                Row(
-                                    Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    FotoLiveAnimMode.entries.forEach { anim ->
-                                        FilterChip(
-                                            selected = vm.fotoLiveAnimMode == anim,
-                                            onClick = {
-                                                vm.fotoLiveAnimMode = anim
-                                                onReplayPreview()
-                                            },
-                                            label = { Text(anim.label) },
-                                        )
-                                    }
-                                }
-                                if (vm.fotoLiveAnimMode != FotoLiveAnimMode.FLIPPED) {
-                                    SliderRow(
-                                        label = "Kecepatan Wave (${formatSpeedX(vm.waveSpeed)})",
-                                        value = vm.waveSpeed.coerceIn(0.3f, 2.5f),
-                                        range = 0.3f..2.5f,
-                                        onChange = { vm.waveSpeed = (kotlin.math.round(it * 10f) / 10f).coerceIn(0.3f, 2.5f) },
-                                        onFinished = onReplayPreview,
-                                    )
-                                    Row(
-                                        Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        SPEED_PRESETS.forEach { preset ->
-                                            FilterChip(
-                                                selected = kotlin.math.abs(vm.waveSpeed - preset) < 0.05f,
-                                                onClick = {
-                                                    vm.waveSpeed = preset
-                                                    onReplayPreview()
-                                                },
-                                                label = { Text(formatSpeedX(preset)) },
-                                            )
-                                        }
-                                    }
-                                }
-                                if (vm.fotoLiveAnimMode != FotoLiveAnimMode.WAVE) {
-                                    SliderRow(
-                                        label = "Kecepatan Flip (${formatSpeedX(vm.flipSpeed)})",
-                                        value = vm.flipSpeed.coerceIn(0.4f, 2.5f),
-                                        range = 0.4f..2.5f,
-                                        onChange = { vm.flipSpeed = (kotlin.math.round(it * 10f) / 10f).coerceIn(0.4f, 2.5f) },
-                                        onFinished = onReplayPreview,
-                                    )
-                                    Row(
-                                        Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        SPEED_PRESETS.forEach { preset ->
-                                            FilterChip(
-                                                selected = kotlin.math.abs(vm.flipSpeed - preset) < 0.05f,
-                                                onClick = {
-                                                    vm.flipSpeed = preset
-                                                    onReplayPreview()
-                                                },
-                                                label = { Text(formatSpeedX(preset)) },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            if (vm.isVideoMode) {
-                                val qualShort = if (vm.videoQuality == PosterVideoQuality.FHD_1080) "1080p" else "720p"
-                                OutlinedButton(
-                                    onClick = onOpenVideoAudioDialog,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Lagu, Lirik, Durasi & Kualitas (${vm.videoDurationSec}d • $qualShort)")
-                                }
-                            }
-                            Text("Tema Kartu Mode 2", style = MaterialTheme.typography.labelMedium)
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Mode2CardTheme.entries.forEach { theme ->
-                                    FilterChip(
-                                        selected = vm.mode2CardTheme == theme,
-                                        onClick = { vm.mode2CardTheme = theme },
-                                        label = { Text(theme.label) },
-                                    )
-                                }
-                            }
-                            Text("Background Foto", style = MaterialTheme.typography.labelMedium)
+                            Text("Background Foto", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2921,7 +3289,7 @@ private fun EditorPanel(
                                     },
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Text("Ganti Foto Background")
+                                    Text("Ganti Background")
                                 }
                                 if (vm.customMode2Bg != null) {
                                     TextButton(onClick = { vm.clearCustomMode2Background() }) {
@@ -2929,43 +3297,6 @@ private fun EditorPanel(
                                     }
                                 }
                             }
-                            if (vm.isFotoLiveMode || vm.isVideoMode) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Switch(
-                                        checked = vm.bgBreathZoom,
-                                        onCheckedChange = {
-                                            vm.bgBreathZoom = it
-                                            onReplayPreview()
-                                        },
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "Animasi kamera (zoom pelan + gelombang tipis 0,5×)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(checked = vm.posterShine, onCheckedChange = { vm.posterShine = it })
-                            Spacer(Modifier.width(8.dp))
-                            Text("Efek cahaya shine pada kartu kaca", style = MaterialTheme.typography.bodyMedium)
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(checked = vm.sparkle, onCheckedChange = { vm.sparkle = it })
-                            Spacer(Modifier.width(8.dp))
-                            Text("Kilau bintang di sudut & tepi kartu", style = MaterialTheme.typography.bodyMedium)
-                        }
-
-                        OutlinedButton(
-                            onClick = { vm.resetLayout() },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Reset Semua Posisi Elemen")
                         }
                     }
                 }

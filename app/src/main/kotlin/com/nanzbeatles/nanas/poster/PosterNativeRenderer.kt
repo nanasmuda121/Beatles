@@ -72,8 +72,14 @@ class PosterNativeRenderer(
 
     private val stickerBitmaps = HashMap<Int, Bitmap?>()
     private val preRenderedCards = HashMap<Int, Bitmap>()
+    private val preparedBackgrounds = ArrayList<Bitmap>(backgrounds.size)
+    private val preparedCutouts = ArrayList<Bitmap?>(cutouts.size)
+    private val ownedBitmaps = ArrayList<Bitmap>()
     private var preRenderedShadowBmp: Bitmap? = null
+    private var preRenderedBezelBmp: Bitmap? = null
+    private var preRenderedStarFlareBmp: Bitmap? = null
     private var preRenderedWatermarkBmp: Bitmap? = null
+    private var preRenderedGradientBg: Bitmap? = null
     private var watermarkDrawLeft = 0f
     private var watermarkDrawTop = 0f
     private val cardElementsOrder: List<String> = if (mode == PosterMode.PHOTO3D) {
@@ -85,15 +91,62 @@ class PosterNativeRenderer(
     private val camera3D = Camera()
     private val matrix3D = Matrix()
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val additivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val additivePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
     }
+    private val flareSrcRect = Rect(0, 0, 192, 192)
+    private val tmpDstRectF = RectF()
+    private val tmpBezelRectF = RectF()
+    private val tmpCardRectF = RectF()
+    private val tmpShadowRectF = RectF()
+    private val tmpRimRectF = RectF()
+    private val tmpStarRectF = RectF()
+    private val tmpClipPath = Path()
+    private val tmpCropDstRectF = RectF()
+    private val tmpCropTargetRectF = RectF()
 
     // Skala jarak kamera 3D setara Compose cameraDistance = 11f * density (natural, tidak fish-eye)
     private val cameraZ = -32f * (max(cw, ch) / 1080f).coerceAtLeast(0.6f)
 
     init {
-        // Pre-load stiker yang dipakai di kanvas
+        // Pre-scale background & cutout ke ukuran maksimum yang dibutuhkan kanvas ini agar software drawBitmap 2-3x lebih cepat
+        val maxRenderLong = max(width, height)
+        val camMaxZoom = 1.12f
+        backgrounds.forEachIndexed { idx, src ->
+            if (src.isRecycled || src.width <= 0 || src.height <= 0) {
+                preparedBackgrounds.add(src)
+            } else {
+                val maxElScale = elements.filter { it.kind == ElementKind.BACKGROUND && it.refIndex == idx }
+                    .maxOfOrNull { it.scale } ?: 1f
+                val targetMaxSide = (maxRenderLong * maxElScale * camMaxZoom).roundToInt().coerceAtLeast(maxRenderLong)
+                preparedBackgrounds.add(downscaleIfOversized(src, targetMaxSide))
+            }
+        }
+        cutouts.forEachIndexed { idx, src ->
+            if (src == null || src.isRecycled || src.width <= 0 || src.height <= 0) {
+                preparedCutouts.add(src)
+            } else {
+                val el = elements.firstOrNull { it.kind == ElementKind.CUTOUT && it.refIndex == idx }
+                val bw = el?.let { baseSize(it, cw, ch).first } ?: cw
+                val bh = el?.let { baseSize(it, cw, ch).second } ?: ch
+                val sc = (el?.scale ?: 1f) * camMaxZoom
+                val targetMaxSide = (max(bw, bh) * sc * 1.12f).roundToInt().coerceAtLeast(320)
+                preparedCutouts.add(downscaleIfOversized(src, targetMaxSide))
+            }
+        }
+
+        if (bgMode == BackgroundMode.GRADIENT) {
+            preRenderedGradientBg = runCatching {
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
+                    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(0f, 0f, 0f, ch, gradient.first, gradient.second, Shader.TileMode.CLAMP)
+                    }
+                    Canvas(bmp).drawRect(0f, 0f, cw, ch, p)
+                }
+            }.getOrNull()
+        }
+
+        // Pre-render stiker yang dipakai di kanvas
         elements.filter { it.kind == ElementKind.STICKER }.forEach { el ->
             val idx = el.refIndex.coerceIn(0, STAR_STICKER_RES.lastIndex)
             if (!stickerBitmaps.containsKey(idx)) {
@@ -103,15 +156,15 @@ class PosterNativeRenderer(
             }
         }
 
-        // Pre-render setiap kartu Mode 2 pada resolusi penuh supersampled (1.25x ukuran di kanvas HD/FHD)
+        // Pre-render setiap kartu Mode 2 pada resolusi penuh supersampled + cache bezel, shadow, star flare & watermark
         if (mode == PosterMode.PHOTO3D) {
             val sampleCardEl = elements.firstOrNull { it.kind == ElementKind.CARD }
             if (sampleCardEl != null) {
                 val (bw, bh) = baseSize(sampleCardEl, cw, ch)
                 val maxScale = elements.filter { it.kind == ElementKind.CARD }
                     .maxOfOrNull { it.scale } ?: 1f
-                val targetW = (bw * maxScale * 1.20f).roundToInt().coerceIn(280, 960)
-                val targetH = (bh * maxScale * 1.20f).roundToInt().coerceIn(420, 1460)
+                val targetW = (bw * maxScale * 1.18f).roundToInt().coerceIn(280, 960)
+                val targetH = (bh * maxScale * 1.18f).roundToInt().coerceIn(420, 1460)
                 cards.forEachIndexed { idx, cardData ->
                     preRenderedCards[idx] = renderStaticCardBitmap(
                         card = cardData,
@@ -121,10 +174,21 @@ class PosterNativeRenderer(
                         enableStaticShine = posterShine,
                     )
                 }
+                preRenderedBezelBmp = createPreRenderedBezelBitmap(targetW, targetH, mode2CardTheme)
             }
             preRenderedShadowBmp = createSoftCardShadowBitmap()
+            preRenderedStarFlareBmp = createPreRenderedStarFlareBitmap()
             preRenderedWatermarkBmp = createMode2WatermarkBitmap()
         }
+    }
+
+    private fun downscaleIfOversized(src: Bitmap, maxAllowedSide: Int): Bitmap {
+        val longest = max(src.width, src.height)
+        if (longest <= (maxAllowedSide * 1.25f).roundToInt() || maxAllowedSide <= 0) return src
+        val s = maxAllowedSide.toFloat() / longest.toFloat()
+        val dw = (src.width * s).roundToInt().coerceAtLeast(64)
+        val dh = (src.height * s).roundToInt().coerceAtLeast(64)
+        return Bitmap.createScaledBitmap(src, dw, dh, true).also { ownedBitmaps.add(it) }
     }
 
     /**
@@ -135,21 +199,22 @@ class PosterNativeRenderer(
         canvas: Canvas,
         timeSec: Float?,
     ) {
-        canvas.drawColor(Color.rgb(16, 18, 23))
-
         when (bgMode) {
             BackgroundMode.SOLID -> canvas.drawColor(solidColor)
             BackgroundMode.GRADIENT -> {
-                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(
-                        0f, 0f, 0f, ch,
-                        gradient.first, gradient.second,
-                        Shader.TileMode.CLAMP,
-                    )
+                val gradBmp = preRenderedGradientBg
+                if (gradBmp != null && !gradBmp.isRecycled) {
+                    bitmapPaint.alpha = 255
+                    canvas.drawBitmap(gradBmp, 0f, 0f, bitmapPaint)
+                } else {
+                    canvas.drawColor(Color.rgb(16, 18, 23))
                 }
-                canvas.drawRect(0f, 0f, cw, ch, p)
             }
-            BackgroundMode.PHOTO -> Unit
+            BackgroundMode.PHOTO -> {
+                if (elements.none { it.kind == ElementKind.BACKGROUND }) {
+                    canvas.drawColor(Color.rgb(16, 18, 23))
+                }
+            }
         }
 
         val totalCards = cardElementsOrder.size.coerceAtLeast(1)
@@ -234,7 +299,7 @@ class PosterNativeRenderer(
             } else {
                 when (el.kind) {
                     ElementKind.BACKGROUND -> {
-                        val bgBmp = backgrounds.getOrNull(el.refIndex)
+                        val bgBmp = preparedBackgrounds.getOrNull(el.refIndex) ?: backgrounds.getOrNull(el.refIndex)
                         if (bgBmp != null && !bgBmp.isRecycled) {
                             val drawEl = if (!cameraAnim.isIdentity) {
                                 PosterLivePhotoSpec.applyCameraToElement(el, cameraAnim, cw, ch)
@@ -267,7 +332,7 @@ class PosterNativeRenderer(
                         }
                     }
                     ElementKind.CUTOUT -> {
-                        val cutBmp = cutouts.getOrNull(el.refIndex)
+                        val cutBmp = preparedCutouts.getOrNull(el.refIndex) ?: cutouts.getOrNull(el.refIndex)
                         if (cutBmp != null && !cutBmp.isRecycled) {
                             val drawEl = if (!cameraAnim.isIdentity) {
                                 PosterLivePhotoSpec.applyCameraToElement(el, cameraAnim, cw, ch)
@@ -314,8 +379,8 @@ class PosterNativeRenderer(
         canvas.rotate(el.rotation)
         canvas.scale(el.scale * (if (el.flipX) -1f else 1f), el.scale)
 
-        val dstRect = RectF(-bw / 2f, -bh / 2f, bw / 2f, bh / 2f)
-        canvas.clipRect(dstRect)
+        tmpCropDstRectF.set(-bw / 2f, -bh / 2f, bw / 2f, bh / 2f)
+        canvas.clipRect(tmpCropDstRectF)
 
         val bmpRatio = bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
         val boxRatio = bw / bh.coerceAtLeast(1f)
@@ -328,9 +393,9 @@ class PosterNativeRenderer(
             drawW = bw
             drawH = bw / bmpRatio
         }
-        val target = RectF(-drawW / 2f, -drawH / 2f, drawW / 2f, drawH / 2f)
+        tmpCropTargetRectF.set(-drawW / 2f, -drawH / 2f, drawW / 2f, drawH / 2f)
         bitmapPaint.alpha = 255
-        canvas.drawBitmap(bmp, null, target, bitmapPaint)
+        canvas.drawBitmap(bmp, null, tmpCropTargetRectF, bitmapPaint)
         canvas.restore()
     }
 
@@ -382,7 +447,7 @@ class PosterNativeRenderer(
         val px = cx * cw
         val py = cy * ch
         val cornerR = if (mode2CardTheme == Mode2CardTheme.GLASSMORPHISM) bw * 0.088f else bw * 0.095f
-        val rect = RectF(-bw / 2f, -bh / 2f, bw / 2f, bh / 2f)
+        val rect = tmpCardRectF.apply { set(-bw / 2f, -bh / 2f, bw / 2f, bh / 2f) }
 
         canvas.save()
         canvas.translate(px, py)
@@ -400,54 +465,32 @@ class PosterNativeRenderer(
 
         val alphaInt = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
 
-        // 1. Bayangan lembut mengapung di belakang kartu (pakai pre-rendered blurred bitmap -> nol CPU blur per frame!)
+        // 1. Bayangan lembut mengapung di belakang kartu (pre-rendered blurred bitmap)
         if (alpha > 0.6f) {
             val shBmp = preRenderedShadowBmp
             if (shBmp != null && !shBmp.isRecycled) {
                 val padX = bw * 0.14f
                 val padY = bw * 0.14f
                 val offY = bw * 0.036f
-                val shDst = RectF(rect.left - padX, rect.top - padY + offY, rect.right + padX, rect.bottom + padY + offY)
-                bitmapPaint.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
-                canvas.drawBitmap(shBmp, null, shDst, bitmapPaint)
-                bitmapPaint.alpha = 255
+                tmpShadowRectF.set(rect.left - padX, rect.top - padY + offY, rect.right + padX, rect.bottom + padY + offY)
+                bitmapPaint.alpha = alphaInt
+                canvas.drawBitmap(shBmp, null, tmpShadowRectF, bitmapPaint)
             }
         }
 
-        // 2. Ketebalan bezel kaca/akrilik 3D di belakang kartu mengikuti arah rotY
+        // 2. Ketebalan bezel kaca/akrilik 3D pre-rendered mengikuti arah rotY
         val bezelShiftX = when {
             rotY > 2f -> -bw * (if (mode2CardTheme == Mode2CardTheme.GLASSMORPHISM) 0.012f else 0.018f)
             rotY < -2f -> bw * (if (mode2CardTheme == Mode2CardTheme.GLASSMORPHISM) 0.012f else 0.018f)
             else -> bw * (if (mode2CardTheme == Mode2CardTheme.GLASSMORPHISM) 0.008f else 0.012f)
         }
         val bezelShiftY = -bw * (if (mode2CardTheme == Mode2CardTheme.GLASSMORPHISM) 0.006f else 0.010f)
-        val bezelRect = RectF(rect.left + bezelShiftX, rect.top + bezelShiftY, rect.right + bezelShiftX, rect.bottom + bezelShiftY)
-        val bezelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = if (mode2CardTheme == Mode2CardTheme.GLASSMORPHISM) {
-                LinearGradient(
-                    bezelRect.left, bezelRect.top, bezelRect.right, bezelRect.bottom,
-                    intArrayOf(
-                        Color.argb((62 * alpha).roundToInt(), 255, 255, 255),
-                        Color.argb((36 * alpha).roundToInt(), 216, 238, 255),
-                        Color.argb((56 * alpha).roundToInt(), 11, 16, 24),
-                    ),
-                    null,
-                    Shader.TileMode.CLAMP,
-                )
-            } else {
-                LinearGradient(
-                    bezelRect.left, bezelRect.top, bezelRect.right, bezelRect.bottom,
-                    intArrayOf(
-                        Color.argb((220 * alpha).roundToInt(), 196, 201, 210),
-                        Color.argb((220 * alpha).roundToInt(), 107, 112, 121),
-                        Color.argb((220 * alpha).roundToInt(), 52, 55, 61),
-                    ),
-                    null,
-                    Shader.TileMode.CLAMP,
-                )
-            }
+        tmpBezelRectF.set(rect.left + bezelShiftX, rect.top + bezelShiftY, rect.right + bezelShiftX, rect.bottom + bezelShiftY)
+        val bezelBmp = preRenderedBezelBmp
+        if (bezelBmp != null && !bezelBmp.isRecycled) {
+            bitmapPaint.alpha = alphaInt
+            canvas.drawBitmap(bezelBmp, null, tmpBezelRectF, bitmapPaint)
         }
-        canvas.drawRoundRect(bezelRect, cornerR, cornerR, bezelPaint)
 
         // 3. Badan kartu pre-rendered resolusi tajam
         bitmapPaint.alpha = alphaInt
@@ -457,8 +500,9 @@ class PosterNativeRenderer(
         // 4. Sapuan shine diagonal aktif & kilau tepi pendaratan (strictly di-clip dalam kartu)
         if ((shineProgress in 0f..1f) || landingEdgeGlow > 0.001f) {
             canvas.save()
-            val clipPath = Path().apply { addRoundRect(rect, cornerR, cornerR, Path.Direction.CW) }
-            canvas.clipPath(clipPath)
+            tmpClipPath.rewind()
+            tmpClipPath.addRoundRect(rect, cornerR, cornerR, Path.Direction.CW)
+            canvas.clipPath(tmpClipPath)
 
             if (shineProgress in 0f..1f) {
                 val env = sin(shineProgress * Math.PI).toFloat().coerceIn(0f, 1f) * alpha
@@ -466,6 +510,7 @@ class PosterNativeRenderer(
                 val sy = (1.25f - 1.50f * shineProgress) * bh - bh / 2f
                 val spanW = bw * 0.28f
                 val spanH = bh * 0.28f
+                additivePaint.alpha = 255
                 additivePaint.style = Paint.Style.FILL
                 additivePaint.shader = LinearGradient(
                     sx - spanW, sy + spanH,
@@ -486,11 +531,12 @@ class PosterNativeRenderer(
             if (landingEdgeGlow > 0.001f) {
                 val g = landingEdgeGlow.coerceIn(0f, 1f) * alpha
                 val rimInset = bw * 0.008f
-                val rimRect = RectF(rect.left + rimInset, rect.top + rimInset, rect.right - rimInset, rect.bottom - rimInset)
+                tmpRimRectF.set(rect.left + rimInset, rect.top + rimInset, rect.right - rimInset, rect.bottom - rimInset)
+                additivePaint.alpha = 255
                 additivePaint.style = Paint.Style.STROKE
                 additivePaint.strokeWidth = bw * 0.016f
                 additivePaint.shader = LinearGradient(
-                    rimRect.left, rimRect.top, rimRect.right, rimRect.bottom,
+                    tmpRimRectF.left, tmpRimRectF.top, tmpRimRectF.right, tmpRimRectF.bottom,
                     intArrayOf(
                         Color.argb((184 * g).roundToInt(), 255, 255, 255),
                         Color.argb((74 * g).roundToInt(), 223, 244, 255),
@@ -499,7 +545,7 @@ class PosterNativeRenderer(
                     null,
                     Shader.TileMode.CLAMP,
                 )
-                canvas.drawRoundRect(rimRect, cornerR * 0.94f, cornerR * 0.94f, additivePaint)
+                canvas.drawRoundRect(tmpRimRectF, cornerR * 0.94f, cornerR * 0.94f, additivePaint)
             }
             additivePaint.shader = null
             additivePaint.style = Paint.Style.FILL
@@ -551,45 +597,99 @@ class PosterNativeRenderer(
         rimAngleDeg: Float,
         intensity: Float,
     ) {
-        val rMain = size * 0.50f
+        val flareBmp = preRenderedStarFlareBmp ?: return
+        if (flareBmp.isRecycled) return
+        val k = intensity.coerceIn(0.25f, 1.35f)
+        val half = size * 0.50f
+        tmpStarRectF.set(cx - half, cy - half, cx + half, cy + half)
+        canvas.save()
+        canvas.rotate(rimAngleDeg * 0.55f, cx, cy)
+        additivePaint.shader = null
+        additivePaint.style = Paint.Style.FILL
+        additivePaint.alpha = (k / 1.35f * 255f).roundToInt().coerceIn(32, 255)
+        canvas.drawBitmap(flareBmp, flareSrcRect, tmpStarRectF, additivePaint)
+        additivePaint.alpha = 255
+        canvas.restore()
+    }
+
+    private fun createPreRenderedBezelBitmap(w: Int, h: Int, theme: Mode2CardTheme): Bitmap {
+        val bw = w.toFloat()
+        val bh = h.toFloat()
+        val isGlass = theme == Mode2CardTheme.GLASSMORPHISM
+        val cornerR = if (isGlass) bw * 0.088f else bw * 0.095f
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = if (isGlass) {
+                LinearGradient(
+                    0f, 0f, bw, bh,
+                    intArrayOf(
+                        Color.argb(62, 255, 255, 255),
+                        Color.argb(36, 216, 238, 255),
+                        Color.argb(56, 11, 16, 24),
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP,
+                )
+            } else {
+                LinearGradient(
+                    0f, 0f, bw, bh,
+                    intArrayOf(
+                        Color.argb(220, 196, 201, 210),
+                        Color.argb(220, 107, 112, 121),
+                        Color.argb(220, 52, 55, 61),
+                    ),
+                    null,
+                    Shader.TileMode.CLAMP,
+                )
+            }
+        }
+        c.drawRoundRect(RectF(0f, 0f, bw, bh), cornerR, cornerR, paint)
+        return bmp
+    }
+
+    private fun createPreRenderedStarFlareBitmap(): Bitmap {
+        val sz = 192
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val cx = sz * 0.5f
+        val cy = sz * 0.5f
+        val rMain = sz * 0.48f
         val rDiag = rMain * 0.44f
         val waist = rMain * 0.022f
         val waistGlow = rMain * 0.068f
-        val k = intensity.coerceIn(0.25f, 1.35f)
-
-        additivePaint.style = Paint.Style.FILL
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+        }
 
         // 1a. Outer bloom
-        additivePaint.shader = RadialGradient(
+        p.shader = RadialGradient(
             cx, cy, rMain * 0.96f,
             intArrayOf(
-                Color.argb((107 * k).roundToInt().coerceIn(0, 255), 255, 255, 255),
-                Color.argb((66 * k).roundToInt().coerceIn(0, 255), 234, 244, 255),
-                Color.argb((28 * k).roundToInt().coerceIn(0, 255), 214, 234, 255),
+                Color.argb(135, 255, 255, 255),
+                Color.argb(84, 234, 244, 255),
+                Color.argb(36, 214, 234, 255),
                 Color.TRANSPARENT,
             ),
             floatArrayOf(0f, 0.24f, 0.55f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawCircle(cx, cy, rMain * 0.96f, additivePaint)
+        canvas.drawCircle(cx, cy, rMain * 0.96f, p)
 
         // 1b. Inner bloom
-        additivePaint.shader = RadialGradient(
+        p.shader = RadialGradient(
             cx, cy, rMain * 0.44f,
             intArrayOf(
-                Color.argb((140 * k).roundToInt().coerceIn(0, 255), 255, 255, 255),
-                Color.argb((72 * k).roundToInt().coerceIn(0, 255), 240, 248, 255),
+                Color.argb(176, 255, 255, 255),
+                Color.argb(92, 240, 248, 255),
                 Color.TRANSPARENT,
             ),
             floatArrayOf(0f, 0.40f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawCircle(cx, cy, rMain * 0.44f, additivePaint)
+        canvas.drawCircle(cx, cy, rMain * 0.44f, p)
 
-        // 2. Tilted 4-point diffraction star rays
-        canvas.save()
-        canvas.rotate(rimAngleDeg * 0.55f, cx, cy)
-
+        // 2. 4-point diffraction star rays
         val d = rDiag * 0.7071f
         val dWaist = waist * 0.65f
         val diagStar = Path().apply {
@@ -600,17 +700,17 @@ class PosterNativeRenderer(
             quadTo(cx - dWaist, cy, cx - d, cy - d)
             close()
         }
-        additivePaint.shader = RadialGradient(
+        p.shader = RadialGradient(
             cx, cy, rDiag,
             intArrayOf(
-                Color.argb((138 * k).roundToInt().coerceIn(0, 255), 255, 255, 255),
-                Color.argb((60 * k).roundToInt().coerceIn(0, 255), 230, 242, 255),
+                Color.argb(174, 255, 255, 255),
+                Color.argb(76, 230, 242, 255),
                 Color.TRANSPARENT,
             ),
             floatArrayOf(0f, 0.35f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawPath(diagStar, additivePaint)
+        canvas.drawPath(diagStar, p)
 
         val glowStar = Path().apply {
             moveTo(cx, cy - rMain * 0.96f)
@@ -620,17 +720,17 @@ class PosterNativeRenderer(
             quadTo(cx - waistGlow, cy - waistGlow, cx, cy - rMain * 0.96f)
             close()
         }
-        additivePaint.shader = RadialGradient(
+        p.shader = RadialGradient(
             cx, cy, rMain * 0.96f,
             intArrayOf(
-                Color.argb((114 * k).roundToInt().coerceIn(0, 255), 246, 250, 255),
-                Color.argb((60 * k).roundToInt().coerceIn(0, 255), 234, 244, 255),
+                Color.argb(144, 246, 250, 255),
+                Color.argb(76, 234, 244, 255),
                 Color.TRANSPARENT,
             ),
             floatArrayOf(0f, 0.30f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawPath(glowStar, additivePaint)
+        canvas.drawPath(glowStar, p)
 
         val mainStar = Path().apply {
             moveTo(cx, cy - rMain)
@@ -640,33 +740,31 @@ class PosterNativeRenderer(
             quadTo(cx - waist, cy - waist, cx, cy - rMain)
             close()
         }
-        additivePaint.shader = RadialGradient(
+        p.shader = RadialGradient(
             cx, cy, rMain,
             intArrayOf(
-                Color.argb((235 * k).roundToInt().coerceIn(0, 255), 255, 255, 255),
-                Color.argb((162 * k).roundToInt().coerceIn(0, 255), 255, 255, 255),
-                Color.argb((72 * k).roundToInt().coerceIn(0, 255), 244, 250, 255),
+                Color.argb(255, 255, 255, 255),
+                Color.argb(205, 255, 255, 255),
+                Color.argb(92, 244, 250, 255),
                 Color.TRANSPARENT,
             ),
             floatArrayOf(0f, 0.18f, 0.45f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawPath(mainStar, additivePaint)
-        canvas.restore()
+        canvas.drawPath(mainStar, p)
 
-        // 3. Hot core dot
-        additivePaint.shader = RadialGradient(
+        p.shader = RadialGradient(
             cx, cy, rMain * 0.16f,
             intArrayOf(
-                Color.argb((240 * k).roundToInt().coerceIn(0, 255), 255, 255, 255),
-                Color.argb((142 * k).roundToInt().coerceIn(0, 255), 255, 255, 255),
+                Color.argb(255, 255, 255, 255),
+                Color.argb(180, 255, 255, 255),
                 Color.TRANSPARENT,
             ),
             floatArrayOf(0f, 0.42f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawCircle(cx, cy, rMain * 0.16f, additivePaint)
-        additivePaint.shader = null
+        canvas.drawCircle(cx, cy, rMain * 0.16f, p)
+        return bmp
     }
 
     /**
@@ -1158,8 +1256,20 @@ class PosterNativeRenderer(
             if (!bmp.isRecycled) try { bmp.recycle() } catch (_: Exception) {}
         }
         preRenderedCards.clear()
+        ownedBitmaps.forEach { bmp ->
+            if (!bmp.isRecycled) try { bmp.recycle() } catch (_: Exception) {}
+        }
+        ownedBitmaps.clear()
+        preparedBackgrounds.clear()
+        preparedCutouts.clear()
         preRenderedShadowBmp?.let { if (!it.isRecycled) try { it.recycle() } catch (_: Exception) {} }
         preRenderedShadowBmp = null
+        preRenderedBezelBmp?.let { if (!it.isRecycled) try { it.recycle() } catch (_: Exception) {} }
+        preRenderedBezelBmp = null
+        preRenderedStarFlareBmp?.let { if (!it.isRecycled) try { it.recycle() } catch (_: Exception) {} }
+        preRenderedStarFlareBmp = null
+        preRenderedGradientBg?.let { if (!it.isRecycled) try { it.recycle() } catch (_: Exception) {} }
+        preRenderedGradientBg = null
         preRenderedWatermarkBmp?.let { if (!it.isRecycled) try { it.recycle() } catch (_: Exception) {} }
         preRenderedWatermarkBmp = null
         stickerBitmaps.values.forEach { bmp ->

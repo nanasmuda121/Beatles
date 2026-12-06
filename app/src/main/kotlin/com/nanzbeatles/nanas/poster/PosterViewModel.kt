@@ -27,6 +27,7 @@ import coil3.toBitmap
 import androidx.datastore.preferences.core.edit
 import androidx.media3.datasource.cache.SimpleCache
 import com.nanzbeatles.innertube.YouTube
+import com.nanzbeatles.innertube.models.WatchEndpoint
 import com.nanzbeatles.innertube.utils.completed
 import com.nanzbeatles.nanas.BuildConfig
 import com.nanzbeatles.nanas.constants.RemoveBgApiKey
@@ -34,17 +35,30 @@ import com.nanzbeatles.nanas.db.MusicDatabase
 import com.nanzbeatles.nanas.db.entities.LyricsEntity
 import com.nanzbeatles.nanas.di.DownloadCache
 import com.nanzbeatles.nanas.di.PlayerCache
+import com.nanzbeatles.nanas.lyrics.BetterLyricsProvider
+import com.nanzbeatles.nanas.lyrics.KuGouLyricsProvider
+import com.nanzbeatles.nanas.lyrics.LrcLibLyricsProvider
 import com.nanzbeatles.nanas.lyrics.LyricsEntry
 import com.nanzbeatles.nanas.lyrics.LyricsHelper
+import com.nanzbeatles.nanas.lyrics.LyricsProvider
 import com.nanzbeatles.nanas.lyrics.LyricsUtils
+import com.nanzbeatles.nanas.lyrics.LyricsWithProvider
+import com.nanzbeatles.nanas.lyrics.MusixmatchLyricsProvider
+import com.nanzbeatles.nanas.lyrics.PaxsenixLyricsProvider
+import com.nanzbeatles.nanas.lyrics.RushLyricsProvider
+import com.nanzbeatles.nanas.lyrics.SimpMusicLyricsProvider
 import com.nanzbeatles.nanas.lyricvideo.LyricVideoShareUtils
 import com.nanzbeatles.nanas.models.MediaMetadata
 import com.nanzbeatles.nanas.utils.dataStore
 import com.nanzbeatles.nanas.utils.get
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -141,8 +156,12 @@ class PosterViewModel @Inject constructor(
         }
     var videoQuality by mutableStateOf(PosterVideoQuality.FHD_1080)
 
-    // Lirik sinkron untuk pratinjau rentang klip lagu (mirip Video Lyrics)
+    // Lirik sinkron / teks untuk pratinjau rentang klip lagu (mirip Video Lyrics)
     var videoSongLyrics by mutableStateOf<List<LyricsEntry>>(emptyList())
+        private set
+    var videoSongLyricsSynced by mutableStateOf(false)
+        private set
+    var videoSongLyricsProvider by mutableStateOf<String?>(null)
         private set
     var videoSongLyricsLoading by mutableStateOf(false)
         private set
@@ -183,6 +202,9 @@ class PosterViewModel @Inject constructor(
             manualVideoDurationSec = 15
             videoAudioSource = VideoAudioSource.SONG
             videoSongLyrics = emptyList()
+            videoSongLyricsSynced = false
+            videoSongLyricsProvider = null
+            videoSongLyricsLoading = false
             loadedVideoLyricsSongId = null
             videoLyricsJob?.cancel()
             waveSpeed = 1.0f
@@ -274,6 +296,8 @@ class PosterViewModel @Inject constructor(
         if (song == null) {
             videoLyricsJob?.cancel()
             videoSongLyrics = emptyList()
+            videoSongLyricsSynced = false
+            videoSongLyricsProvider = null
             videoSongLyricsLoading = false
             loadedVideoLyricsSongId = null
             return
@@ -284,43 +308,192 @@ class PosterViewModel @Inject constructor(
         videoLyricsJob?.cancel()
         loadedVideoLyricsSongId = song.id
         videoSongLyricsLoading = true
-        videoSongLyrics = emptyList()
+        if (force || videoSongLyrics.isEmpty()) {
+            videoSongLyrics = emptyList()
+            videoSongLyricsSynced = false
+            videoSongLyricsProvider = null
+        }
         videoLyricsJob = viewModelScope.launch {
-            val parsed = withContext(Dispatchers.IO) {
-                try {
-                    val dbLyrics = database.lyrics(song.id).firstOrNull()?.lyrics
-                    val rawLyrics = if (!dbLyrics.isNullOrBlank() && dbLyrics != LyricsEntity.LYRICS_NOT_FOUND) {
-                        dbLyrics
-                    } else {
-                        val meta = MediaMetadata(
-                            id = song.id,
-                            title = song.title,
-                            artists = listOf(MediaMetadata.Artist(null, song.artist)),
-                            duration = song.durationSec * 1000,
-                            thumbnailUrl = song.thumbnailUrl,
-                        )
-                        val fetched = lyricsHelper.getLyrics(meta)
-                        fetched.lyrics.takeIf { it.isNotBlank() && it != LyricsEntity.LYRICS_NOT_FOUND }
-                    }
-                    if (rawLyrics.isNullOrBlank()) {
-                        emptyList()
-                    } else {
-                        LyricsUtils.parseLyrics(rawLyrics)
-                            .mapNotNull { entry ->
-                                val primaryLine = entry.text.substringBefore("\n").trim()
-                                if (primaryLine.isBlank()) null else entry.copy(text = primaryLine)
-                            }
-                            .sortedBy { it.time }
-                    }
-                } catch (_: Exception) {
-                    emptyList()
-                }
+            val fetched = withContext(Dispatchers.IO) {
+                fetchBestLyricsForPosterSong(song, skipCache = force)
             }
             if (loadedVideoLyricsSongId == song.id) {
-                videoSongLyrics = parsed
+                videoSongLyrics = fetched.entries
+                videoSongLyricsSynced = fetched.synced
+                videoSongLyricsProvider = fetched.provider
                 videoSongLyricsLoading = false
             }
         }
+    }
+
+    private data class PosterLyricsFetchResult(
+        val entries: List<LyricsEntry>,
+        val synced: Boolean,
+        val provider: String?,
+    )
+
+    private suspend fun fetchBestLyricsForPosterSong(
+        song: PosterSong,
+        skipCache: Boolean = false,
+    ): PosterLyricsFetchResult {
+        try {
+            val dbSong = runCatching { database.song(song.id).firstOrNull() }.getOrNull()
+            val actualDurSec = dbSong?.song?.duration?.takeIf { it > 0 } ?: song.durationSec.takeIf { it > 0 } ?: 200
+            val albumTitle = dbSong?.album?.title ?: dbSong?.song?.albumName
+
+            // 1. Cek cache DB terlebih dulu (lewati saat pengguna ketuk Muat Ulang)
+            if (!skipCache) {
+                val dbEntity = runCatching { database.lyrics(song.id).firstOrNull() }.getOrNull()
+                val dbRaw = dbEntity?.lyrics
+                if (LyricsHelper.isValidLyricsContent(dbRaw) && dbRaw != null) {
+                    val (parsed, synced) = parsePosterLyricsFlexible(dbRaw, actualDurSec)
+                    if (parsed.isNotEmpty()) {
+                        return PosterLyricsFetchResult(parsed, synced, dbEntity.provider)
+                    }
+                }
+            }
+
+            val cleanedTitle = LyricsUtils.cleanTitleForSearch(song.title).ifBlank { song.title }
+            val providers: List<LyricsProvider> = listOf(
+                SimpMusicLyricsProvider,
+                BetterLyricsProvider,
+                LrcLibLyricsProvider,
+                RushLyricsProvider,
+                PaxsenixLyricsProvider,
+                KuGouLyricsProvider,
+                MusixmatchLyricsProvider,
+            ).filter { it.isEnabled(context) }
+
+            suspend fun queryAllParallel(durParam: Int): LyricsWithProvider? = coroutineScope {
+                val deferreds = providers.map { provider ->
+                    async {
+                        try {
+                            val res = withTimeoutOrNull(7_500L) {
+                                provider.getLyrics(song.id, cleanedTitle, song.artist, durParam, albumTitle)
+                            }
+                            val text = res?.getOrNull()
+                            if (LyricsHelper.isValidLyricsContent(text) && text != null) {
+                                LyricsWithProvider(text, provider.name)
+                            } else null
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                }
+                val candidates = deferreds.awaitAll().filterNotNull()
+                if (candidates.isEmpty()) return@coroutineScope null
+                val lrcDetect = Regex("""\[\s*\d{1,3}:\d{2}""")
+                // Prioritaskan hasil yang punya timestamp sinkron daripada lirik polos
+                candidates.firstOrNull { lrcDetect.containsMatchIn(it.lyrics) } ?: candidates.first()
+            }
+
+            // 2. Cari paralel ke semua provider aktif dengan durasi asli (hanya ~1-4 detik, tanpa menunggu 30 detik berurutan)
+            var found = queryAllParallel(actualDurSec)
+
+            // 3. Fallback tanpa filter durasi ketat (duration = -1) jika versi MV berbeda durasi dari versi studio
+            if (found == null) {
+                found = queryAllParallel(-1)
+            }
+
+            // 4. Fallback terakhir lewat endpoint resmi YouTube Music (`YouTube.next` -> `YouTube.lyrics`)
+            if (found == null) {
+                val ytLyrics = withTimeoutOrNull(6_000L) {
+                    runCatching {
+                        val endpoint = YouTube.next(WatchEndpoint(videoId = song.id)).getOrNull()?.lyricsEndpoint
+                        if (endpoint != null) YouTube.lyrics(endpoint).getOrNull() else null
+                    }.getOrNull()
+                }
+                if (LyricsHelper.isValidLyricsContent(ytLyrics) && ytLyrics != null) {
+                    found = LyricsWithProvider(ytLyrics, "YouTube Music")
+                }
+            }
+
+            if (found != null) {
+                // Simpan ke Room DB agar pemanggilan berikutnya instan
+                runCatching {
+                    database.query {
+                        upsert(LyricsEntity(song.id, found.lyrics, found.provider))
+                    }
+                }
+                val (parsed, synced) = parsePosterLyricsFlexible(found.lyrics, actualDurSec)
+                return PosterLyricsFetchResult(parsed, synced, found.provider)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+        }
+        return PosterLyricsFetchResult(emptyList(), synced = false, provider = null)
+    }
+
+    private fun parsePosterLyricsFlexible(rawLyrics: String, durationSec: Int): Pair<List<LyricsEntry>, Boolean> {
+        val strict = LyricsUtils.parseLyrics(rawLyrics)
+            .mapNotNull { entry ->
+                val primaryLine = entry.text.substringBefore("\n").trim()
+                if (primaryLine.isBlank()) null else entry.copy(text = primaryLine)
+            }
+            .sortedBy { it.time }
+        if (strict.isNotEmpty()) {
+            return strict to true
+        }
+
+        val unescaped = rawLyrics
+            .trim()
+            .removePrefix("\"")
+            .removeSuffix("\"")
+            .replace("\\\\", "\\")
+            .replace("\\n", "\n")
+            .replace("\\r", "\r")
+
+        // Fallback LRC longgar: mendukung [0:12.34], [00:12], atau multi-timestamp [00:12][01:02] teks
+        val relaxedTimeRegex = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+        val relaxedEntries = ArrayList<LyricsEntry>()
+        for (rawLine in unescaped.lines()) {
+            val trimmed = rawLine.trim()
+            if (trimmed.isBlank()) continue
+            val times = relaxedTimeRegex.findAll(trimmed).toList()
+            if (times.isNotEmpty()) {
+                val textPart = trimmed.replace(relaxedTimeRegex, "").replace(Regex("""<\d{1,2}:\d{2}\.\d{2,3}>"""), "").trim()
+                val cleaned = LyricsUtils.extractVocalistAndCleanText(textPart).first.trim()
+                if (cleaned.isNotBlank()) {
+                    for (m in times) {
+                        val min = m.groupValues[1].toLongOrNull() ?: 0L
+                        val sec = m.groupValues[2].toLongOrNull() ?: 0L
+                        val fracStr = m.groupValues[3]
+                        val ms = when (fracStr.length) {
+                            1 -> (fracStr.toLongOrNull() ?: 0L) * 100L
+                            2 -> (fracStr.toLongOrNull() ?: 0L) * 10L
+                            3 -> fracStr.toLongOrNull() ?: 0L
+                            else -> 0L
+                        }
+                        relaxedEntries.add(LyricsEntry(time = min * 60_000L + sec * 1000L + ms, text = cleaned))
+                    }
+                }
+            }
+        }
+        if (relaxedEntries.isNotEmpty()) {
+            return relaxedEntries.sortedBy { it.time } to true
+        }
+
+        // Fallback lirik polos (tanpa timestamp): tetap tampilkan baris lirik tersebar rapi di sepanjang durasi lagu
+        val metaPrefixRegex = Regex("""^\[(ti|ar|al|by|offset|re|ve|length|kana|id|au):.*]$""", RegexOption.IGNORE_CASE)
+        val plainLines = unescaped.lines()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !metaPrefixRegex.matches(it) }
+            .mapNotNull { line ->
+                val cleaned = LyricsUtils.extractVocalistAndCleanText(line).first.trim()
+                cleaned.takeIf { it.isNotBlank() }
+            }
+        if (plainLines.isEmpty()) return emptyList<LyricsEntry>() to false
+
+        val totalMs = (durationSec.coerceIn(30, 600) * 1000L).coerceAtLeast(plainLines.size * 1500L)
+        val spanMs = (totalMs - 2000L).coerceAtLeast(plainLines.size * 1000L)
+        val mapped = plainLines.mapIndexed { idx, line ->
+            val tMs = 1000L + (spanMs * idx) / plainLines.size.coerceAtLeast(1)
+            LyricsEntry(time = tMs, text = line)
+        }
+        return mapped to false
     }
 
     /** Background kustom foto opsional untuk Mode 2 jika user ingin mengganti background dengan foto lain. */
