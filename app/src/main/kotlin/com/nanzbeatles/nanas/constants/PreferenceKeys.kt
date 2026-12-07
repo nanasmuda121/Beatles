@@ -35,6 +35,16 @@ val FontBoldnessKey = floatPreferencesKey("fontBoldness")
 val DarkModeKey = stringPreferencesKey("darkMode")
 val SoftLightModeKey = booleanPreferencesKey("softLightMode")
 val AppVisualStyleKey = stringPreferencesKey("appVisualStyle")
+val StyledThemeIdKey = stringPreferencesKey("styledThemeId")
+val StyledThemeEffectEnabledKey = booleanPreferencesKey("styledThemeEffectEnabled")
+val StyledThemeEffectIntensityKey = stringPreferencesKey("styledThemeEffectIntensity")
+val StyledThemeEffectSpeedKey = stringPreferencesKey("styledThemeEffectSpeed")
+val StyledThemeEffectMusicOnlyKey = booleanPreferencesKey("styledThemeEffectMusicOnly")
+val StyledThemeEffectPauseBatteryKey = booleanPreferencesKey("styledThemeEffectPauseBattery")
+val StyledThemeEffectLowBatteryThresholdKey = intPreferencesKey("styledThemeEffectLowBatteryThreshold")
+val StyledThemeEffectBeatReactKey = booleanPreferencesKey("styledThemeEffectBeatReact")
+val StyledThemeMigrationDoneKey = booleanPreferencesKey("styledThemeMigrationDone")
+val StyledThemeAnnouncementShownKey = booleanPreferencesKey("styledThemeAnnouncementShown")
 
 enum class AppVisualStyle(val title: String, val subtitle: String) {
     LIQUID_GLASS("Liquid Glass", "Glass Ringan & Bening"),

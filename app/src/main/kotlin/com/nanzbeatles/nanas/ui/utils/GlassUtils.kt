@@ -48,6 +48,16 @@ fun GlassmorphicAmbientBackdrop(
     isDark: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val activeStyledTheme = com.nanzbeatles.nanas.ui.theme.LocalActiveStyledTheme.current
+    if (activeStyledTheme.id != com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.LEGACY_THEME_ID) {
+        com.nanzbeatles.nanas.ui.theme.styled.ThemeBackdropLayer(
+            theme = activeStyledTheme,
+            isDark = isDark,
+            modifier = modifier,
+        )
+        return
+    }
+
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
     val scheme = MaterialTheme.colorScheme
     if (isEditorial) {

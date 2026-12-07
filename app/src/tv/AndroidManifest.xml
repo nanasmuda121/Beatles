@@ -55,43 +55,63 @@
             tools:node="remove" />
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasGold"
+            android:name="${applicationId}.MainActivityAliasStyle01"
             tools:node="remove" />
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasBlue"
+            android:name="${applicationId}.MainActivityAliasStyle02"
             tools:node="remove" />
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasEmerald"
+            android:name="${applicationId}.MainActivityAliasStyle03"
             tools:node="remove" />
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasRose"
+            android:name="${applicationId}.MainActivityAliasStyle04"
             tools:node="remove" />
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasViolet"
+            android:name="${applicationId}.MainActivityAliasStyle05"
             tools:node="remove" />
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasCyan"
+            android:name="${applicationId}.MainActivityAliasStyle06"
             tools:node="remove" />
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasOrange"
+            android:name="${applicationId}.MainActivityAliasStyle07"
             tools:node="remove" />
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasCrimson"
+            android:name="${applicationId}.MainActivityAliasStyle08"
             tools:node="remove" />
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasPink"
+            android:name="${applicationId}.MainActivityAliasStyle09"
             tools:node="remove" />
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasLight"
+            android:name="${applicationId}.MainActivityAliasStyle10"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasStyle11"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasStyle12"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasStyle13"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasStyle14"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasStyle15"
             tools:node="remove" />
     </application>
 </manifest>

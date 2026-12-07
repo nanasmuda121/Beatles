@@ -156,6 +156,16 @@ class LockScreenPlayerActivity : ComponentActivity() {
                 defaultValue = com.nanzbeatles.nanas.constants.AppVisualStyle.LIQUID_GLASS
             )
 
+            val (styledThemeId, _) = com.nanzbeatles.nanas.utils.rememberPreference(
+                com.nanzbeatles.nanas.constants.StyledThemeIdKey,
+                defaultValue = com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.DEFAULT_THEME_ID
+            )
+            val (activeIconPref, _) = com.nanzbeatles.nanas.utils.rememberPreference(
+                com.nanzbeatles.nanas.constants.ActiveLauncherIconAliasKey,
+                defaultValue = com.nanzbeatles.nanas.utils.LauncherIconAlias.DEFAULT.name
+            )
+            val activeIconAlias = com.nanzbeatles.nanas.utils.LauncherIconAlias.fromPrefValue(activeIconPref)
+
             AuraMusicTheme(
                 darkTheme = true,
                 pureBlack = false,
@@ -164,6 +174,9 @@ class LockScreenPlayerActivity : ComponentActivity() {
                 paletteStyle = paletteStyle,
                 logoColorMode = logoColorMode,
                 customLogoColor = androidx.compose.ui.graphics.Color(customLogoColorInt),
+                iconStyleDrawableRes = activeIconAlias.inAppDrawableRes,
+                styledThemeId = styledThemeId,
+                styledThemeEffectEnabled = false,
                 visualStyle = visualStyle.name,
             ) {
                 LockScreenPlayerContent(

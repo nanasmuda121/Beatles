@@ -500,10 +500,53 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val (styledThemeId, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.StyledThemeIdKey,
+            defaultValue = com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.DEFAULT_THEME_ID
+        )
+        val (styledThemeEffectEnabled, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.StyledThemeEffectEnabledKey,
+            defaultValue = false
+        )
+        val (styledEffectIntensityStr, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.StyledThemeEffectIntensityKey,
+            defaultValue = com.nanzbeatles.nanas.ui.theme.styled.EffectIntensity.MEDIUM.name
+        )
+        val (styledEffectSpeedStr, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.StyledThemeEffectSpeedKey,
+            defaultValue = com.nanzbeatles.nanas.ui.theme.styled.EffectSpeed.NORMAL.name
+        )
+        val (styledEffectMusicOnly, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.StyledThemeEffectMusicOnlyKey,
+            defaultValue = false
+        )
+        val (styledEffectPauseBattery, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.StyledThemeEffectPauseBatteryKey,
+            defaultValue = true
+        )
+        val (styledEffectBeatReact, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.StyledThemeEffectBeatReactKey,
+            defaultValue = false
+        )
+        val (activeLauncherIconPref, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.ActiveLauncherIconAliasKey,
+            defaultValue = com.nanzbeatles.nanas.utils.LauncherIconAlias.DEFAULT.name
+        )
+
+        val activeStyledTheme = remember(styledThemeId) {
+            com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.findById(styledThemeId)
+        }
+        val activeLauncherAlias = remember(activeLauncherIconPref) {
+            com.nanzbeatles.nanas.utils.LauncherIconAlias.fromPrefValue(activeLauncherIconPref)
+        }
+
         val (darkTheme, onDarkThemeChange) = rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.ON)
         val isSystemInDarkTheme = isSystemInDarkTheme()
-        val useDarkTheme = remember(darkTheme, isSystemInDarkTheme) {
+        val userPrefDark = remember(darkTheme, isSystemInDarkTheme) {
             if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
+        }
+        val useDarkTheme = remember(activeStyledTheme, isSystemInDarkTheme, userPrefDark) {
+            activeStyledTheme.resolveUseDark(systemIsDark = isSystemInDarkTheme, userPrefDark = userPrefDark)
         }
 
         LaunchedEffect(useDarkTheme) {
@@ -606,7 +649,7 @@ class MainActivity : ComponentActivity() {
         )
 
         AuraMusicTheme(
-            darkTheme = useDarkTheme,
+            darkTheme = userPrefDark,
             pureBlack = pureBlack,
             softLight = softLightMode,
             themeColor = effectiveThemeColor,
@@ -615,6 +658,9 @@ class MainActivity : ComponentActivity() {
             logoColorMode = logoColorMode,
             customLogoColor = customLogoColor,
             customIconUri = customAppIconUri,
+            iconStyleDrawableRes = activeLauncherAlias.inAppDrawableRes,
+            styledThemeId = activeStyledTheme.id,
+            styledThemeEffectEnabled = styledThemeEffectEnabled,
             selectedFont = selectedFont,
             fontScale = fontScale,
             fontBoldness = fontBoldness,
@@ -978,8 +1024,30 @@ class MainActivity : ComponentActivity() {
                     defaultValue = false
                 )
 
-                val baseBg = if (useDarkTheme) Color.Black else Color.White
+                val baseBg = if (activeStyledTheme.id == com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.LEGACY_THEME_ID && !styledThemeEffectEnabled) {
+                    if (useDarkTheme) Color.Black else Color.White
+                } else {
+                    Color.Transparent
+                }
                 val providerVisualState by providerRegistry.visualState.collectAsState()
+                val menuState = LocalMenuState.current
+                val bottomSheetPageState = LocalBottomSheetPageState.current
+                val isPlaybackPlaying by (playerConnection?.isPlaying ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsState()
+
+                // One-time safe theme migration: new installs start on Star Rail (effect OFF),
+                // legacy users retain Klasik + get a single non-intrusive notice.
+                LaunchedEffect(Unit) {
+                    val shouldAnnounce = com.nanzbeatles.nanas.ui.theme.styled.ThemeStateManager.ensureMigrated(this@MainActivity)
+                    if (shouldAnnounce) {
+                        snackbarHostState.showSnackbar(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "New styled themes are available in Appearance!",
+                                "Tema baru tersedia di menu Tampilan!"
+                            )
+                        )
+                        com.nanzbeatles.nanas.ui.theme.styled.ThemeStateManager.markAnnouncementShown(this@MainActivity)
+                    }
+                }
 
                 // Periodic foreground auto-sync so changes made on music.youtube.com or open.spotify.com
                 // propagate automatically without requiring manual refresh or app restart.
@@ -992,9 +1060,37 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Centralized Styled Theme Particle Engine behind Scaffold/NavHost (ZERO execution unless enabled + whitelisted!)
+                com.nanzbeatles.nanas.ui.theme.styled.ThemeEffectHost(
+                    theme = activeStyledTheme,
+                    isDark = useDarkTheme,
+                    effectEnabled = styledThemeEffectEnabled,
+                    intensity = com.nanzbeatles.nanas.ui.theme.styled.EffectIntensity.fromPref(styledEffectIntensityStr),
+                    speed = com.nanzbeatles.nanas.ui.theme.styled.EffectSpeed.fromPref(styledEffectSpeedStr),
+                    onlyWhenMusicPlaying = styledEffectMusicOnly,
+                    beatReactEnabled = styledEffectBeatReact,
+                    pauseOnBatterySaver = styledEffectPauseBattery,
+                    currentRoute = currentRoute,
+                    isPlayerExpanded = playerBottomSheetState.progress > 0.08f || playerBottomSheetState.isExpanded,
+                    hasBlockingModal = menuState.isVisible ||
+                        bottomSheetPageState.isVisible ||
+                        showAccountDialog ||
+                        showDynamicIslandDialog ||
+                        sharedSong != null ||
+                        sharedImportUrl != null ||
+                        pendingUpdateInfo != null,
+                    isMusicPlaying = isPlaybackPlaying,
+                    beatPulseProvider = {
+                        val posMs = playerConnection?.player?.currentPosition ?: 0L
+                        val beatFrac = ((posMs % 500L).toFloat() / 500f)
+                        (1f - beatFrac).coerceIn(0f, 1f) * 0.45f
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+
                 CompositionLocalProvider(
                     LocalDatabase provides database,
-                    LocalContentColor provides if (useDarkTheme) Color.White else Color(0xFF0A0C10),
+                    LocalContentColor provides MaterialTheme.colorScheme.onBackground,
                     LocalPlayerConnection provides playerConnection,
                     LocalPlayerAwareWindowInsets provides playerAwareWindowInsets,
                     LocalDownloadUtil provides downloadUtil,

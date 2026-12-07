@@ -186,7 +186,17 @@ fun AppearanceSettings(
 
     fun handleIconChange(enabled: Boolean) {
         onEnableDynamicIconChange(enabled)
-        IconUtils.scheduleIcon(activity, enabled)
+        val targetAlias = if (enabled) {
+            com.nanzbeatles.nanas.utils.LauncherIconAlias.DEFAULT
+        } else {
+            com.nanzbeatles.nanas.utils.LauncherIconAlias.STATIC
+        }
+        coroutineScope.launch {
+            activity.dataStore.edit { prefs ->
+                prefs[com.nanzbeatles.nanas.constants.ActiveLauncherIconAliasKey] = targetAlias.name
+            }
+        }
+        IconUtils.scheduleLauncherIconAlias(activity, targetAlias)
         android.widget.Toast.makeText(
             activity,
             com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
@@ -1298,6 +1308,8 @@ fun AppearanceSettings(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
+        val activeStyledTheme = com.nanzbeatles.nanas.ui.theme.LocalActiveStyledTheme.current
+        val styledEffectsOn = com.nanzbeatles.nanas.ui.theme.LocalStyledThemeEffectEnabled.current
         Material3SettingsGroup(
             title = stringResource(R.string.theme),
             items = listOf(
@@ -1306,18 +1318,22 @@ fun AppearanceSettings(
                     title = {
                         Text(
                             com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Appearance & Colors (Theme & Logo)",
-                                "Tampilan & Warna (Tema & Logo)"
+                                "Styled Themes & 15 HD Icons",
+                                "Tema Bergaya & 15 Ikon HD"
                             )
                         )
                     },
                     description = {
-                        Text(
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Theme mode, Liquid Glass / Editorial style, seed colors & logo",
-                                "Mode gelap/terang, gaya Liquid Glass / Editorial, warna tema & logo"
-                            )
+                        val themeLabel = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            activeStyledTheme.nameEn,
+                            activeStyledTheme.nameId
                         )
+                        val effectLabel = if (styledEffectsOn) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Effects ON", "Efek Aktif")
+                        } else {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Colors only", "Warna Saja")
+                        }
+                        Text("$themeLabel • $effectLabel")
                     },
                     trailingContent = {
                         com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge(
@@ -1354,41 +1370,6 @@ fun AppearanceSettings(
                         )
                     },
                     onClick = { handleIconChange(!enableDynamicIcon) }
-                ),
-                Material3SettingsItem(
-                    icon = painterResource(R.drawable.palette),
-                    title = {
-                        Text(
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Cover / Music Thumbnail Color Theme",
-                                "Tema Warna Cover / Thumbnail Musik"
-                            )
-                        )
-                    },
-                    description = {
-                        Text(
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Adapt app & glass accents to the playing track's cover art",
-                                "Sesuaikan warna Frosted Glass & aksen aplikasi dengan warna cover lagu"
-                            )
-                        )
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = dynamicTheme,
-                            onCheckedChange = onDynamicThemeChange,
-                            thumbContent = {
-                                Icon(
-                                    painter = painterResource(
-                                        id = if (dynamicTheme) R.drawable.check else R.drawable.close
-                                    ),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
-                                )
-                            }
-                        )
-                    },
-                    onClick = { onDynamicThemeChange(!dynamicTheme) }
                 ),
             )
         )

@@ -18,6 +18,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
@@ -73,9 +75,22 @@ fun BeatlesLogo(
     tint: Color = LocalExtendedThemeColors.current.logoColor,
     backgroundForContrast: Color? = null,
     customIconUri: String = LocalExtendedThemeColors.current.customIconUri,
+    iconStyleDrawableRes: Int? = LocalExtendedThemeColors.current.iconStyleDrawableRes,
     shape: Shape = CircleShape,
     contentDescription: String? = "Beatles Logo",
 ) {
+    if (iconStyleDrawableRes != null) {
+        Image(
+            painter = painterResource(id = iconStyleDrawableRes),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .clip(shape)
+                .scale(1.22f),
+        )
+        return
+    }
+
     if (customIconUri.isNotBlank()) {
         AsyncImage(
             model = customIconUri,
@@ -103,8 +118,8 @@ fun BeatlesLogo(
 }
 
 /**
- * Circular or rounded badge containing the tinted [BeatlesLogo] or the user's custom icon image,
- * with automatic contrast protection against [containerColor].
+ * Circular or rounded badge containing the tinted [BeatlesLogo], the selected HD icon style,
+ * or custom icon image, with automatic contrast protection against [containerColor].
  */
 @Composable
 fun BeatlesLogoBadge(
@@ -115,6 +130,7 @@ fun BeatlesLogoBadge(
     containerColor: Color = Color(0xFF0E131B),
     logoTint: Color = LocalExtendedThemeColors.current.logoColor,
     customIconUri: String = LocalExtendedThemeColors.current.customIconUri,
+    iconStyleDrawableRes: Int? = LocalExtendedThemeColors.current.iconStyleDrawableRes,
     borderWidth: Dp = 1.dp,
     borderColor: Color? = null,
     contentDescription: String? = "Beatles Logo",
@@ -130,7 +146,7 @@ fun BeatlesLogoBadge(
             .clip(shape)
             .background(containerColor)
             .then(
-                if (borderWidth > 0.dp) {
+                if (borderWidth > 0.dp && iconStyleDrawableRes == null) {
                     Modifier.border(borderWidth, resolvedBorder, shape)
                 } else {
                     Modifier
@@ -138,7 +154,17 @@ fun BeatlesLogoBadge(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (customIconUri.isNotBlank()) {
+        if (iconStyleDrawableRes != null) {
+            Image(
+                painter = painterResource(id = iconStyleDrawableRes),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(shape)
+                    .scale(1.22f),
+            )
+        } else if (customIconUri.isNotBlank()) {
             AsyncImage(
                 model = customIconUri,
                 contentDescription = contentDescription,
@@ -152,6 +178,7 @@ fun BeatlesLogoBadge(
                 tint = readableTint,
                 backgroundForContrast = containerColor,
                 customIconUri = "",
+                iconStyleDrawableRes = null,
                 contentDescription = contentDescription,
                 modifier = Modifier.size(size * logoSizeFraction),
             )
@@ -160,9 +187,8 @@ fun BeatlesLogoBadge(
 }
 
 /**
- * Loads an off-screen [Bitmap] of the user's custom icon image (if active) or the Beatles vector logo
- * tinted with the user's active logo color (and contrast-adjusted against [backgroundForContrast])
- * for native Canvas renderers such as PosterNativeRenderer, LyricVideoShareUtils, and Shortcuts.
+ * Loads an off-screen [Bitmap] of the user's selected HD icon style, custom image, or the
+ * Beatles vector logo tinted with the active theme logo color for native Canvas renderers.
  */
 fun loadTintedBeatlesLogoBitmap(
     context: Context,
@@ -171,6 +197,23 @@ fun loadTintedBeatlesLogoBitmap(
     explicitTint: Color? = null,
 ): Bitmap? {
     return runCatching {
+        val activeStyleRes = BeatlesThemeRuntimeState.activeIconDrawableRes
+        if (explicitTint == null && activeStyleRes != null) {
+            val styleDrawable = ContextCompat.getDrawable(context, activeStyleRes)
+            if (styleDrawable != null) {
+                val rawBmp = styleDrawable.toBitmap(432, 432, Bitmap.Config.ARGB_8888)
+                val inset = (rawBmp.width * 0.10f).toInt()
+                val cropped = Bitmap.createBitmap(
+                    rawBmp,
+                    inset,
+                    inset,
+                    (rawBmp.width - inset * 2).coerceAtLeast(1),
+                    (rawBmp.height - inset * 2).coerceAtLeast(1),
+                )
+                return@runCatching createCircularScaledBitmap(cropped, sizePx)
+            }
+        }
+
         val activeCustomUri = BeatlesThemeRuntimeState.customIconUri
         if (explicitTint == null &&
             BeatlesThemeRuntimeState.logoColorMode == LogoColorMode.CUSTOM_IMAGE &&

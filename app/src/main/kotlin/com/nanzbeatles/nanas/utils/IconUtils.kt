@@ -19,6 +19,7 @@ import android.graphics.PorterDuffXfermode
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -31,33 +32,45 @@ import androidx.core.graphics.drawable.toBitmap
 import com.nanzbeatles.nanas.MainActivity
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.ui.component.resolveReadableLogoColor
-import com.nanzbeatles.nanas.ui.theme.colorToHsv
-import com.nanzbeatles.nanas.ui.theme.isMonochromeSeed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.abs
 import kotlin.math.min
 
 enum class LauncherIconAlias(
     val classNameSuffix: String,
     val titleEn: String,
     val titleId: String,
-    val previewColor: Color,
-    val hueCenter: Float?,
+    @DrawableRes val inAppDrawableRes: Int? = null,
+    val isBuiltInDefault: Boolean = false,
 ) {
-    DEFAULT("MainActivityAlias", "Default Adaptive", "Bawaan Adaptif", Color(0xFF14151A), null),
-    STATIC("MainActivityStatic", "Classic Dark", "Klasik Gelap", Color(0xFF0A0B0E), null),
-    LIGHT("MainActivityAliasLight", "Pure Light", "Putih Terang", Color(0xFFF8FAFC), null),
-    GOLD("MainActivityAliasGold", "Beatles Gold", "Emas Beatles", Color(0xFFF59E0B), 40f),
-    ORANGE("MainActivityAliasOrange", "Sunset Orange", "Oranye Senja", Color(0xFFFB923C), 24f),
-    CRIMSON("MainActivityAliasCrimson", "Crimson Red", "Merah Kirmizi", Color(0xFFEF4444), 0f),
-    ROSE("MainActivityAliasRose", "Rose Neon", "Merah Muda", Color(0xFFF43F5E), 348f),
-    PINK("MainActivityAliasPink", "Sakura Pink", "Pink Sakura", Color(0xFFEC4899), 328f),
-    VIOLET("MainActivityAliasViolet", "Royal Violet", "Ungu Royal", Color(0xFF8B5CF6), 262f),
-    BLUE("MainActivityAliasBlue", "Electric Blue", "Biru Elektrik", Color(0xFF1E90FF), 214f),
-    CYAN("MainActivityAliasCyan", "Cyan Pulse", "Sian Cerah", Color(0xFF06B6D4), 188f),
-    EMERALD("MainActivityAliasEmerald", "Emerald Green", "Hijau Zamrud", Color(0xFF10B981), 145f),
+    DEFAULT("MainActivityAlias", "Adaptive Default", "Bawaan Adaptif", null, true),
+    STATIC("MainActivityStatic", "Classic Dark", "Klasik Gelap", null, true),
+    STYLE_01("MainActivityAliasStyle01", "1. Monochrome", "1. Monokrom", R.drawable.ic_beatles_style_01),
+    STYLE_02("MainActivityAliasStyle02", "2. Glassmorphism", "2. Glassmorphism", R.drawable.ic_beatles_style_02),
+    STYLE_03("MainActivityAliasStyle03", "3. Cyberpunk", "3. Cyberpunk", R.drawable.ic_beatles_style_03),
+    STYLE_04("MainActivityAliasStyle04", "4. 3D Clay", "4. 3D Clay", R.drawable.ic_beatles_style_04),
+    STYLE_05("MainActivityAliasStyle05", "5. Neon & Glow", "5. Neon & Glow", R.drawable.ic_beatles_style_05),
+    STYLE_06("MainActivityAliasStyle06", "6. Vintage / Retro", "6. Vintage / Retro", R.drawable.ic_beatles_style_06),
+    STYLE_07("MainActivityAliasStyle07", "7. Chrome / Metallic", "7. Chrome / Metalik", R.drawable.ic_beatles_style_07),
+    STYLE_08("MainActivityAliasStyle08", "8. Playful 2D", "8. Kartun 2D", R.drawable.ic_beatles_style_08),
+    STYLE_09("MainActivityAliasStyle09", "9. Neumorphism", "9. Neumorphism", R.drawable.ic_beatles_style_09),
+    STYLE_10("MainActivityAliasStyle10", "10. Golden / Luxury", "10. Emas Mewah", R.drawable.ic_beatles_style_10),
+    STYLE_11("MainActivityAliasStyle11", "11. Corporate Blue", "11. Biru Korporat", R.drawable.ic_beatles_style_11),
+    STYLE_12("MainActivityAliasStyle12", "12. Material Design", "12. Material Design", R.drawable.ic_beatles_style_12),
+    STYLE_13("MainActivityAliasStyle13", "13. Executive Silver", "13. Perak Eksekutif", R.drawable.ic_beatles_style_13),
+    STYLE_14("MainActivityAliasStyle14", "14. Slate & Gold", "14. Slate & Emas", R.drawable.ic_beatles_style_14),
+    STYLE_15("MainActivityAliasStyle15", "15. Flat Navy & Cream", "15. Navy & Krem", R.drawable.ic_beatles_style_15),
+    ;
+
+    companion object {
+        val custom15Styles: List<LauncherIconAlias> = entries.filter { !it.isBuiltInDefault }
+
+        fun fromPrefValue(value: String?): LauncherIconAlias {
+            if (value.isNullOrBlank()) return DEFAULT
+            return entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: DEFAULT
+        }
+    }
 }
 
 object IconUtils {
@@ -294,61 +307,28 @@ object IconUtils {
         targetColor: Color,
         useDynamicAdaptiveAlias: Boolean = false,
     ): LauncherIconAlias {
-        if (targetColor.isMonochromeSeed()) {
-            return if (targetColor.luminance() > 0.65f && !useDynamicAdaptiveAlias) {
-                LauncherIconAlias.DEFAULT
-            } else if (useDynamicAdaptiveAlias) {
-                LauncherIconAlias.DEFAULT
-            } else {
-                LauncherIconAlias.STATIC
-            }
-        }
-
-        val hsv = colorToHsv(targetColor)
-        val hue = hsv[0]
-        val sat = hsv[1]
-        val value = hsv[2]
-
-        if (sat < 0.14f) {
-            return if (value > 0.78f) LauncherIconAlias.LIGHT else LauncherIconAlias.DEFAULT
-        }
-
-        var bestAlias = LauncherIconAlias.BLUE
-        var bestDist = Float.MAX_VALUE
-        for (candidate in LauncherIconAlias.entries) {
-            val center = candidate.hueCenter ?: continue
-            val rawDiff = abs(hue - center)
-            val circularDist = min(rawDiff, 360f - rawDiff)
-            if (circularDist < bestDist) {
-                bestDist = circularDist
-                bestAlias = candidate
-            }
-        }
-        return bestAlias
+        return if (useDynamicAdaptiveAlias) LauncherIconAlias.DEFAULT else LauncherIconAlias.STATIC
     }
 
     /**
-     * Recovers cleanly back to [LauncherIconAlias.DEFAULT] only if neither [DEFAULT] nor [STATIC]
-     * is currently active (e.g. when upgrading from a build that activated a preset alias).
-     * Never touches PackageManager when standard icons are already active.
+     * Ensures at least one valid [LauncherIconAlias] is enabled (e.g. after upgrading from a build
+     * whose legacy preset alias was removed). Never overrides any active valid icon including [STYLE_01..STYLE_15].
      */
     fun recoverLauncherAliasIfPresetActive(context: Context) {
         runCatching {
             val pm = context.packageManager
             val pkg = context.packageName
-            val defaultComp = ComponentName(pkg, "$pkg.${LauncherIconAlias.DEFAULT.classNameSuffix}")
-            val staticComp = ComponentName(pkg, "$pkg.${LauncherIconAlias.STATIC.classNameSuffix}")
-            val defState = pm.getComponentEnabledSetting(defaultComp)
-            val statState = pm.getComponentEnabledSetting(staticComp)
-            val isDefaultActive = defState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
-                defState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-            val isStaticActive = statState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-
-            if (isDefaultActive || isStaticActive) {
+            val anyKnownActive = LauncherIconAlias.entries.any { alias ->
+                val comp = ComponentName(pkg, "$pkg.${alias.classNameSuffix}")
+                val st = pm.getComponentEnabledSetting(comp)
+                st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                    (alias == LauncherIconAlias.DEFAULT && st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+            }
+            if (anyKnownActive) {
                 return
             }
 
-            // Enable standard round launcher icon first, then disable preset aliases
+            val defaultComp = ComponentName(pkg, "$pkg.${LauncherIconAlias.DEFAULT.classNameSuffix}")
             pm.setComponentEnabledSetting(
                 defaultComp,
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,

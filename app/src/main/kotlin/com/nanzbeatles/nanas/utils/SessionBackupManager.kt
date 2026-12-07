@@ -211,6 +211,15 @@ object SessionBackupManager {
             prefs[com.nanzbeatles.nanas.constants.ThemePaletteStyleKey]?.let { put("themePaletteStyle", it) }
             prefs[com.nanzbeatles.nanas.constants.LogoColorModeKey]?.let { put("logoColorMode", it) }
             prefs[com.nanzbeatles.nanas.constants.CustomLogoColorKey]?.let { put("customLogoColor", it) }
+            prefs[com.nanzbeatles.nanas.constants.StyledThemeIdKey]?.let { put("styledThemeId", it) }
+            prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectEnabledKey]?.let { put("styledThemeEffectEnabled", it) }
+            prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectIntensityKey]?.let { put("styledThemeEffectIntensity", it) }
+            prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectSpeedKey]?.let { put("styledThemeEffectSpeed", it) }
+            prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectMusicOnlyKey]?.let { put("styledThemeEffectMusicOnly", it) }
+            prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectPauseBatteryKey]?.let { put("styledThemeEffectPauseBattery", it) }
+            prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectLowBatteryThresholdKey]?.let { put("styledThemeEffectLowBatteryThreshold", it) }
+            prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectBeatReactKey]?.let { put("styledThemeEffectBeatReact", it) }
+            prefs[com.nanzbeatles.nanas.constants.ActiveLauncherIconAliasKey]?.let { put("activeLauncherIconAlias", it) }
         }
         root.put("themeSettings", themeObj)
 
@@ -500,6 +509,47 @@ object SessionBackupManager {
                 }
                 if (themeObj.has("customLogoColor")) {
                     prefs[com.nanzbeatles.nanas.constants.CustomLogoColorKey] = themeObj.optInt("customLogoColor")
+                }
+                if (themeObj.has("styledThemeId")) {
+                    val restoredId = themeObj.optString("styledThemeId")
+                    prefs[com.nanzbeatles.nanas.constants.StyledThemeIdKey] =
+                        if (com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.isKnownThemeId(restoredId)) {
+                            restoredId
+                        } else {
+                            com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.DEFAULT_THEME_ID
+                        }
+                    prefs[com.nanzbeatles.nanas.constants.StyledThemeMigrationDoneKey] = true
+                    prefs[com.nanzbeatles.nanas.constants.StyledThemeAnnouncementShownKey] = true
+                }
+                if (themeObj.has("styledThemeEffectEnabled")) {
+                    prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectEnabledKey] =
+                        themeObj.optBoolean("styledThemeEffectEnabled", false)
+                }
+                themeObj.optString("styledThemeEffectIntensity")?.takeIf { it.isNotBlank() }?.let {
+                    prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectIntensityKey] = it
+                }
+                themeObj.optString("styledThemeEffectSpeed")?.takeIf { it.isNotBlank() }?.let {
+                    prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectSpeedKey] = it
+                }
+                if (themeObj.has("styledThemeEffectMusicOnly")) {
+                    prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectMusicOnlyKey] =
+                        themeObj.optBoolean("styledThemeEffectMusicOnly", false)
+                }
+                if (themeObj.has("styledThemeEffectPauseBattery")) {
+                    prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectPauseBatteryKey] =
+                        themeObj.optBoolean("styledThemeEffectPauseBattery", true)
+                }
+                if (themeObj.has("styledThemeEffectLowBatteryThreshold")) {
+                    prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectLowBatteryThresholdKey] =
+                        themeObj.optInt("styledThemeEffectLowBatteryThreshold", 20).coerceIn(5, 50)
+                }
+                if (themeObj.has("styledThemeEffectBeatReact")) {
+                    prefs[com.nanzbeatles.nanas.constants.StyledThemeEffectBeatReactKey] =
+                        themeObj.optBoolean("styledThemeEffectBeatReact", false)
+                }
+                themeObj.optString("activeLauncherIconAlias")?.takeIf { it.isNotBlank() }?.let { aliasStr ->
+                    val alias = com.nanzbeatles.nanas.utils.LauncherIconAlias.fromPrefValue(aliasStr)
+                    prefs[com.nanzbeatles.nanas.constants.ActiveLauncherIconAliasKey] = alias.name
                 }
             }
 

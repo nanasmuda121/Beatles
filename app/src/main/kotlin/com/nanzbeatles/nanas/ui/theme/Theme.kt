@@ -60,6 +60,8 @@ data class ThemeSettings(
     val logoColorMode: LogoColorMode = LogoColorMode.FOLLOW_THEME,
     val logoColor: Color = DefaultThemeColor,
     val customIconUri: String = "",
+    val iconStyleDrawableRes: Int? = null,
+    val styledThemeId: String = com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.DEFAULT_THEME_ID,
     val visualStyle: String = "LIQUID_GLASS",
 )
 
@@ -85,6 +87,7 @@ data class ExtendedThemeColors(
     val logoColor: Color,
     val onLogoContainer: Color,
     val customIconUri: String = "",
+    val iconStyleDrawableRes: Int? = null,
 )
 
 /**
@@ -100,21 +103,19 @@ object BeatlesThemeRuntimeState {
 
     var customIconUri: String by mutableStateOf("")
 
+    var activeIconDrawableRes: Int? by mutableStateOf(null)
+
     var activeSeedColor: Color by mutableStateOf(DefaultThemeColor)
 
     var activePrimaryColor: Color by mutableStateOf(Color.White)
 }
 
-/**
- * Provides the active visual theme style across the app:
- * - "LIQUID_GLASS": 3D Crystal-Clear ("Bening") Liquid Glass with water-lens refraction.
- * - "EDITORIAL": Swiss Magazine / Vinyl Editorial aesthetic with Space Grotesk display typography,
- *   warm paper/carbon surfaces, and crisp architectural hairline borders.
- */
 val LocalAppVisualStyle = staticCompositionLocalOf { "LIQUID_GLASS" }
 val LocalSoftLightMode = staticCompositionLocalOf { true }
 val LocalThemeSettings = staticCompositionLocalOf { ThemeSettings() }
 val LocalResolvedFonts = staticCompositionLocalOf { com.nanzbeatles.nanas.font.ResolvedFontsState() }
+val LocalActiveStyledTheme = staticCompositionLocalOf { com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.StarRail }
+val LocalStyledThemeEffectEnabled = staticCompositionLocalOf { false }
 val LocalExtendedThemeColors = staticCompositionLocalOf {
     ExtendedThemeColors(
         glassTint = Color(0xFF14151A),
@@ -153,6 +154,9 @@ fun NanzBeatlesTheme(
     logoColorMode: LogoColorMode = LogoColorMode.FOLLOW_THEME,
     customLogoColor: Color = DefaultThemeColor,
     customIconUri: String = "",
+    iconStyleDrawableRes: Int? = null,
+    styledThemeId: String = com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.DEFAULT_THEME_ID,
+    styledThemeEffectEnabled: Boolean = false,
     selectedFont: String = "OUTFIT",
     fontScale: Float = 1f,
     fontBoldness: Float = 0f,
@@ -160,12 +164,20 @@ fun NanzBeatlesTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val styledTheme = remember(styledThemeId) {
+        com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.findById(styledThemeId)
+    }
+    val effectiveDark = remember(styledTheme, systemDark, darkTheme) {
+        styledTheme.resolveUseDark(systemIsDark = systemDark, userPrefDark = darkTheme)
+    }
+    val isLegacyKlasik = styledTheme.id == com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.LEGACY_THEME_ID
 
-    // If Material You (Android 12+) is enabled, derive effective seed from the OS dynamic scheme
-    val systemMaterialYouSeed = remember(useDynamicColor, darkTheme, context) {
-        if (useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    // If Material You (Android 12+) is enabled inside Klasik fallback, derive effective seed from OS dynamic scheme
+    val systemMaterialYouSeed = remember(isLegacyKlasik, useDynamicColor, effectiveDark, context) {
+        if (isLegacyKlasik && useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
-                val sysScheme = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                val sysScheme = if (effectiveDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                 sysScheme.primary
             }.getOrNull()
         } else {
@@ -173,8 +185,16 @@ fun NanzBeatlesTheme(
         }
     }
 
-    val rawTargetSeed = systemMaterialYouSeed ?: themeColor
-    val forceMonochrome = paletteStyle == ThemePaletteStyle.MONOCHROME
+    val rawTargetSeed = if (isLegacyKlasik) {
+        systemMaterialYouSeed ?: themeColor
+    } else {
+        styledTheme.resolvePalette(effectiveDark).primaryColor
+    }
+    val forceMonochrome = if (isLegacyKlasik) {
+        paletteStyle == ThemePaletteStyle.MONOCHROME
+    } else {
+        styledTheme.isMonochrome
+    }
     val clampedSeed = remember(rawTargetSeed, forceMonochrome) {
         clampExtremeSeedColor(rawTargetSeed, isMonochromePalette = forceMonochrome)
     }
@@ -205,23 +225,36 @@ fun NanzBeatlesTheme(
         } else {
             animatedSeedColor
         },
-        isDark = darkTheme,
+        isDark = effectiveDark,
         specVersion = ColorSpec.SpecVersion.SPEC_2025,
         style = kolorPaletteStyle
     )
 
+    val activeStyledPalette = remember(styledTheme, effectiveDark) {
+        styledTheme.resolvePalette(effectiveDark)
+    }
+
     val colorScheme = remember(
+        isLegacyKlasik,
+        styledTheme,
+        activeStyledPalette,
         baseColorScheme,
         pureBlack,
-        darkTheme,
+        effectiveDark,
         softLight,
         isMonochrome,
         animatedSeedColor,
         isEditorial,
         paletteStyle,
     ) {
+        if (!isLegacyKlasik) {
+            return@remember activeStyledPalette.toMaterialColorScheme(
+                pureBlack = pureBlack,
+                editorial = isEditorial,
+            )
+        }
         val vibrantPrimary = if (isMonochrome) {
-            if (darkTheme) {
+            if (effectiveDark) {
                 if (isEditorial) Color(0xFFF5F2EB) else Color.White
             } else {
                 if (isEditorial) Color(0xFF18181A) else Color(0xFF15181F)
@@ -229,7 +262,7 @@ fun NanzBeatlesTheme(
         } else if (paletteStyle == ThemePaletteStyle.TONAL) {
             baseColorScheme.primary
         } else {
-            if (darkTheme) {
+            if (effectiveDark) {
                 if (animatedSeedColor.luminance() < 0.38f) {
                     lerp(animatedSeedColor, Color.White, 0.36f)
                 } else {
@@ -245,7 +278,7 @@ fun NanzBeatlesTheme(
         }
 
         val isTonalStyle = paletteStyle == ThemePaletteStyle.TONAL
-        val rawScheme = if (!darkTheme) {
+        val rawScheme = if (!effectiveDark) {
             if (isEditorial) {
                 // TEMA CERAH + EDITORIAL (Cerah Lembut #E5E1D8 atau Kertas Hangat #F6F3EC)
                 val basePaperBg = if (softLight) Color(0xFFE5E1D8) else Color(0xFFF6F3EC)
@@ -463,12 +496,11 @@ fun NanzBeatlesTheme(
         rawScheme.enforceWcagContrast()
     }
 
-    // Resolve logo color (either follow theme primary or custom logo color)
-    val targetLogoColor = remember(logoColorMode, customLogoColor, colorScheme.primary, isMonochrome, darkTheme) {
-        when (logoColorMode) {
-            LogoColorMode.FOLLOW_THEME -> colorScheme.primary
-            LogoColorMode.CUSTOM -> customLogoColor
-            LogoColorMode.CUSTOM_IMAGE -> colorScheme.primary
+    val targetLogoColor = remember(isLegacyKlasik, logoColorMode, customLogoColor, colorScheme.primary) {
+        when {
+            !isLegacyKlasik -> colorScheme.primary
+            logoColorMode == LogoColorMode.CUSTOM -> customLogoColor
+            else -> colorScheme.primary
         }
     }
 
@@ -478,39 +510,51 @@ fun NanzBeatlesTheme(
         label = "animatedBeatlesLogoColor"
     )
 
-    val effectiveCustomIconUri = remember(logoColorMode, customIconUri) {
-        if (logoColorMode == LogoColorMode.CUSTOM_IMAGE && customIconUri.isNotBlank()) {
+    val effectiveCustomIconUri = remember(logoColorMode, customIconUri, iconStyleDrawableRes) {
+        if (iconStyleDrawableRes == null && logoColorMode == LogoColorMode.CUSTOM_IMAGE && customIconUri.isNotBlank()) {
             customIconUri
         } else {
             ""
         }
     }
 
-    val extendedColors = remember(colorScheme, animatedLogoColor, isMonochrome, darkTheme, isEditorial, pureBlack, softLight, effectiveCustomIconUri) {
-        val glassAccentColor = if (isMonochrome) {
-            if (isEditorial) colorScheme.primary else Color(0xFF1E90FF)
+    val extendedColors = remember(
+        colorScheme,
+        activeStyledPalette,
+        animatedLogoColor,
+        isMonochrome,
+        effectiveDark,
+        isEditorial,
+        pureBlack,
+        softLight,
+        effectiveCustomIconUri,
+        iconStyleDrawableRes,
+    ) {
+        val glassAccentColor = if (isMonochrome && !isEditorial && styledTheme.id == com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.LEGACY_THEME_ID) {
+            Color(0xFF1E90FF)
         } else {
             colorScheme.primary
         }
         val onGlassAccentColor = onColorFor(glassAccentColor)
-        val successColor = if (darkTheme) Color(0xFF34D399) else Color(0xFF059669)
-        val warningColor = if (darkTheme) Color(0xFFFBBF24) else Color(0xFFD97706)
+        val successColor = if (effectiveDark) Color(0xFF34D399) else Color(0xFF059669)
+        val warningColor = if (effectiveDark) Color(0xFFFBBF24) else Color(0xFFD97706)
         val activeLyric = ensureContrast(
             foreground = if (isMonochrome) Color.White else lerp(Color.White, colorScheme.primary, 0.34f),
             background = Color(0xFF0D0E12),
             minContrast = WCAG_MIN_CONTRAST_NORMAL_TEXT,
         )
         val streakColor = if (isMonochrome) Color(0xFFFF6D00) else lerp(Color(0xFFFF6D00), colorScheme.primary, 0.40f)
+        val baseGlassTint = activeStyledPalette.glassTintHex?.let(::Color) ?: if (effectiveDark) {
+            val baseDarkGlass = if (pureBlack) Color(0xFF090B10) else Color(0xFF10151F)
+            lerp(baseDarkGlass, colorScheme.primary, if (isMonochrome) 0f else 0.22f)
+        } else {
+            val baseLightGlass = if (softLight) Color(0xFFEDF0F6) else Color(0xFFF7F9FD)
+            lerp(baseLightGlass, colorScheme.primary, if (isMonochrome) 0f else 0.16f)
+        }
 
         ExtendedThemeColors(
-            glassTint = if (darkTheme) {
-                val baseDarkGlass = if (pureBlack) Color(0xFF090B10) else Color(0xFF10151F)
-                lerp(baseDarkGlass, colorScheme.primary, if (isMonochrome) 0f else 0.22f)
-            } else {
-                val baseLightGlass = if (softLight) Color(0xFFEDF0F6) else Color(0xFFF7F9FD)
-                lerp(baseLightGlass, colorScheme.primary, if (isMonochrome) 0f else 0.16f)
-            },
-            glassBorder = if (darkTheme) {
+            glassTint = baseGlassTint,
+            glassBorder = if (effectiveDark) {
                 lerp(Color.White, colorScheme.primary, if (isMonochrome) 0f else 0.55f).copy(alpha = 0.28f)
             } else {
                 lerp(Color(0xFF1C222D), colorScheme.primary, if (isMonochrome) 0f else 0.55f).copy(alpha = 0.18f)
@@ -529,11 +573,12 @@ fun NanzBeatlesTheme(
             logoColor = animatedLogoColor,
             onLogoContainer = onColorFor(animatedLogoColor),
             customIconUri = effectiveCustomIconUri,
+            iconStyleDrawableRes = iconStyleDrawableRes,
         )
     }
 
     val themeSettingsSnapshot = remember(
-        darkTheme,
+        effectiveDark,
         pureBlack,
         softLight,
         clampedSeed,
@@ -542,10 +587,12 @@ fun NanzBeatlesTheme(
         logoColorMode,
         animatedLogoColor,
         effectiveCustomIconUri,
+        iconStyleDrawableRes,
+        styledTheme.id,
         visualStyle,
     ) {
         ThemeSettings(
-            darkTheme = darkTheme,
+            darkTheme = effectiveDark,
             pureBlack = pureBlack,
             softLight = softLight,
             seedColor = clampedSeed,
@@ -554,6 +601,8 @@ fun NanzBeatlesTheme(
             logoColorMode = logoColorMode,
             logoColor = animatedLogoColor,
             customIconUri = effectiveCustomIconUri,
+            iconStyleDrawableRes = iconStyleDrawableRes,
+            styledThemeId = styledTheme.id,
             visualStyle = visualStyle,
         )
     }
@@ -563,6 +612,7 @@ fun NanzBeatlesTheme(
         BeatlesThemeRuntimeState.logoColorMode = logoColorMode
         BeatlesThemeRuntimeState.customLogoColor = customLogoColor
         BeatlesThemeRuntimeState.customIconUri = effectiveCustomIconUri
+        BeatlesThemeRuntimeState.activeIconDrawableRes = iconStyleDrawableRes
         BeatlesThemeRuntimeState.activeSeedColor = clampedSeed
         BeatlesThemeRuntimeState.activePrimaryColor = colorScheme.primary
     }
@@ -612,6 +662,8 @@ fun NanzBeatlesTheme(
         LocalThemeSettings provides themeSettingsSnapshot,
         LocalExtendedThemeColors provides extendedColors,
         LocalResolvedFonts provides resolvedFonts,
+        LocalActiveStyledTheme provides styledTheme,
+        LocalStyledThemeEffectEnabled provides (styledThemeEffectEnabled && styledTheme.supportsEffect()),
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -632,6 +684,9 @@ fun AuraMusicTheme(
     logoColorMode: LogoColorMode = LogoColorMode.FOLLOW_THEME,
     customLogoColor: Color = DefaultThemeColor,
     customIconUri: String = "",
+    iconStyleDrawableRes: Int? = null,
+    styledThemeId: String = com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.DEFAULT_THEME_ID,
+    styledThemeEffectEnabled: Boolean = false,
     selectedFont: String = "OUTFIT",
     fontScale: Float = 1f,
     fontBoldness: Float = 0f,
@@ -647,6 +702,9 @@ fun AuraMusicTheme(
     logoColorMode = logoColorMode,
     customLogoColor = customLogoColor,
     customIconUri = customIconUri,
+    iconStyleDrawableRes = iconStyleDrawableRes,
+    styledThemeId = styledThemeId,
+    styledThemeEffectEnabled = styledThemeEffectEnabled,
     selectedFont = selectedFont,
     fontScale = fontScale,
     fontBoldness = fontBoldness,

@@ -1,32 +1,26 @@
 /**
  * NanzBeatles Project (C) 2026
+ *
+ * Styled Theme Gallery ("Tema Bergaya"), Effect Controls, and 15 HD Beatles Icons Screen.
+ * Replaces freeform custom seed/logo color picking with curated WCAG-verified themes,
+ * optional battery-safe procedural particle effects, and 15 cropped HD Beatles icons.
  */
 
 package com.nanzbeatles.nanas.ui.screens.settings
 
-import android.app.Activity
 import android.content.res.Configuration
 import android.os.Build
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -47,31 +40,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,71 +63,58 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.datastore.preferences.core.edit
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
-import coil3.imageLoader
-import coil3.request.CachePolicy
-import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.toBitmap
 import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.constants.ActiveLauncherIconAliasKey
 import com.nanzbeatles.nanas.constants.AppVisualStyle
 import com.nanzbeatles.nanas.constants.AppVisualStyleKey
-import com.nanzbeatles.nanas.constants.CustomAppIconUriKey
-import com.nanzbeatles.nanas.constants.CustomLogoColorKey
 import com.nanzbeatles.nanas.constants.DarkModeKey
 import com.nanzbeatles.nanas.constants.DynamicIslandTheme
 import com.nanzbeatles.nanas.constants.DynamicIslandThemeKey
-import com.nanzbeatles.nanas.constants.DynamicThemeKey
+import com.nanzbeatles.nanas.constants.EnableDynamicIconKey
 import com.nanzbeatles.nanas.constants.LiquidGlassApplyNavBarKey
 import com.nanzbeatles.nanas.constants.LiquidGlassApplyPlayerKey
 import com.nanzbeatles.nanas.constants.LiquidGlassEffectKey
-import com.nanzbeatles.nanas.constants.LogoColorMode
-import com.nanzbeatles.nanas.constants.LogoColorModeKey
 import com.nanzbeatles.nanas.constants.PureBlackKey
 import com.nanzbeatles.nanas.constants.PureBlackMiniPlayerKey
-import com.nanzbeatles.nanas.constants.SelectedThemeColorKey
 import com.nanzbeatles.nanas.constants.SoftLightModeKey
-import com.nanzbeatles.nanas.constants.SyncHomeLauncherIconKey
-import com.nanzbeatles.nanas.constants.ActiveLauncherIconAliasKey
-import com.nanzbeatles.nanas.constants.ThemePaletteStyle
-import com.nanzbeatles.nanas.constants.ThemePaletteStyleKey
-import com.nanzbeatles.nanas.constants.UseMaterialYouKey
+import com.nanzbeatles.nanas.constants.StyledThemeEffectBeatReactKey
+import com.nanzbeatles.nanas.constants.StyledThemeEffectEnabledKey
+import com.nanzbeatles.nanas.constants.StyledThemeEffectIntensityKey
+import com.nanzbeatles.nanas.constants.StyledThemeEffectMusicOnlyKey
+import com.nanzbeatles.nanas.constants.StyledThemeEffectPauseBatteryKey
+import com.nanzbeatles.nanas.constants.StyledThemeEffectSpeedKey
+import com.nanzbeatles.nanas.constants.StyledThemeIdKey
 import com.nanzbeatles.nanas.ui.component.BeatlesLogo
 import com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge
-import com.nanzbeatles.nanas.ui.theme.AuraMusicTheme
-import com.nanzbeatles.nanas.ui.theme.DefaultThemeColor
-import com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors
-import com.nanzbeatles.nanas.ui.theme.colorToHexString
-import com.nanzbeatles.nanas.ui.theme.colorToHsv
 import com.nanzbeatles.nanas.ui.theme.contrastRatio
-import com.nanzbeatles.nanas.ui.theme.extractThemeColor
-import com.nanzbeatles.nanas.ui.theme.hsvToColor
-import com.nanzbeatles.nanas.ui.theme.onColorFor
-import com.nanzbeatles.nanas.ui.theme.parseHexColor
+import com.nanzbeatles.nanas.ui.theme.styled.EffectIntensity
+import com.nanzbeatles.nanas.ui.theme.styled.EffectSpeed
+import com.nanzbeatles.nanas.ui.theme.styled.ThemeAppearanceMode
+import com.nanzbeatles.nanas.ui.theme.styled.ThemeBackdropLayer
+import com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog
+import com.nanzbeatles.nanas.ui.theme.styled.ThemeEffectCanvas
+import com.nanzbeatles.nanas.ui.theme.styled.ThemeSpec
+import com.nanzbeatles.nanas.ui.theme.styled.ThemeStateManager
 import com.nanzbeatles.nanas.ui.utils.frostedGlassSurface
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.utils.IconUtils
@@ -151,31 +122,7 @@ import com.nanzbeatles.nanas.utils.LauncherIconAlias
 import com.nanzbeatles.nanas.utils.dataStore
 import com.nanzbeatles.nanas.utils.rememberEnumPreference
 import com.nanzbeatles.nanas.utils.rememberPreference
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
-
-data class ThemeColorPreset(
-    val nameEn: String,
-    val nameId: String,
-    val color: Color,
-)
-
-val CuratedThemeColorPresets = listOf(
-    ThemeColorPreset("Default Mono", "Bawaan Mono", DefaultThemeColor),
-    ThemeColorPreset("Beatles Gold", "Emas Beatles", Color(0xFFF59E0B)),
-    ThemeColorPreset("Electric Blue", "Biru Elektrik", Color(0xFF1E90FF)),
-    ThemeColorPreset("Emerald", "Zamrud", Color(0xFF10B981)),
-    ThemeColorPreset("Rose Neon", "Merah Muda", Color(0xFFF43F5E)),
-    ThemeColorPreset("Royal Violet", "Ungu Royal", Color(0xFF8B5CF6)),
-    ThemeColorPreset("Cyan Pulse", "Sian Cerah", Color(0xFF06B6D4)),
-    ThemeColorPreset("Sunset Orange", "Oranye Senja", Color(0xFFFB923C)),
-    ThemeColorPreset("Crimson Red", "Merah Kirmizi", Color(0xFFEF4444)),
-    ThemeColorPreset("Lime Punch", "Hijau Limau", Color(0xFF84CC16)),
-    ThemeColorPreset("Sakura Pink", "Pink Sakura", Color(0xFFEC4899)),
-    ThemeColorPreset("Indigo Deep", "Indigo", Color(0xFF6366F1)),
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -184,100 +131,62 @@ fun ThemeScreen(
 ) {
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current
-    val mediaMetadata by (playerConnection?.mediaMetadata ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsState()
+    val mediaMetadata by (playerConnection?.mediaMetadata
+        ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsState()
+    val coroutineScope = rememberCoroutineScope()
+
+    val (styledThemeId, _) = rememberPreference(
+        StyledThemeIdKey,
+        defaultValue = ThemeCatalog.DEFAULT_THEME_ID,
+    )
+    val (effectEnabled, onEffectEnabledChange) = rememberPreference(
+        StyledThemeEffectEnabledKey,
+        defaultValue = false,
+    )
+    val (intensityPref, onIntensityPrefChange) = rememberPreference(
+        StyledThemeEffectIntensityKey,
+        defaultValue = EffectIntensity.MEDIUM.name,
+    )
+    val (speedPref, onSpeedPrefChange) = rememberPreference(
+        StyledThemeEffectSpeedKey,
+        defaultValue = EffectSpeed.NORMAL.name,
+    )
+    val (musicOnly, onMusicOnlyChange) = rememberPreference(
+        StyledThemeEffectMusicOnlyKey,
+        defaultValue = false,
+    )
+    val (pauseBattery, onPauseBatteryChange) = rememberPreference(
+        StyledThemeEffectPauseBatteryKey,
+        defaultValue = true,
+    )
+    val (beatReact, onBeatReactChange) = rememberPreference(
+        StyledThemeEffectBeatReactKey,
+        defaultValue = false,
+    )
 
     val (darkMode, onDarkModeChange) = rememberEnumPreference(DarkModeKey, DarkMode.ON)
-    val (visualStyle, _) = rememberEnumPreference(
-        AppVisualStyleKey,
-        AppVisualStyle.LIQUID_GLASS
-    )
-    val (pureBlack, onPureBlackChange) = rememberPreference(PureBlackKey, defaultValue = true)
-    val (selectedThemeColorInt, onSelectedThemeColorChange) = rememberPreference(
-        SelectedThemeColorKey,
-        DefaultThemeColor.toArgb()
-    )
-    val (dynamicTheme, onDynamicThemeChange) = rememberPreference(DynamicThemeKey, defaultValue = false)
-    val (useMaterialYou, onUseMaterialYouChange) = rememberPreference(UseMaterialYouKey, defaultValue = false)
-    val (paletteStyle, onPaletteStyleChange) = rememberEnumPreference(
-        ThemePaletteStyleKey,
-        ThemePaletteStyle.VIBRANT
-    )
-    val (logoColorMode, onLogoColorModeChange) = rememberEnumPreference(
-        LogoColorModeKey,
-        LogoColorMode.FOLLOW_THEME
-    )
-    val (customLogoColorInt, onCustomLogoColorChange) = rememberPreference(
-        CustomLogoColorKey,
-        DefaultThemeColor.toArgb()
-    )
-    val (customAppIconUri, onCustomAppIconUriChange) = rememberPreference(
-        CustomAppIconUriKey,
-        defaultValue = ""
-    )
-    val (softLightMode, _) = rememberPreference(
-        SoftLightModeKey,
-        defaultValue = true
+    val (pureBlack, onPureBlackChange) = rememberPreference(PureBlackKey, defaultValue = false)
+    val (visualStyle, _) = rememberEnumPreference(AppVisualStyleKey, AppVisualStyle.LIQUID_GLASS)
+    val (activeIconPref, _) = rememberPreference(
+        ActiveLauncherIconAliasKey,
+        defaultValue = LauncherIconAlias.DEFAULT.name,
     )
 
-    val selectedSeedColor = remember(selectedThemeColorInt) { Color(selectedThemeColorInt) }
-    val customLogoColor = remember(customLogoColorInt) { Color(customLogoColorInt) }
+    val activeTheme = remember(styledThemeId) { ThemeCatalog.findById(styledThemeId) }
+    val activeIntensity = remember(intensityPref) { EffectIntensity.fromPref(intensityPref) }
+    val activeSpeed = remember(speedPref) { EffectSpeed.fromPref(speedPref) }
+    val activeIconAlias = remember(activeIconPref) { LauncherIconAlias.fromPrefValue(activeIconPref) }
 
-    val coroutineScope = rememberCoroutineScope()
-    val isSystemInDarkTheme = isSystemInDarkTheme()
-    val isDarkSelected = if (darkMode == DarkMode.AUTO) isSystemInDarkTheme else darkMode == DarkMode.ON
+    val systemDark = isSystemInDarkTheme()
+    val userPrefDark = if (darkMode == DarkMode.AUTO) systemDark else darkMode == DarkMode.ON
+    val effectiveDark = activeTheme.resolveUseDark(systemDark, userPrefDark)
 
-    val pickCustomIconLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            coroutineScope.launch {
-                val savedUri = IconUtils.saveCustomAppIconFromUri(context, uri)
-                if (savedUri != null) {
-                    onCustomAppIconUriChange(savedUri)
-                    onLogoColorModeChange(LogoColorMode.CUSTOM_IMAGE)
-                    Toast.makeText(
-                        context,
-                        AppLocaleManager.localized(
-                            "Custom icon image applied across the app!",
-                            "Gambar icon kustom berhasil diterapkan di seluruh aplikasi!"
-                        ),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    Toast.makeText(
-                        context,
-                        AppLocaleManager.localized(
-                            "Failed to load selected image",
-                            "Gagal memuat gambar yang dipilih"
-                        ),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
+    var previewModalTheme by remember { mutableStateOf<ThemeSpec?>(null) }
+
+    val selectTheme: (ThemeSpec) -> Unit = { spec ->
+        coroutineScope.launch {
+            ThemeStateManager.selectTheme(context, spec.id)
         }
-    }
-
-    val launchPickCustomIcon: () -> Unit = {
-        IconUtils.suppressNextBackgroundFlush = true
-        pickCustomIconLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
-    }
-
-    val clearCustomIcon: () -> Unit = {
-        IconUtils.clearCustomAppIcon(context)
-        onCustomAppIconUriChange("")
-        if (logoColorMode == LogoColorMode.CUSTOM_IMAGE) {
-            onLogoColorModeChange(LogoColorMode.FOLLOW_THEME)
-        }
-        Toast.makeText(
-            context,
-            AppLocaleManager.localized(
-                "Custom icon removed, restored to Beatles vector logo",
-                "Gambar kustom dihapus, kembali ke logo vektor Beatles"
-            ),
-            Toast.LENGTH_SHORT
-        ).show()
     }
 
     val selectVisualStyle: (AppVisualStyle) -> Unit = { style ->
@@ -293,106 +202,41 @@ fun ThemeScreen(
         }
     }
 
-    // Notice: Switching dark/light/system modes preserves SelectedThemeColorKey!
-    val selectBlackTheme: () -> Unit = {
+    val selectIconAlias: (LauncherIconAlias) -> Unit = { alias ->
         coroutineScope.launch {
             context.dataStore.edit { prefs ->
-                prefs[DarkModeKey] = DarkMode.ON.name
-                prefs[PureBlackKey] = true
-                prefs[PureBlackMiniPlayerKey] = true
+                prefs[ActiveLauncherIconAliasKey] = alias.name
+                if (alias == LauncherIconAlias.DEFAULT) {
+                    prefs[EnableDynamicIconKey] = true
+                } else if (alias == LauncherIconAlias.STATIC) {
+                    prefs[EnableDynamicIconKey] = false
+                }
             }
-        }
-    }
-
-    val selectSoftLightTheme: () -> Unit = {
-        coroutineScope.launch {
-            context.dataStore.edit { prefs ->
-                prefs[DarkModeKey] = DarkMode.OFF.name
-                prefs[SoftLightModeKey] = true
-                prefs[PureBlackKey] = false
-                prefs[PureBlackMiniPlayerKey] = false
-            }
-        }
-    }
-
-    val selectWhiteTheme: () -> Unit = {
-        coroutineScope.launch {
-            context.dataStore.edit { prefs ->
-                prefs[DarkModeKey] = DarkMode.OFF.name
-                prefs[SoftLightModeKey] = false
-                prefs[PureBlackKey] = false
-                prefs[PureBlackMiniPlayerKey] = false
-            }
-        }
-    }
-
-    val selectSystemTheme: () -> Unit = {
-        coroutineScope.launch {
-            context.dataStore.edit { prefs ->
-                prefs[DarkModeKey] = DarkMode.AUTO.name
-            }
-        }
-    }
-
-    val resetToDefaultTheme: () -> Unit = {
-        coroutineScope.launch {
-            IconUtils.clearCustomAppIcon(context)
-            context.dataStore.edit { prefs ->
-                prefs[SelectedThemeColorKey] = DefaultThemeColor.toArgb()
-                prefs[UseMaterialYouKey] = false
-                prefs[DynamicThemeKey] = false
-                prefs[ThemePaletteStyleKey] = ThemePaletteStyle.VIBRANT.name
-                prefs[LogoColorModeKey] = LogoColorMode.FOLLOW_THEME.name
-                prefs[CustomLogoColorKey] = DefaultThemeColor.toArgb()
-                prefs[CustomAppIconUriKey] = ""
-                prefs[SyncHomeLauncherIconKey] = false
-                prefs[ActiveLauncherIconAliasKey] = LauncherIconAlias.DEFAULT.name
-            }
+            IconUtils.scheduleLauncherIconAlias(context, alias)
             Toast.makeText(
                 context,
                 AppLocaleManager.localized(
-                    "Theme & logo colors reset to default",
-                    "Warna tema & logo dikembalikan ke bawaan"
+                    "\"${alias.titleEn}\" applied in-app now & Home icon updates on exit",
+                    "\"${alias.titleId}\" diterapkan di app & ikon Home berubah saat keluar"
                 ),
                 Toast.LENGTH_SHORT
             ).show()
         }
     }
 
-    var extractedAlbumColor by remember { mutableStateOf<Color?>(null) }
-
-    LaunchedEffect(mediaMetadata?.thumbnailUrl) {
-        val url = mediaMetadata?.thumbnailUrl
-        if (url != null) {
-            withContext(Dispatchers.IO) {
-                try {
-                    val result = context.imageLoader.execute(
-                        ImageRequest.Builder(context)
-                            .data(url)
-                            .allowHardware(false)
-                            .memoryCachePolicy(CachePolicy.ENABLED)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .build()
-                    )
-                    extractedAlbumColor = result.image?.toBitmap()?.extractThemeColor()
-                } catch (_: Exception) {
-                    extractedAlbumColor = null
-                }
-            }
-        } else {
-            extractedAlbumColor = null
+    val resetAllToDefault: () -> Unit = {
+        coroutineScope.launch {
+            ThemeStateManager.resetThemeAndEffectsToDefault(context)
+            Toast.makeText(
+                context,
+                AppLocaleManager.localized(
+                    "Reset to Star Rail (Effects OFF) & Default Icon",
+                    "Direset ke Star Rail (Efek Nonaktif) & Ikon Bawaan"
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
-
-    val effectivePreviewColor by animateColorAsState(
-        targetValue = if (dynamicTheme && extractedAlbumColor != null) {
-            extractedAlbumColor!!
-        } else {
-            selectedSeedColor
-        },
-        animationSpec = tween(280),
-        label = "effectivePreviewColor"
-    )
 
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -408,21 +252,22 @@ fun ThemeScreen(
             title = {
                 Column {
                     Text(
-                        text = AppLocaleManager.localized("Appearance & Colors", "Tampilan & Warna"),
+                        text = AppLocaleManager.localized("Styled Themes & Icons", "Tema Bergaya & Ikon"),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${visualStyle.title} • ${
-                            when {
-                                darkMode == DarkMode.AUTO -> AppLocaleManager.localized("System", "Sistem")
-                                isDarkSelected -> if (pureBlack) "AMOLED" else AppLocaleManager.localized("Dark", "Gelap")
-                                softLightMode -> AppLocaleManager.localized("Soft Light", "Cerah Lembut")
-                                else -> AppLocaleManager.localized("White", "Putih")
+                        text = "${AppLocaleManager.localized(activeTheme.nameEn, activeTheme.nameId)} • ${
+                            if (effectEnabled && activeTheme.supportsEffect()) {
+                                AppLocaleManager.localized("Effects ON", "Efek Aktif")
+                            } else {
+                                AppLocaleManager.localized("Colors Only", "Warna Saja")
                             }
-                        } • ${colorToHexString(effectivePreviewColor)}",
+                        }",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             },
@@ -440,459 +285,238 @@ fun ThemeScreen(
             },
             actions = {
                 TextButton(
-                    onClick = resetToDefaultTheme,
+                    onClick = resetAllToDefault,
                     modifier = Modifier.testTag("theme_reset_default_button")
                 ) {
                     Text(
-                        text = AppLocaleManager.localized("Reset", "Reset Bawaan"),
+                        text = AppLocaleManager.localized("Reset", "Reset"),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Transparent
-            )
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         )
 
-        if (isLandscape) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(0.38f)
-                        .fillMaxHeight()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.85f)
-                            .heightIn(max = 320.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        ThemeMockupPortrait(
-                            isDark = isDarkSelected,
-                            pureBlack = pureBlack,
-                            softLight = softLightMode,
-                            visualStyle = visualStyle,
-                            themeColor = effectivePreviewColor,
-                            useMaterialYou = useMaterialYou,
-                            paletteStyle = paletteStyle,
-                            logoColorMode = logoColorMode,
-                            customLogoColor = customLogoColor,
-                            customIconUri = customAppIconUri,
-                        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 140.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // 1. Live active theme + WCAG ratio summary card
+            ActiveThemeSummaryCard(
+                activeTheme = activeTheme,
+                effectEnabled = effectEnabled,
+                visualStyle = visualStyle,
+                activeIconAlias = activeIconAlias,
+                onPreviewClick = {
+                    if (activeTheme.supportsEffect()) {
+                        previewModalTheme = activeTheme
                     }
-                }
+                },
+            )
 
-                Column(
-                    modifier = Modifier
-                        .weight(0.62f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    LiveInteractivePreviewCard(
-                        songTitle = mediaMetadata?.title ?: "Here Comes The Sun",
-                        songArtist = mediaMetadata?.artists?.joinToString { it.name } ?: "The Beatles",
-                        thumbnailUrl = mediaMetadata?.thumbnailUrl,
-                    )
+            // 2. Styled Themes Grid Gallery (2 cols portrait, 3 cols landscape; max 1 mini animation active!)
+            ThemeGalleryGridSection(
+                themes = ThemeCatalog.allThemes,
+                activeThemeId = activeTheme.id,
+                columns = if (isLandscape) 3 else 2,
+                userPrefDark = userPrefDark,
+                effectEnabled = effectEnabled,
+                onSelectTheme = selectTheme,
+                onPreviewEffect = { spec -> previewModalTheme = spec },
+            )
 
-                    BlackWhiteThemeSelectorCard(
-                        darkMode = darkMode,
-                        isDarkSelected = isDarkSelected,
-                        isSoftLightSelected = !isDarkSelected && softLightMode,
-                        pureBlack = pureBlack,
-                        onPureBlackChange = { enabled ->
-                            onPureBlackChange(enabled)
-                        },
-                        onSelectBlack = selectBlackTheme,
-                        onSelectSoftLight = selectSoftLightTheme,
-                        onSelectWhite = selectWhiteTheme,
-                        onSelectSystem = selectSystemTheme,
-                    )
+            // 3. Background Particle Effect Controls (Default OFF)
+            ThemeEffectControlsCard(
+                activeTheme = activeTheme,
+                effectEnabled = effectEnabled,
+                onEffectEnabledChange = onEffectEnabledChange,
+                intensity = activeIntensity,
+                onIntensityChange = { onIntensityPrefChange(it.name) },
+                speed = activeSpeed,
+                onSpeedChange = { onSpeedPrefChange(it.name) },
+                musicOnly = musicOnly,
+                onMusicOnlyChange = onMusicOnlyChange,
+                pauseBattery = pauseBattery,
+                onPauseBatteryChange = onPauseBatteryChange,
+                beatReact = beatReact,
+                onBeatReactChange = onBeatReactChange,
+            )
 
-                    VisualStyleSelectorCard(
-                        selectedStyle = visualStyle,
-                        onSelectStyle = selectVisualStyle
-                    )
+            // 4. 15 HD Beatles Icons Picker (Updates Home Screen + In-App Logo)
+            Beatles15IconsSection(
+                selectedAlias = activeIconAlias,
+                onSelectAlias = selectIconAlias,
+            )
 
-                    ThemeSeedColorCustomizationCard(
-                        selectedSeedColor = selectedSeedColor,
-                        onSelectSeedColor = { color ->
-                            onSelectedThemeColorChange(color.toArgb())
-                            if (dynamicTheme) onDynamicThemeChange(false)
-                            if (useMaterialYou) onUseMaterialYouChange(false)
-                        },
-                        paletteStyle = paletteStyle,
-                        onSelectPaletteStyle = onPaletteStyleChange,
-                        useMaterialYou = useMaterialYou,
-                        onUseMaterialYouChange = { enabled ->
-                            onUseMaterialYouChange(enabled)
-                            if (enabled && dynamicTheme) onDynamicThemeChange(false)
-                        },
-                    )
-
-                    DynamicAlbumThemeCard(
-                        dynamicTheme = dynamicTheme,
-                        onDynamicThemeChange = { enabled ->
-                            onDynamicThemeChange(enabled)
-                            if (enabled && useMaterialYou) onUseMaterialYouChange(false)
-                        },
-                        songTitle = mediaMetadata?.title,
-                        songArtist = mediaMetadata?.artists?.joinToString { it.name },
-                        thumbnailUrl = mediaMetadata?.thumbnailUrl,
-                        extractedColor = extractedAlbumColor
-                    )
-
-                    LogoColorCustomizationCard(
-                        logoColorMode = logoColorMode,
-                        onLogoColorModeChange = { mode ->
-                            if (mode == LogoColorMode.CUSTOM_IMAGE && customAppIconUri.isBlank()) {
-                                launchPickCustomIcon()
-                            } else {
-                                onLogoColorModeChange(mode)
-                            }
-                        },
-                        customLogoColor = customLogoColor,
-                        onCustomLogoColorChange = { onCustomLogoColorChange(it.toArgb()) },
-                        customIconUri = customAppIconUri,
-                        onPickCustomIconClick = launchPickCustomIcon,
-                        onClearCustomIconClick = clearCustomIcon,
-                    )
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 140.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Live Preview Mockup + Live Interactive Song/Logo/Button Card
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(118.dp)
-                            .height(228.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        ThemeMockupPortrait(
-                            isDark = isDarkSelected,
-                            pureBlack = pureBlack,
-                            softLight = softLightMode,
-                            visualStyle = visualStyle,
-                            themeColor = effectivePreviewColor,
-                            useMaterialYou = useMaterialYou,
-                            paletteStyle = paletteStyle,
-                            logoColorMode = logoColorMode,
-                            customLogoColor = customLogoColor,
-                            customIconUri = customAppIconUri,
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        LiveInteractivePreviewCard(
-                            songTitle = mediaMetadata?.title ?: "Here Comes The Sun",
-                            songArtist = mediaMetadata?.artists?.joinToString { it.name } ?: "The Beatles",
-                            thumbnailUrl = mediaMetadata?.thumbnailUrl,
-                        )
-                    }
-                }
-
-                // 1. MODE TEMA DASAR: HITAM / AMOLED / CERAH LEMBUT / PUTIH / SISTEM
-                BlackWhiteThemeSelectorCard(
-                    darkMode = darkMode,
-                    isDarkSelected = isDarkSelected,
-                    isSoftLightSelected = !isDarkSelected && softLightMode,
-                    pureBlack = pureBlack,
-                    onPureBlackChange = { enabled ->
-                        onPureBlackChange(enabled)
-                    },
-                    onSelectBlack = selectBlackTheme,
-                    onSelectSoftLight = selectSoftLightTheme,
-                    onSelectWhite = selectWhiteTheme,
-                    onSelectSystem = selectSystemTheme,
-                )
-
-                // 2. GAYA TEMA VISUAL: 1. LIQUID GLASS / 2. EDITORIAL
-                VisualStyleSelectorCard(
-                    selectedStyle = visualStyle,
-                    onSelectStyle = selectVisualStyle
-                )
-
-                // 3. KOSTUMISASI WARNA TEMA (SEED COLOR + MATERIAL YOU + PALETTE STYLE + HSV/HEX)
-                ThemeSeedColorCustomizationCard(
-                    selectedSeedColor = selectedSeedColor,
-                    onSelectSeedColor = { color ->
-                        onSelectedThemeColorChange(color.toArgb())
-                        if (dynamicTheme) onDynamicThemeChange(false)
-                        if (useMaterialYou) onUseMaterialYouChange(false)
-                    },
-                    paletteStyle = paletteStyle,
-                    onSelectPaletteStyle = onPaletteStyleChange,
-                    useMaterialYou = useMaterialYou,
-                    onUseMaterialYouChange = { enabled ->
-                        onUseMaterialYouChange(enabled)
-                        if (enabled && dynamicTheme) onDynamicThemeChange(false)
-                    },
-                )
-
-                // 4. WARNA COVER LAGU OTOMATIS
-                DynamicAlbumThemeCard(
-                    dynamicTheme = dynamicTheme,
-                    onDynamicThemeChange = { enabled ->
-                        onDynamicThemeChange(enabled)
-                        if (enabled && useMaterialYou) onUseMaterialYouChange(false)
-                    },
-                    songTitle = mediaMetadata?.title,
-                    songArtist = mediaMetadata?.artists?.joinToString { it.name },
-                    thumbnailUrl = mediaMetadata?.thumbnailUrl,
-                    extractedColor = extractedAlbumColor
-                )
-
-                // 5. LOGO BEATLES DALAM APLIKASI (IKUTI TEMA / WARNA KUSTOM / GAMBAR KUSTOM BULAT)
-                LogoColorCustomizationCard(
-                    logoColorMode = logoColorMode,
-                    onLogoColorModeChange = { mode ->
-                        if (mode == LogoColorMode.CUSTOM_IMAGE && customAppIconUri.isBlank()) {
-                            launchPickCustomIcon()
-                        } else {
-                            onLogoColorModeChange(mode)
+            // 5. Light/Dark Preference (applies to adaptive themes like Sakura/Snow/Momiji/Matcha/Klasik) + Visual Style
+            AppearanceModeAndStyleCard(
+                activeTheme = activeTheme,
+                darkMode = darkMode,
+                onDarkModeChange = onDarkModeChange,
+                pureBlack = pureBlack,
+                onPureBlackChange = { enabled ->
+                    coroutineScope.launch {
+                        context.dataStore.edit { prefs ->
+                            prefs[PureBlackKey] = enabled
+                            prefs[PureBlackMiniPlayerKey] = enabled
                         }
-                    },
-                    customLogoColor = customLogoColor,
-                    onCustomLogoColorChange = { onCustomLogoColorChange(it.toArgb()) },
-                    customIconUri = customAppIconUri,
-                    onPickCustomIconClick = launchPickCustomIcon,
-                    onClearCustomIconClick = clearCustomIcon,
-                )
+                    }
+                },
+                visualStyle = visualStyle,
+                onSelectStyle = selectVisualStyle,
+            )
 
-                // 6. WIDGET LAYAR UTAMA: VERSI LIQUID GLASS (4x2 & 4x1 PILL)
-                LiquidGlassWidgetShowcaseCard(
-                    songTitle = mediaMetadata?.title ?: AppLocaleManager.localized("No Song Playing", "Belum Ada Lagu Diputar"),
-                    songArtist = mediaMetadata?.artists?.joinToString { it.name }
-                        ?: AppLocaleManager.localized("Tap to add widget to Home Screen", "Ketuk untuk memasang widget di Layar Utama"),
-                    thumbnailUrl = mediaMetadata?.thumbnailUrl
-                )
+            // 6. Existing Liquid Glass Home Screen Widgets
+            LiquidGlassWidgetShowcaseCard(
+                songTitle = mediaMetadata?.title ?: AppLocaleManager.localized("No Song Playing", "Belum Ada Lagu Diputar"),
+                songArtist = mediaMetadata?.artists?.joinToString { it.name }
+                    ?: AppLocaleManager.localized("Tap to add widget to Home Screen", "Ketuk untuk memasang widget di Layar Utama"),
+                thumbnailUrl = mediaMetadata?.thumbnailUrl,
+            )
 
-                // 7. TOMBOL RESET KE BAWAAN
-                OutlinedButton(
-                    onClick = resetToDefaultTheme,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("theme_bottom_reset_button")
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.restore),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = AppLocaleManager.localized(
-                            "Reset Theme & Logo Colors to Default",
-                            "Reset Warna Tema & Logo ke Bawaan"
-                        ),
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            // 7. Reset button
+            OutlinedButton(
+                onClick = resetAllToDefault,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("theme_bottom_reset_button")
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.restore),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = AppLocaleManager.localized(
+                        "Reset Theme, Effects & Icon to Default",
+                        "Reset Tema, Efek & Ikon ke Bawaan"
+                    ),
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
+
+    // Full-screen temporary preview dialog ("Lihat efek") — works even when global switch is OFF!
+    previewModalTheme?.let { previewSpec ->
+        FullScreenThemePreviewDialog(
+            theme = previewSpec,
+            userPrefDark = userPrefDark,
+            intensity = activeIntensity,
+            speed = activeSpeed,
+            onApplyColorsOnly = {
+                selectTheme(previewSpec)
+                previewModalTheme = null
+            },
+            onApplyWithEffect = {
+                selectTheme(previewSpec)
+                onEffectEnabledChange(true)
+                previewModalTheme = null
+            },
+            onDismiss = { previewModalTheme = null },
+        )
+    }
 }
 
-/**
- * Real-time interactive preview card showing:
- * - Tinted BeatlesLogo in header
- * - Mini song card with cover, title, artist
- * - Primary CTA button with automatic onPrimary text contrast
- * - Live WCAG contrast ratio badge
- */
 @Composable
-private fun LiveInteractivePreviewCard(
-    songTitle: String,
-    songArtist: String,
-    thumbnailUrl: String?,
+private fun ActiveThemeSummaryCard(
+    activeTheme: ThemeSpec,
+    effectEnabled: Boolean,
+    visualStyle: AppVisualStyle,
+    activeIconAlias: LauncherIconAlias,
+    onPreviewClick: () -> Unit,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    val extendedColors = LocalExtendedThemeColors.current
-    val primaryContrast = remember(colorScheme.onPrimary, colorScheme.primary) {
-        contrastRatio(colorScheme.onPrimary, colorScheme.primary)
-    }
-    val surfaceContrast = remember(colorScheme.onSurface, colorScheme.surface) {
-        contrastRatio(colorScheme.onSurface, colorScheme.surface)
+    val scheme = MaterialTheme.colorScheme
+    val surfaceContrast = remember(scheme.onSurface, scheme.surface) {
+        contrastRatio(scheme.onSurface, scheme.surface)
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .frostedGlassSurface(shape = RoundedCornerShape(22.dp))
-            .padding(14.dp)
-            .testTag("live_theme_preview_card"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Header with live BeatlesLogo + Brand + Contrast Ratio pill
         Row(
             modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f),
             ) {
                 BeatlesLogoBadge(
-                    size = 30.dp,
-                    containerColor = colorScheme.surfaceContainerHigh,
-                    logoTint = extendedColors.logoColor,
+                    size = 42.dp,
+                    containerColor = scheme.surfaceContainerHigh,
+                    iconStyleDrawableRes = activeIconAlias.inAppDrawableRes,
                 )
                 Column {
                     Text(
-                        text = "Beatles",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = colorScheme.onSurface
+                        text = AppLocaleManager.localized(activeTheme.nameEn, activeTheme.nameId),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = AppLocaleManager.localized("Live Preview", "Pratinjau Langsung"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.onSurfaceVariant
+                        text = AppLocaleManager.localized(activeTheme.taglineEn, activeTheme.taglineId),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
             Surface(
                 shape = RoundedCornerShape(50),
-                color = colorScheme.primaryContainer,
+                color = scheme.primaryContainer,
             ) {
                 Text(
-                    text = "WCAG ${"%.1f".format(primaryContrast)}:1 ✓",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp
-                    ),
-                    color = colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    text = "WCAG ${"%.1f".format(surfaceContrast)}:1 ✓",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
         }
 
-        // Mini Song Card inside preview
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(colorScheme.surfaceContainerHigh)
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!thumbnailUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = thumbnailUrl,
-                        contentDescription = songTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    BeatlesLogo(
-                        tint = colorScheme.onPrimaryContainer,
-                        backgroundForContrast = colorScheme.primaryContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = songTitle,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = songArtist,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        // Primary Action Button & Teks Kontras Info
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Button(
-                onClick = {},
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colorScheme.primary,
-                    contentColor = colorScheme.onPrimary,
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(38.dp)
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.play),
-                    contentDescription = null,
-                    tint = colorScheme.onPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = AppLocaleManager.localized("Play Now", "Putar Sekarang"),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = colorScheme.onPrimary,
-                    maxLines = 1
-                )
-            }
+            Text(
+                text = "${visualStyle.title} • ${
+                    when {
+                        !activeTheme.supportsEffect() -> AppLocaleManager.localized("Static palette", "Palet statis")
+                        effectEnabled -> AppLocaleManager.localized("Particles active", "Efek partikel aktif")
+                        else -> AppLocaleManager.localized("Effects off (palette active)", "Efek mati (warna saja)")
+                    }
+                }",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.primary,
+            )
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = colorScheme.secondaryContainer,
-                modifier = Modifier.height(38.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 10.dp)
+            if (activeTheme.supportsEffect()) {
+                TextButton(
+                    onClick = onPreviewClick,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        text = "${"%.1f".format(surfaceContrast)}:1",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = colorScheme.onSecondaryContainer
+                        text = AppLocaleManager.localized("Preview Effect", "Lihat Efek"),
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }
@@ -900,1588 +524,792 @@ private fun LiveInteractivePreviewCard(
     }
 }
 
-/**
- * Card for selecting Theme Seed Color:
- * - Material You (Android 12+) toggle
- * - Palette Style (Vibrant / Tonal / Monochrome)
- * - 12 Curated Color Presets
- * - Interactive HSV Sliders + Hex #RRGGBB input
- */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThemeSeedColorCustomizationCard(
-    selectedSeedColor: Color,
-    onSelectSeedColor: (Color) -> Unit,
-    paletteStyle: ThemePaletteStyle,
-    onSelectPaletteStyle: (ThemePaletteStyle) -> Unit,
-    useMaterialYou: Boolean,
-    onUseMaterialYouChange: (Boolean) -> Unit,
+private fun ThemeGalleryGridSection(
+    themes: List<ThemeSpec>,
+    activeThemeId: String,
+    columns: Int,
+    userPrefDark: Boolean,
+    effectEnabled: Boolean,
+    onSelectTheme: (ThemeSpec) -> Unit,
+    onPreviewEffect: (ThemeSpec) -> Unit,
 ) {
-    var showCustomPicker by remember { mutableStateOf(false) }
-
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .frostedGlassSurface(shape = RoundedCornerShape(24.dp))
-            .padding(20.dp)
-            .testTag("theme_seed_color_card"),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = AppLocaleManager.localized("Theme Color (Seed Color)", "Warna Tema (Warna Dasar)"),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = AppLocaleManager.localized(
-                        "Pick a preset or custom color; all surfaces and text contrast adapt automatically.",
-                        "Pilih warna siap pakai atau kustom; seluruh permukaan dan kontras teks menyesuaikan otomatis."
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 15.sp
-                )
-            }
+        Text(
+            text = AppLocaleManager.localized("Theme Gallery (${themes.size} Themes)", "Galeri Tema (${themes.size} Tema)"),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
 
-            Spacer(Modifier.width(8.dp))
-
-            // Active Seed Swatch Pill
-            val swatchText = onColorFor(selectedSeedColor)
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(selectedSeedColor)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(50))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    text = colorToHexString(selectedSeedColor),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = swatchText
-                )
-            }
-        }
-
-        // Material You (Android 12+) Switch
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val rows = themes.chunked(columns)
+        rows.forEach { rowItems ->
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
-                    .clickable { onUseMaterialYouChange(!useMaterialYou) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .testTag("material_you_switch_row"),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = AppLocaleManager.localized("Material You (Android 12+)", "Material You (Android 12+)"),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = AppLocaleManager.localized(
-                            "Follow system wallpaper color (overrides custom seed color)",
-                            "Ikuti warna wallpaper sistem Android (mengabaikan warna dasar manual)"
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = useMaterialYou,
-                    onCheckedChange = onUseMaterialYouChange,
-                    modifier = Modifier.testTag("material_you_switch")
-                )
-            }
-        }
-
-        // Palette Style Selector (Vibrant / Tonal / Monochrome)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = AppLocaleManager.localized("Palette Style", "Gaya Palet"),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ThemePaletteStyle.entries.forEach { style ->
-                    val selected = paletteStyle == style
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSelectPaletteStyle(style) },
-                        label = {
-                            Text(
-                                text = AppLocaleManager.localized(style.titleEn, style.titleId),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("palette_style_${style.name.lowercase()}")
-                    )
-                }
-            }
-        }
-
-        // 12 Curated Color Presets Grid
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = AppLocaleManager.localized("Color Presets", "Preset Warna Siap Pakai"),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                CuratedThemeColorPresets.forEach { preset ->
-                    val isSelected = !useMaterialYou && selectedSeedColor.toArgb() == preset.color.toArgb()
-                    ColorPresetSwatchItem(
-                        label = AppLocaleManager.localized(preset.nameEn, preset.nameId),
-                        color = preset.color,
+                rowItems.forEach { spec ->
+                    val isSelected = spec.id == activeThemeId
+                    // Only allow ONE card mini preview animation (active selected theme when effects ON)
+                    val animateMiniCard = isSelected && effectEnabled && spec.supportsEffect()
+                    ThemeGalleryCard(
+                        spec = spec,
                         isSelected = isSelected,
-                        onClick = { onSelectSeedColor(preset.color) }
+                        userPrefDark = userPrefDark,
+                        animateMiniPreview = animateMiniCard,
+                        onSelect = { onSelectTheme(spec) },
+                        onPreviewEffect = { onPreviewEffect(spec) },
+                        modifier = Modifier.weight(1f),
                     )
                 }
+                repeat(columns - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
-        }
-
-        // Toggle Custom HSV & Hex Color Picker
-        OutlinedButton(
-            onClick = { showCustomPicker = !showCustomPicker },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("toggle_custom_theme_color_picker")
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.palette),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = if (showCustomPicker) {
-                    AppLocaleManager.localized("Hide Custom HSV / Hex Picker", "Sembunyikan Pemilih HSV / Hex")
-                } else {
-                    AppLocaleManager.localized("Custom Color (HSV Slider & Hex Code)", "Warna Bebas (Slider HSV & Kode Hex)")
-                },
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        AnimatedVisibility(visible = showCustomPicker) {
-            HsvAndHexColorPickerSection(
-                currentColor = selectedSeedColor,
-                onColorChanged = onSelectSeedColor,
-                tagPrefix = "theme_seed"
-            )
         }
     }
 }
 
-/**
- * Compact card for customizing the Beatles Logo inside the app (follow theme, custom color,
- * or circular custom image), keeping launcher icon management simple & single-source in Appearance settings.
- */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LogoColorCustomizationCard(
-    logoColorMode: LogoColorMode,
-    onLogoColorModeChange: (LogoColorMode) -> Unit,
-    customLogoColor: Color,
-    onCustomLogoColorChange: (Color) -> Unit,
-    customIconUri: String,
-    onPickCustomIconClick: () -> Unit,
-    onClearCustomIconClick: () -> Unit,
-) {
-    val extendedColors = LocalExtendedThemeColors.current
-    var showCustomLogoHsv by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .frostedGlassSurface(shape = RoundedCornerShape(24.dp))
-            .padding(20.dp)
-            .testTag("logo_color_customization_card"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = AppLocaleManager.localized(
-                    "In-App Beatles Logo",
-                    "Logo Beatles (Dalam Aplikasi)"
-                ),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = AppLocaleManager.localized(
-                    "Sets the circular Beatles badge in the header, profile, and share watermarks.",
-                    "Mengatur logo bulat Beatles di beranda atas, profil, serta watermark poster/video."
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 15.sp
-            )
-        }
-
-        // Live Circular Contrast Showcase
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
-                .padding(vertical = 12.dp, horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                BeatlesLogoBadge(
-                    size = 44.dp,
-                    shape = CircleShape,
-                    containerColor = Color(0xFF0A0D12),
-                    logoTint = extendedColors.logoColor,
-                )
-                Text(
-                    text = AppLocaleManager.localized("Dark Surface", "Latar Gelap"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                BeatlesLogoBadge(
-                    size = 44.dp,
-                    shape = CircleShape,
-                    containerColor = Color(0xFFF4F6FA),
-                    logoTint = extendedColors.logoColor,
-                )
-                Text(
-                    text = AppLocaleManager.localized("Light Surface", "Latar Terang"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                BeatlesLogoBadge(
-                    size = 44.dp,
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    logoTint = extendedColors.logoColor,
-                )
-                Text(
-                    text = AppLocaleManager.localized("Theme Accent", "Aksen Tema"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // Mode Toggle: Ikuti Tema | Warna Kustom | Gambar Kustom
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            LogoColorMode.entries.forEach { mode ->
-                val isSelected = logoColorMode == mode
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { onLogoColorModeChange(mode) },
-                    label = {
-                        Text(
-                            text = AppLocaleManager.localized(mode.titleEn, mode.titleId),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier
-                        .height(38.dp)
-                        .testTag("logo_color_mode_${mode.name.lowercase()}")
-                )
-            }
-        }
-
-        AnimatedVisibility(visible = logoColorMode == LogoColorMode.CUSTOM) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    CuratedThemeColorPresets.forEach { preset ->
-                        val isSelected = customLogoColor.toArgb() == preset.color.toArgb()
-                        ColorPresetSwatchItem(
-                            label = AppLocaleManager.localized(preset.nameEn, preset.nameId),
-                            color = preset.color,
-                            isSelected = isSelected,
-                            onClick = { onCustomLogoColorChange(preset.color) }
-                        )
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = { showCustomLogoHsv = !showCustomLogoHsv },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("toggle_custom_logo_hsv_picker")
-                ) {
-                    Text(
-                        text = if (showCustomLogoHsv) {
-                            AppLocaleManager.localized("Hide Logo HSV / Hex Picker", "Sembunyikan Slider HSV / Hex Logo")
-                        } else {
-                            AppLocaleManager.localized("Fine-tune Logo Color (HSV & Hex)", "Atur Detail Warna Logo (HSV & Hex)")
-                        },
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                AnimatedVisibility(visible = showCustomLogoHsv) {
-                    HsvAndHexColorPickerSection(
-                        currentColor = customLogoColor,
-                        onColorChanged = onCustomLogoColorChange,
-                        tagPrefix = "logo_custom"
-                    )
-                }
-            }
-        }
-
-        AnimatedVisibility(visible = logoColorMode == LogoColorMode.CUSTOM_IMAGE) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                BeatlesLogoBadge(
-                    size = 46.dp,
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    logoTint = extendedColors.logoColor
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = AppLocaleManager.localized("Custom Circular Image", "Gambar Kustom Bulat"),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (customIconUri.isNotBlank()) {
-                            AppLocaleManager.localized("Custom image active", "Gambar pilihan aktif")
-                        } else {
-                            AppLocaleManager.localized("Select a photo from gallery", "Pilih foto dari galeri")
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Button(
-                    onClick = onPickCustomIconClick,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("pick_custom_icon_image_button")
-                ) {
-                    Text(
-                        text = if (customIconUri.isNotBlank()) {
-                            AppLocaleManager.localized("Change", "Ganti")
-                        } else {
-                            AppLocaleManager.localized("Pick", "Pilih")
-                        },
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-                if (customIconUri.isNotBlank()) {
-                    TextButton(
-                        onClick = onClearCustomIconClick,
-                        modifier = Modifier.testTag("clear_custom_icon_image_button")
-                    ) {
-                        Text(
-                            text = AppLocaleManager.localized("Reset", "Hapus"),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
-        }
-
-        Text(
-            text = AppLocaleManager.localized(
-                "Tip: To toggle the Home Screen launcher icon style, use Settings > Appearance > Enable Dynamic Icon.",
-                "Info: Pengaturan ikon layar utama HP ada di Pengaturan > Tampilan > Aktifkan ikon dinamis."
-            ),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun ColorPresetSwatchItem(
-    label: String,
-    color: Color,
+private fun ThemeGalleryCard(
+    spec: ThemeSpec,
     isSelected: Boolean,
-    onClick: () -> Unit,
-) {
-    val onSwatch = remember(color) { onColorFor(color) }
-    val borderColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-    }
-
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(
-                if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerHigh
-            )
-            .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(50)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(color)
-                .border(1.dp, onSwatch.copy(alpha = 0.25f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (isSelected) {
-                Icon(
-                    painter = painterResource(R.drawable.check),
-                    contentDescription = null,
-                    tint = onSwatch,
-                    modifier = Modifier.size(12.dp)
-                )
-            }
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-/**
- * Reusable HSV Sliders (Hue 0..360, Saturation 0..1, Value 0..1) + Validated #RRGGBB Hex input.
- */
-@Composable
-private fun HsvAndHexColorPickerSection(
-    currentColor: Color,
-    onColorChanged: (Color) -> Unit,
-    tagPrefix: String,
-) {
-    val initialHsv = remember(currentColor) { colorToHsv(currentColor) }
-    var hue by remember(currentColor) { mutableFloatStateOf(initialHsv[0]) }
-    var saturation by remember(currentColor) { mutableFloatStateOf(initialHsv[1]) }
-    var value by remember(currentColor) { mutableFloatStateOf(initialHsv[2]) }
-    var hexInput by remember(currentColor) { mutableStateOf(colorToHexString(currentColor)) }
-    var hexError by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Hue Slider
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = AppLocaleManager.localized("Hue (Color Tone)", "Hue (Rona Warna)"),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${hue.roundToInt()}°",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Slider(
-                value = hue,
-                onValueChange = { newH ->
-                    hue = newH
-                    val updated = hsvToColor(hue, saturation.coerceAtLeast(0.15f), value.coerceAtLeast(0.2f))
-                    hexInput = colorToHexString(updated)
-                    hexError = false
-                    onColorChanged(updated)
-                },
-                valueRange = 0f..360f,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("${tagPrefix}_hue_slider")
-            )
-        }
-
-        // Saturation Slider
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = AppLocaleManager.localized("Saturation (Intensity)", "Saturasi (Kepekatan)"),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${(saturation * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Slider(
-                value = saturation,
-                onValueChange = { newS ->
-                    saturation = newS
-                    val updated = hsvToColor(hue, saturation, value)
-                    hexInput = colorToHexString(updated)
-                    hexError = false
-                    onColorChanged(updated)
-                },
-                valueRange = 0f..1f,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("${tagPrefix}_saturation_slider")
-            )
-        }
-
-        // Value / Brightness Slider
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = AppLocaleManager.localized("Brightness (Value)", "Kecerahan (Value)"),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${(value * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Slider(
-                value = value,
-                onValueChange = { newV ->
-                    value = newV
-                    val updated = hsvToColor(hue, saturation, value)
-                    hexInput = colorToHexString(updated)
-                    hexError = false
-                    onColorChanged(updated)
-                },
-                valueRange = 0.1f..1f,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("${tagPrefix}_value_slider")
-            )
-        }
-
-        // Hex Input Box (#RRGGBB) with live validation
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedTextField(
-                value = hexInput,
-                onValueChange = { raw ->
-                    val filtered = raw.take(9)
-                    hexInput = filtered
-                    val parsed = parseHexColor(filtered)
-                    if (parsed != null) {
-                        hexError = false
-                        onColorChanged(parsed)
-                    } else {
-                        hexError = filtered.removePrefix("#").length >= 6
-                    }
-                },
-                label = {
-                    Text(
-                        text = if (hexError) {
-                            AppLocaleManager.localized("Invalid Hex (#RRGGBB)", "Hex Tidak Valid (#RRGGBB)")
-                        } else {
-                            AppLocaleManager.localized("Hex Code (#RRGGBB)", "Kode Hex (#RRGGBB)")
-                        }
-                    )
-                },
-                isError = hexError,
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("${tagPrefix}_hex_input")
-            )
-
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(currentColor)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                BeatlesLogo(
-                    tint = onColorFor(currentColor),
-                    backgroundForContrast = currentColor,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun VisualStyleSelectorCard(
-    selectedStyle: AppVisualStyle,
-    onSelectStyle: (AppVisualStyle) -> Unit,
-) {
-    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .frostedGlassSurface(
-                shape = RoundedCornerShape(24.dp)
-            )
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = AppLocaleManager.localized("Choose Visual Style", "Pilih Gaya Visual"),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = AppLocaleManager.localized(
-                    "Choose between 1. Liquid Glass (Clear 3D & Prismatic Water Lens) or 2. Editorial (Music Magazine Typography, Warm Paper & Bold Lines).",
-                    "Pilih antara 1. Liquid Glass (3D Bening & Lensa Air Prismatic) atau 2. Editorial (Tipografi Majalah Musik, Kertas Hangat & Garis Tegas)."
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 16.sp
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // 1. LIQUID GLASS
-            VisualStyleOptionItem(
-                numberBadge = "1",
-                title = "Liquid Glass",
-                subtitle = AppLocaleManager.localized("Clear 3D & Water Lens", "3D Bening & Lensa Air"),
-                isLiquidGlass = true,
-                isSelected = selectedStyle == AppVisualStyle.LIQUID_GLASS,
-                isDarkSurface = isDarkSurface,
-                onClick = { onSelectStyle(AppVisualStyle.LIQUID_GLASS) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("visual_style_liquid_glass")
-            )
-
-            // 2. EDITORIAL
-            VisualStyleOptionItem(
-                numberBadge = "2",
-                title = "Editorial",
-                subtitle = AppLocaleManager.localized("Magazine & Bold Lines", "Majalah & Garis Tegas"),
-                isLiquidGlass = false,
-                isSelected = selectedStyle == AppVisualStyle.EDITORIAL,
-                isDarkSurface = isDarkSurface,
-                onClick = { onSelectStyle(AppVisualStyle.EDITORIAL) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("visual_style_editorial")
-            )
-        }
-    }
-}
-
-@Composable
-private fun VisualStyleOptionItem(
-    numberBadge: String,
-    title: String,
-    subtitle: String,
-    isLiquidGlass: Boolean,
-    isSelected: Boolean,
-    isDarkSurface: Boolean,
-    onClick: () -> Unit,
+    userPrefDark: Boolean,
+    animateMiniPreview: Boolean,
+    onSelect: () -> Unit,
+    onPreviewEffect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scale by animateFloatAsState(
-        targetValue = if (isSelected) 1.02f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+    val systemDark = isSystemInDarkTheme()
+    val cardIsDark = spec.resolveUseDark(systemDark, userPrefDark)
+    val palette = spec.resolvePalette(cardIsDark)
+    val accent = Color(spec.accentPreviewHex)
+    val cardScheme = remember(spec.id, cardIsDark) {
+        palette.toMaterialColorScheme()
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 0.9.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
         ),
-        label = "visualStyleScale"
-    )
-    val borderWidth by animateDpAsState(
-        targetValue = if (isSelected) 2.2.dp else 1.dp,
-        label = "visualStyleBorderWidth"
-    )
-    val cardCorner = if (isLiquidGlass) 20.dp else 10.dp
-    val borderColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        if (isDarkSurface) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.14f)
-    }
-
-    val cardBg = if (isSelected) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
-
-    Column(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(cardCorner))
-            .background(cardBg)
-            .border(borderWidth, borderColor, RoundedCornerShape(cardCorner))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(),
-                onClick = onClick
-            )
-            .padding(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onSelect)
+            .testTag("theme_card_${spec.id}"),
     ) {
-        if (isLiquidGlass) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Color + optional single active mini effect swatch header
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(68.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (isDarkSurface) Color(0xFF07090E) else Color(0xFFF1F3F8))
-                    .border(
-                        1.dp,
-                        if (isDarkSurface) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f),
-                        RoundedCornerShape(16.dp)
-                    )
-                    .padding(10.dp),
-                contentAlignment = Alignment.Center
+                    .height(82.dp)
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isDarkSurface) Color(0xFF141822) else Color.White.copy(alpha = 0.85f)
-                        )
-                        .border(
-                            0.8.dp,
-                            if (isDarkSurface) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f),
-                            CircleShape
-                        )
+                ThemeBackdropLayer(
+                    theme = spec,
+                    isDark = cardIsDark,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                Box(
-                    modifier = Modifier
-                        .width(56.dp)
-                        .height(38.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isDarkSurface) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.65f)
-                        )
-                        .border(
-                            width = 1.8.dp,
-                            brush = Brush.horizontalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    Color.White,
-                                    MaterialTheme.colorScheme.tertiary
-                                )
-                            ),
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "3D",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (isDarkSurface) Color.White else Color(0xFF0A0C10)
+                if (animateMiniPreview) {
+                    ThemeEffectCanvas(
+                        theme = spec,
+                        isDark = cardIsDark,
+                        intensity = EffectIntensity.LOW,
+                        speed = EffectSpeed.SLOW,
+                        isRunning = true,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(68.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (isDarkSurface) Color(0xFF0B0B0E) else Color(0xFFFBF9F5))
-                    .border(
-                        1.dp,
-                        if (isDarkSurface) Color(0xFFF5F2EB).copy(alpha = 0.28f) else Color(0xFF111111).copy(alpha = 0.25f),
-                        RoundedCornerShape(6.dp)
-                    )
-                    .padding(8.dp)
-            ) {
-                val inkColor = if (isDarkSurface) Color(0xFFF5F2EB) else Color(0xFF111111)
+
+                // Sample UI bar & contrast pills inside swatch
                 Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = "ISSUE 01",
-                            fontSize = 7.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.sp,
-                            color = inkColor
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(1.dp)
-                                .background(inkColor.copy(alpha = 0.35f))
-                        )
+                        val badgeLabel = when {
+                            isSelected -> AppLocaleManager.localized("Active", "Dipakai")
+                            spec.id == ThemeCatalog.DEFAULT_THEME_ID -> AppLocaleManager.localized("Default", "Bawaan")
+                            else -> when (spec.appearanceMode) {
+                                ThemeAppearanceMode.FIXED_DARK -> AppLocaleManager.localized("Dark", "Gelap")
+                                ThemeAppearanceMode.FIXED_LIGHT -> AppLocaleManager.localized("Light", "Terang")
+                                ThemeAppearanceMode.FOLLOW_SYSTEM -> if (cardIsDark) AppLocaleManager.localized("Dark", "Gelap") else AppLocaleManager.localized("Light", "Terang")
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = cardScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = cardScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(cardScheme.primary)
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.55f), CircleShape),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(accent)
+                                    .border(0.7.dp, Color.White.copy(alpha = 0.55f), CircleShape),
+                            )
+                        }
                     }
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(22.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .border(1.dp, inkColor.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                            .padding(2.dp),
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(cardScheme.surfaceContainer.copy(alpha = 0.78f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text(
+                            text = "Aa Bb",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = cardScheme.onSurface,
+                        )
                         Box(
                             modifier = Modifier
+                                .height(8.dp)
                                 .width(28.dp)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(MaterialTheme.colorScheme.primary)
+                                .clip(CircleShape)
+                                .background(cardScheme.primary),
                         )
-                        repeat(2) {
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = AppLocaleManager.localized(spec.nameEn, spec.nameId),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = AppLocaleManager.localized(spec.taglineEn, spec.taglineId),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    minLines = 2,
+                )
+
+                if (spec.supportsEffect()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            onClick = onPreviewEffect,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp),
+                        ) {
+                            Text(
+                                text = AppLocaleManager.localized("View Effect", "Lihat efek"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(modifier = Modifier.height(30.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeEffectControlsCard(
+    activeTheme: ThemeSpec,
+    effectEnabled: Boolean,
+    onEffectEnabledChange: (Boolean) -> Unit,
+    intensity: EffectIntensity,
+    onIntensityChange: (EffectIntensity) -> Unit,
+    speed: EffectSpeed,
+    onSpeedChange: (EffectSpeed) -> Unit,
+    musicOnly: Boolean,
+    onMusicOnlyChange: (Boolean) -> Unit,
+    pauseBattery: Boolean,
+    onPauseBatteryChange: (Boolean) -> Unit,
+    beatReact: Boolean,
+    onBeatReactChange: (Boolean) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .frostedGlassSurface(shape = RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = activeTheme.supportsEffect()) {
+                    onEffectEnabledChange(!effectEnabled)
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = AppLocaleManager.localized("Theme Effects", "Efek Tema"),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = if (activeTheme.supportsEffect()) {
+                        AppLocaleManager.localized(
+                            "Optional background particles (OFF by default).",
+                            "Partikel animasi di latar belakang (nonaktif secara bawaan)."
+                        )
+                    } else {
+                        AppLocaleManager.localized(
+                            "${activeTheme.nameEn} is a clean static palette without particles.",
+                            "Tema ${activeTheme.nameId} tidak menggunakan efek partikel."
+                        )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = effectEnabled && activeTheme.supportsEffect(),
+                enabled = activeTheme.supportsEffect(),
+                onCheckedChange = onEffectEnabledChange,
+                modifier = Modifier.testTag("theme_effect_master_switch"),
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = AppLocaleManager.localized(
+                    "Effects appear ONLY on Home, Search, Library, Profile, Playlists, and Artists. Player, Lyrics, Albums, Settings, Lock Screen, Notifications & Widgets stay clean with the theme colors only.",
+                    "Efek hanya muncul di Beranda, Cari, Perpustakaan, Profil, Playlist, dan Artis. Player, Lirik, Album, Pengaturan, Layar Kunci, Notifikasi & Widget hanya memakai palet warna tanpa animasi."
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(10.dp),
+            )
+        }
+
+        if (effectEnabled && activeTheme.supportsEffect()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+            Text(
+                text = AppLocaleManager.localized("Intensity", "Intensitas"),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EffectIntensity.entries.forEach { level ->
+                    FilterChip(
+                        selected = intensity == level,
+                        onClick = { onIntensityChange(level) },
+                        label = {
+                            Text(AppLocaleManager.localized(level.labelEn, level.labelId))
+                        },
+                    )
+                }
+            }
+
+            Text(
+                text = AppLocaleManager.localized("Speed", "Kecepatan"),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EffectSpeed.entries.forEach { spd ->
+                    FilterChip(
+                        selected = speed == spd,
+                        onClick = { onSpeedChange(spd) },
+                        label = {
+                            Text(AppLocaleManager.localized(spd.labelEn, spd.labelId))
+                        },
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onMusicOnlyChange(!musicOnly) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = AppLocaleManager.localized("Animate only while music plays", "Efek hanya saat musik diputar"),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = AppLocaleManager.localized("Slows nearly to a halt when paused", "Melambat nyaris berhenti saat musik dijeda"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = musicOnly, onCheckedChange = onMusicOnlyChange)
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPauseBatteryChange(!pauseBattery) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = AppLocaleManager.localized("Pause on Battery Saver", "Jeda saat hemat baterai"),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = AppLocaleManager.localized(
+                            "Automatically halts when battery ≤ 20% or Battery Saver is on",
+                            "Berhenti otomatis saat baterai ≤ 20% atau penghemat daya aktif"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = pauseBattery, onCheckedChange = onPauseBatteryChange)
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onBeatReactChange(!beatReact) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = AppLocaleManager.localized("Follow music beat (Beta)", "Ikuti ketukan musik (Lanjutan)"),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = AppLocaleManager.localized(
+                            "OFF by default — slightly higher battery usage during playback",
+                            "Bawaan mati — sedikit menambah konsumsi baterai saat memutar lagu"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = beatReact, onCheckedChange = onBeatReactChange)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Beatles15IconsSection(
+    selectedAlias: LauncherIconAlias,
+    onSelectAlias: (LauncherIconAlias) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .frostedGlassSurface(shape = RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = AppLocaleManager.localized("15 HD Beatles Icons", "15 Ikon HD Beatles"),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = AppLocaleManager.localized(
+                        "Updates both Home Screen icon (on exit) and in-app Beatles logo",
+                        "Mengubah ikon Layar Utama (saat keluar) sekaligus logo di dalam aplikasi"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            BeatlesLogoBadge(
+                size = 38.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                iconStyleDrawableRes = selectedAlias.inAppDrawableRes,
+            )
+        }
+
+        // Quick row for built-in adaptive/classic icons
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(LauncherIconAlias.DEFAULT, LauncherIconAlias.STATIC).forEach { baseAlias ->
+                FilterChip(
+                    selected = selectedAlias == baseAlias,
+                    onClick = { onSelectAlias(baseAlias) },
+                    label = {
+                        Text(AppLocaleManager.localized(baseAlias.titleEn, baseAlias.titleId))
+                    },
+                )
+            }
+        }
+
+        // Clean 3-column grid for all 15 HD cropped icons
+        val iconRows = LauncherIconAlias.custom15Styles.chunked(3)
+        iconRows.forEach { rowAliases ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                rowAliases.forEach { alias ->
+                    val isSelected = selectedAlias == alias
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
+                        },
+                        border = BorderStroke(
+                            width = if (isSelected) 2.dp else 0.8.dp,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            },
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectAlias(alias) }
+                            .testTag("icon_style_${alias.name}"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .size(5.dp)
-                                    .background(inkColor.copy(alpha = 0.45f))
+                                    .size(52.dp)
+                                    .clip(CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                alias.inAppDrawableRes?.let { resId ->
+                                    Image(
+                                        painter = painterResource(id = resId),
+                                        contentDescription = alias.titleId,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                            .scale(1.22f),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = AppLocaleManager.localized(alias.titleEn, alias.titleId),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 10.sp,
+                                ),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
                 }
             }
         }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceContainerHighest
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = numberBadge,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 }
 
 @Composable
-private fun BlackWhiteThemeSelectorCard(
+private fun AppearanceModeAndStyleCard(
+    activeTheme: ThemeSpec,
     darkMode: DarkMode,
-    isDarkSelected: Boolean,
-    isSoftLightSelected: Boolean,
+    onDarkModeChange: (DarkMode) -> Unit,
     pureBlack: Boolean,
     onPureBlackChange: (Boolean) -> Unit,
-    onSelectBlack: () -> Unit,
-    onSelectSoftLight: () -> Unit,
-    onSelectWhite: () -> Unit,
-    onSelectSystem: () -> Unit,
+    visualStyle: AppVisualStyle,
+    onSelectStyle: (AppVisualStyle) -> Unit,
 ) {
-    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .frostedGlassSurface(
-                shape = RoundedCornerShape(24.dp)
-            )
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .frostedGlassSurface(shape = RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = AppLocaleManager.localized(
-                    "Theme Mode (Dark / Soft Light / White / System)",
-                    "Mode Tema (Gelap / Cerah Lembut / Putih / Sistem)"
-                ),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = AppLocaleManager.localized(
-                    "Choose Dark, Soft Light (easy on the eyes), White, or Follow System, plus AMOLED pure black.",
-                    "Tersedia mode Gelap, Cerah Lembut (nyaman di mata), Putih, Ikuti Sistem, serta hitam pekat AMOLED."
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 16.sp
-            )
+        Text(
+            text = AppLocaleManager.localized("Visual Style & Display Mode", "Gaya Visual & Mode Tampilan"),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppVisualStyle.entries.forEach { style ->
+                FilterChip(
+                    selected = visualStyle == style,
+                    onClick = { onSelectStyle(style) },
+                    label = { Text(style.title) },
+                )
+            }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Option 1: TEMA HITAM / GELAP
-            ThemeModeOptionCard(
-                title = AppLocaleManager.localized("Dark", "Gelap"),
-                subtitle = if (pureBlack) "AMOLED #000" else "Carbon Dark",
-                previewBg = Color.Black,
-                previewFg = Color.White,
-                previewCard = Color(0xFF16181E),
-                isSelected = darkMode == DarkMode.ON,
-                isDarkSurface = isDarkSurface,
-                onClick = onSelectBlack,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("theme_option_black")
+        if (activeTheme.appearanceMode == ThemeAppearanceMode.FOLLOW_SYSTEM) {
+            Text(
+                text = AppLocaleManager.localized(
+                    "Theme Light / Dark Variant",
+                    "Varian Terang / Gelap"
+                ),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             )
-
-            // Option 2: TEMA CERAH LEMBUT
-            ThemeModeOptionCard(
-                title = AppLocaleManager.localized("Soft Light", "Cerah Lembut"),
-                subtitle = AppLocaleManager.localized("Low Glare", "Tidak Silau"),
-                previewBg = Color(0xFFE3E7EE),
-                previewFg = Color(0xFF151922),
-                previewCard = Color(0xFFD5DBE5),
-                isSelected = darkMode == DarkMode.OFF && isSoftLightSelected,
-                isDarkSurface = isDarkSurface,
-                onClick = onSelectSoftLight,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("theme_option_soft_light")
-            )
-
-            // Option 3: TEMA PUTIH
-            ThemeModeOptionCard(
-                title = AppLocaleManager.localized("White", "Putih"),
-                subtitle = AppLocaleManager.localized("Bright White", "Putih Cerah"),
-                previewBg = Color(0xFFF6F8FC),
-                previewFg = Color(0xFF0A0C10),
-                previewCard = Color(0xFFE8ECF4),
-                isSelected = darkMode == DarkMode.OFF && !isSoftLightSelected,
-                isDarkSurface = isDarkSurface,
-                onClick = onSelectWhite,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("theme_option_white")
-            )
-        }
-
-        // System Auto + AMOLED Pure Black Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FilterChip(
-                selected = darkMode == DarkMode.AUTO,
-                onClick = onSelectSystem,
-                label = {
-                    Text(
-                        text = AppLocaleManager.localized("Follow System", "Ikuti Sistem"),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val modes = listOf(
+                    DarkMode.AUTO to AppLocaleManager.localized("System", "Sistem"),
+                    DarkMode.OFF to AppLocaleManager.localized("Light", "Terang"),
+                    DarkMode.ON to AppLocaleManager.localized("Dark", "Gelap"),
+                )
+                modes.forEach { (m, label) ->
+                    FilterChip(
+                        selected = darkMode == m,
+                        onClick = { onDarkModeChange(m) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = if (activeTheme.appearanceMode == ThemeAppearanceMode.FIXED_DARK) {
+                    AppLocaleManager.localized(
+                        "${activeTheme.nameEn} is locked to Dark mode to keep its contrast and atmosphere.",
+                        "Tema ${activeTheme.nameId} menjaga tampilan gelap penuh agar kontras & nuansa tetap optimal."
+                    )
+                } else {
+                    AppLocaleManager.localized(
+                        "${activeTheme.nameEn} uses a bright pastel palette.",
+                        "Tema ${activeTheme.nameId} menggunakan palet pastel terang khusus."
                     )
                 },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                modifier = Modifier.testTag("theme_option_system_auto")
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
 
-            if (isDarkSelected) {
-                FilterChip(
-                    selected = pureBlack,
-                    onClick = { onPureBlackChange(!pureBlack) },
-                    label = {
-                        Text(
-                            text = AppLocaleManager.localized("AMOLED Pure Black", "AMOLED Hitam Pekat"),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier.testTag("theme_option_amoled_pure_black")
-                )
+        if (activeTheme.appearanceMode != ThemeAppearanceMode.FIXED_LIGHT) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPureBlackChange(!pureBlack) }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = AppLocaleManager.localized("Pure Black AMOLED Surfaces", "Latar Hitam Pekat AMOLED"),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = AppLocaleManager.localized("Deepens dark surfaces on OLED screens", "Memperdalam warna hitam di layar OLED"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = pureBlack, onCheckedChange = onPureBlackChange)
             }
         }
     }
 }
 
 @Composable
-private fun ThemeModeOptionCard(
-    title: String,
-    subtitle: String,
-    previewBg: Color,
-    previewFg: Color,
-    previewCard: Color,
-    isSelected: Boolean,
-    isDarkSurface: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun FullScreenThemePreviewDialog(
+    theme: ThemeSpec,
+    userPrefDark: Boolean,
+    intensity: EffectIntensity,
+    speed: EffectSpeed,
+    onApplyColorsOnly: () -> Unit,
+    onApplyWithEffect: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    val scale by animateFloatAsState(
-        targetValue = if (isSelected) 1.02f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "themeCardScale"
-    )
-    val borderWidth by animateDpAsState(
-        targetValue = if (isSelected) 2.2.dp else 1.dp,
-        label = "themeCardBorderWidth"
-    )
-    val borderColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        if (isDarkSurface) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
-    }
+    val systemDark = isSystemInDarkTheme()
+    val previewDark = theme.resolveUseDark(systemDark, userPrefDark)
+    val palette = theme.resolvePalette(previewDark)
+    val scheme = remember(theme.id, previewDark) { palette.toMaterialColorScheme() }
 
-    val cardBg = if (isSelected) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
-
-    Column(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(20.dp))
-            .background(cardBg)
-            .border(borderWidth, borderColor, RoundedCornerShape(20.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(),
-                onClick = onClick
-            )
-            .padding(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(previewBg)
-                .border(
-                    width = 1.dp,
-                    color = if (previewBg.luminance() > 0.5f) Color.Black.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.18f),
-                    shape = RoundedCornerShape(14.dp)
-                )
-                .padding(10.dp)
-        ) {
-            Column(
+        Box(modifier = Modifier.fillMaxSize()) {
+            ThemeBackdropLayer(theme = theme, isDark = previewDark)
+            ThemeEffectCanvas(
+                theme = theme,
+                isDark = previewDark,
+                intensity = intensity,
+                speed = speed,
+                isRunning = true,
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(38.dp)
-                            .height(8.dp)
-                            .clip(CircleShape)
-                            .background(previewFg)
-                    )
-                    if (isSelected) {
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(
+                                text = AppLocaleManager.localized(theme.nameEn, theme.nameId),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = scheme.onSurface,
+                            )
+                            Text(
+                                text = AppLocaleManager.localized(theme.taglineEn, theme.taglineId),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = onDismiss) {
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.check),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(12.dp)
+                                painter = painterResource(R.drawable.close),
+                                contentDescription = AppLocaleManager.localized("Close", "Tutup"),
+                                tint = scheme.onSurface,
+                                modifier = Modifier
+                                    .padding(8.dp)
+                                    .size(20.dp),
                             )
                         }
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(18.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(previewCard)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(18.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(previewCard)
-                    )
-                }
-            }
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun DynamicAlbumThemeCard(
-    dynamicTheme: Boolean,
-    onDynamicThemeChange: (Boolean) -> Unit,
-    songTitle: String?,
-    songArtist: String?,
-    thumbnailUrl: String?,
-    extractedColor: Color?,
-) {
-    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val activeAccent = extractedColor ?: MaterialTheme.colorScheme.primary
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .frostedGlassSurface(
-                shape = RoundedCornerShape(24.dp)
-            )
-            .clickable { onDynamicThemeChange(!dynamicTheme) }
-            .padding(16.dp)
-            .testTag("dynamic_album_theme_card")
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    val iconBadgeBg = if (dynamicTheme && extractedColor != null) {
-                        extractedColor
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    }
-                    val iconBadgeTint = onColorFor(iconBadgeBg)
-
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(iconBadgeBg)
-                            .border(
-                                1.dp,
-                                if (isDarkSurface) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.14f),
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.palette),
-                            contentDescription = null,
-                            tint = iconBadgeTint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = AppLocaleManager.localized("Follow Cover / Album Color", "Ikuti Warna Cover / Album"),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (dynamicTheme) {
-                                AppLocaleManager.localized("On (Track Cover Color)", "Aktif (Warna Cover Lagu)")
-                            } else {
-                                AppLocaleManager.localized("Off (Use Selected Theme Color)", "Nonaktif (Pakai Warna Tema Pilihan)")
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (dynamicTheme) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Switch(
-                    checked = dynamicTheme,
-                    onCheckedChange = onDynamicThemeChange,
-                    modifier = Modifier.testTag("dynamic_album_theme_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = onColorFor(activeAccent),
-                        checkedTrackColor = activeAccent
-                    )
-                )
-            }
-
-            if (thumbnailUrl != null && !songTitle.isNullOrBlank()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f))
-                        .border(
-                            1.dp,
-                            activeAccent.copy(alpha = 0.38f),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    AsyncImage(
-                        model = thumbnailUrl,
-                        contentDescription = songTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = songTitle,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (!songArtist.isNullOrBlank()) {
-                            Text(
-                                text = songArtist,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    if (extractedColor != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(extractedColor)
-                                .border(
-                                    1.5.dp,
-                                    if (isDarkSurface) Color.White.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.25f),
-                                    CircleShape
-                                )
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ThemeMockupPortrait(
-    isDark: Boolean,
-    pureBlack: Boolean = isDark,
-    softLight: Boolean = true,
-    visualStyle: AppVisualStyle,
-    themeColor: Color,
-    useMaterialYou: Boolean = false,
-    paletteStyle: ThemePaletteStyle = ThemePaletteStyle.VIBRANT,
-    logoColorMode: LogoColorMode = LogoColorMode.FOLLOW_THEME,
-    customLogoColor: Color = DefaultThemeColor,
-    customIconUri: String = "",
-) {
-    val isEditorial = visualStyle == AppVisualStyle.EDITORIAL
-    AuraMusicTheme(
-        darkTheme = isDark,
-        pureBlack = pureBlack,
-        softLight = softLight,
-        themeColor = themeColor,
-        useDynamicColor = useMaterialYou,
-        paletteStyle = paletteStyle,
-        logoColorMode = logoColorMode,
-        customLogoColor = customLogoColor,
-        customIconUri = customIconUri,
-        visualStyle = visualStyle.name
-    ) {
-        val borderTint = if (isDark) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.18f)
-        val itemShape = if (isEditorial) RoundedCornerShape(4.dp) else RoundedCornerShape(8.dp)
-        val navShape = if (isEditorial) RoundedCornerShape(6.dp) else CircleShape
-        val extendedColors = LocalExtendedThemeColors.current
-
-        val mockupPrimary = MaterialTheme.colorScheme.primary
-
-        Card(
-            modifier = Modifier
-                .fillMaxSize()
-                .aspectRatio(9f / 17.5f),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.background
-            ),
-            border = BorderStroke(1.5.dp, mockupPrimary.copy(alpha = 0.45f)),
-            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (!isEditorial) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    mockupPrimary.copy(alpha = if (isDark) 0.26f else 0.16f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.25f, size.height * 0.2f),
-                                radius = size.width * 0.75f
-                            ),
-                            center = Offset(size.width * 0.25f, size.height * 0.2f),
-                            radius = size.width * 0.75f
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // Mock Top Bar with BeatlesLogo
-                    Row(
+                // Sample mock cards inside full-screen preview to inspect contrast over live particles
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = scheme.surfaceContainer.copy(alpha = 0.86f),
+                        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        BeatlesLogo(
-                            tint = extendedColors.logoColor,
-                            backgroundForContrast = MaterialTheme.colorScheme.background,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.65f)
-                                .height(10.dp)
-                                .clip(if (isEditorial) RoundedCornerShape(3.dp) else CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(
-                                    0.6.dp,
-                                    borderTint,
-                                    if (isEditorial) RoundedCornerShape(3.dp) else CircleShape
-                                )
-                        )
-                    }
-
-                    // Mock Hero Card + Grid
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (isEditorial) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(borderTint)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                                .clip(itemShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.70f)
-                                        )
-                                    )
-                                )
-                                .border(0.8.dp, borderTint, itemShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            BeatlesLogo(
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                backgroundForContrast = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(34.dp)
-                                    .clip(itemShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .border(0.6.dp, borderTint, itemShape)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(34.dp)
-                                    .clip(itemShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .border(0.6.dp, borderTint, itemShape)
-                            )
-                        }
-                    }
-
-                    // Mock MiniPlayer + 3-Item Navbar
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(20.dp)
-                                .clip(itemShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f))
-                                .border(0.6.dp, borderTint, itemShape)
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(22.dp)
-                                .clip(navShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .border(0.8.dp, borderTint, navShape)
-                                .padding(horizontal = 4.dp, vertical = 3.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(26.dp)
-                                    .fillMaxHeight()
-                                    .clip(navShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                            repeat(2) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(navShape)
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                            BeatlesLogoBadge(size = 42.dp, containerColor = scheme.surfaceContainerHigh)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Here Comes The Sun",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = scheme.onSurface,
+                                )
+                                Text(
+                                    text = "The Beatles • Abbey Road",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
                                 )
                             }
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.primary,
+                            ) {
+                                Text(
+                                    text = AppLocaleManager.localized("Play", "Putar"),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = scheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onApplyColorsOnly,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = scheme.surfaceContainerHigh.copy(alpha = 0.86f),
+                                contentColor = scheme.onSurface,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = AppLocaleManager.localized("Colors Only", "Warna Saja"),
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Button(
+                            onClick = onApplyWithEffect,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = scheme.primary,
+                                contentColor = scheme.onPrimary,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = AppLocaleManager.localized("Theme + Effect", "Warna + Efek"),
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }
@@ -2568,8 +1396,8 @@ private fun LiquidGlassWidgetShowcaseCard(
             }
             Text(
                 text = AppLocaleManager.localized(
-                    "2 transparent 3D Liquid Glass widget variants with album refraction effects, glass shine dome, and prismatic rim.",
-                    "Tersedia 2 varian widget 3D Liquid Glass transparan dengan efek refraksi sampul lagu, kubah kilau kaca, dan rim prismatik."
+                    "Note: Android Home Screen widgets & media notifications use static theme colors and cannot render animated particles.",
+                    "Catatan: Widget Layar Utama & notifikasi media mengikuti palet warna tema dan tidak mendukung animasi partikel."
                 ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2724,7 +1552,6 @@ private fun LiquidGlassWidgetShowcaseCard(
             }
         }
 
-        // Preview 2: Liquid Glass Pill (4x1 Wide)
         Box(
             modifier = Modifier
                 .fillMaxWidth()

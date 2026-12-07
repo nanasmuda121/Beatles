@@ -567,7 +567,11 @@ fun ProfileScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.pageBg)
+            .background(
+                if (com.nanzbeatles.nanas.ui.theme.LocalActiveStyledTheme.current.id == com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.LEGACY_THEME_ID &&
+                    !com.nanzbeatles.nanas.ui.theme.LocalStyledThemeEffectEnabled.current
+                ) palette.pageBg else Color.Transparent
+            )
             .drawBehind {
                 val w = size.width
                 val h = size.height

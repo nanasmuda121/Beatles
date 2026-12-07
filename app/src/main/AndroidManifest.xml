@@ -253,12 +253,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasGold"
+            android:name="${applicationId}.MainActivityAliasStyle01"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_style_01"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:roundIcon="@mipmap/ic_launcher_style_01_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -267,12 +267,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasBlue"
+            android:name="${applicationId}.MainActivityAliasStyle02"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_style_02"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:roundIcon="@mipmap/ic_launcher_style_02_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -281,12 +281,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasEmerald"
+            android:name="${applicationId}.MainActivityAliasStyle03"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_style_03"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:roundIcon="@mipmap/ic_launcher_style_03_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -295,12 +295,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasRose"
+            android:name="${applicationId}.MainActivityAliasStyle04"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_style_04"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:roundIcon="@mipmap/ic_launcher_style_04_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -309,12 +309,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasViolet"
+            android:name="${applicationId}.MainActivityAliasStyle05"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_style_05"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:roundIcon="@mipmap/ic_launcher_style_05_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -323,12 +323,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasCyan"
+            android:name="${applicationId}.MainActivityAliasStyle06"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_style_06"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:roundIcon="@mipmap/ic_launcher_style_06_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -337,12 +337,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasOrange"
+            android:name="${applicationId}.MainActivityAliasStyle07"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_style_07"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:roundIcon="@mipmap/ic_launcher_style_07_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -351,12 +351,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasCrimson"
+            android:name="${applicationId}.MainActivityAliasStyle08"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_style_08"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:roundIcon="@mipmap/ic_launcher_style_08_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -365,12 +365,12 @@
         </activity-alias>
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasPink"
+            android:name="${applicationId}.MainActivityAliasStyle09"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_style_09"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:roundIcon="@mipmap/ic_launcher_style_09_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -379,12 +379,82 @@
         </activity-alias>
 
         <activity-alias
-            android:name="${applicationId}.MainActivityAliasLight"
+            android:name="${applicationId}.MainActivityAliasStyle10"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_style_10"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
+            android:roundIcon="@mipmap/ic_launcher_style_10_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasStyle11"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_style_11"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_style_11_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasStyle12"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_style_12"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_style_12_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasStyle13"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_style_13"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_style_13_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasStyle14"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_style_14"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_style_14_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasStyle15"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_style_15"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_style_15_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

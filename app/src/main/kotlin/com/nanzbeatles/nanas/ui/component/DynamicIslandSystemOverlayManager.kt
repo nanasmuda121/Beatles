@@ -211,9 +211,17 @@ class DynamicIslandSystemOverlayManager(
                 setViewTreeViewModelStoreOwner(lifecycleOwner)
                 setViewTreeSavedStateRegistryOwner(lifecycleOwner)
                 setContent {
+                    val activeAlias = com.nanzbeatles.nanas.utils.LauncherIconAlias.fromPrefValue(
+                        service.dataStore[com.nanzbeatles.nanas.constants.ActiveLauncherIconAliasKey]
+                    )
+                    val styledThemeId = service.dataStore[com.nanzbeatles.nanas.constants.StyledThemeIdKey]
+                        ?: com.nanzbeatles.nanas.ui.theme.styled.ThemeCatalog.DEFAULT_THEME_ID
                     NanzBeatlesTheme(
                         darkTheme = true,
-                        pureBlack = true
+                        pureBlack = true,
+                        iconStyleDrawableRes = activeAlias.inAppDrawableRes,
+                        styledThemeId = styledThemeId,
+                        styledThemeEffectEnabled = false,
                     ) {
                         SystemDynamicIslandContent(
                             service = service,

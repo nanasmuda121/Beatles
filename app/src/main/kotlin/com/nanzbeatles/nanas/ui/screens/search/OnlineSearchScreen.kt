@@ -122,7 +122,7 @@ fun OnlineSearchScreen(
         contentPadding = WindowInsets.systemBars.only(WindowInsetsSides.Bottom).asPaddingValues(),
         modifier = Modifier
             .fillMaxSize()
-            .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
             .testTag("online_search_history_list")
     ) {
         if (query.isEmpty() && viewState.history.isEmpty() && viewState.suggestions.isEmpty() && viewState.items.isEmpty()) {
@@ -401,7 +401,7 @@ fun SuggestionItem(
         modifier = modifier
             .fillMaxWidth()
             .height(SuggestionItemHeight)
-            .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
             .clickable(onClick = onClick)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)),
     ) {
