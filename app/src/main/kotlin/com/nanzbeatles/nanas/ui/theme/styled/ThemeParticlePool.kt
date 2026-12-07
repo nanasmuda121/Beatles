@@ -17,10 +17,10 @@ import kotlin.math.sin
  * and unit testing reproducibility.
  */
 class DeterministicRng(initialSeed: Long = 0x5EED_BEEF_1234_5678L) {
-    private var state: Long = if (initialSeed == 0L) 0x9E3779B97F4A7C15L else initialSeed
+    private var state: Long = if (initialSeed == 0L) 0x9E3779B97F4A7C15uL.toLong() else initialSeed
 
     fun reseed(newSeed: Long) {
-        state = if (newSeed == 0L) 0x9E3779B97F4A7C15L else newSeed
+        state = if (newSeed == 0L) 0x9E3779B97F4A7C15uL.toLong() else newSeed
     }
 
     fun nextLong(): Long {
