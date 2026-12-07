@@ -40,6 +40,10 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class LockScreenPlayerActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(com.nanzbeatles.nanas.utils.AppLocaleManager.wrapContext(newBase))
+    }
+
     companion object {
         private const val TAG = "LockScreenPlayerActivity"
 
@@ -127,9 +131,40 @@ class LockScreenPlayerActivity : ComponentActivity() {
         }
 
         setContent {
+            val (selectedThemeColorInt, _) = com.nanzbeatles.nanas.utils.rememberPreference(
+                com.nanzbeatles.nanas.constants.SelectedThemeColorKey,
+                defaultValue = 0xFFE0E0E0.toInt()
+            )
+            val (useMaterialYou, _) = com.nanzbeatles.nanas.utils.rememberPreference(
+                com.nanzbeatles.nanas.constants.UseMaterialYouKey,
+                defaultValue = false
+            )
+            val (paletteStyle, _) = com.nanzbeatles.nanas.utils.rememberEnumPreference(
+                com.nanzbeatles.nanas.constants.ThemePaletteStyleKey,
+                defaultValue = com.nanzbeatles.nanas.constants.ThemePaletteStyle.VIBRANT
+            )
+            val (logoColorMode, _) = com.nanzbeatles.nanas.utils.rememberEnumPreference(
+                com.nanzbeatles.nanas.constants.LogoColorModeKey,
+                defaultValue = com.nanzbeatles.nanas.constants.LogoColorMode.FOLLOW_THEME
+            )
+            val (customLogoColorInt, _) = com.nanzbeatles.nanas.utils.rememberPreference(
+                com.nanzbeatles.nanas.constants.CustomLogoColorKey,
+                defaultValue = 0xFFE0E0E0.toInt()
+            )
+            val (visualStyle, _) = com.nanzbeatles.nanas.utils.rememberEnumPreference(
+                com.nanzbeatles.nanas.constants.AppVisualStyleKey,
+                defaultValue = com.nanzbeatles.nanas.constants.AppVisualStyle.LIQUID_GLASS
+            )
+
             AuraMusicTheme(
                 darkTheme = true,
                 pureBlack = false,
+                themeColor = androidx.compose.ui.graphics.Color(selectedThemeColorInt),
+                useDynamicColor = useMaterialYou,
+                paletteStyle = paletteStyle,
+                logoColorMode = logoColorMode,
+                customLogoColor = androidx.compose.ui.graphics.Color(customLogoColorInt),
+                visualStyle = visualStyle.name,
             ) {
                 LockScreenPlayerContent(
                     playerConnection = playerConnection,

@@ -73,7 +73,7 @@ fun WrappedRepeatOffenderScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "\uD83D\uDD01 Diputar Berulang",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("\uD83D\uDD01 On Repeat", "\uD83D\uDD01 Diputar Berulang"),
                         fontFamily = bbh_bartle,
                         fontSize = 32.sp,
                         color = Color.White,
@@ -81,7 +81,10 @@ fun WrappedRepeatOffenderScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Lagu yang tidak bisa berhenti Anda putar ulang",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "The song you couldn't stop replaying",
+                            "Lagu yang tidak bisa berhenti Anda putar ulang"
+                        ),
                         style = MaterialTheme.typography.bodyLarge.copy(
                             color = Color.White.copy(alpha = 0.8f),
                             textAlign = TextAlign.Center
@@ -131,7 +134,7 @@ fun WrappedRepeatOffenderScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     val playCount = repeatOffenderSong?.songCountListened ?: 0
                     Text(
-                        text = "Diputar $playCount kali",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Played $playCount times", "Diputar $playCount kali"),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White

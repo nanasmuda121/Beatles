@@ -232,6 +232,10 @@ import javax.inject.Inject
 @Suppress("DEPRECATION", "ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.nanzbeatles.nanas.utils.AppLocaleManager.wrapContext(newBase))
+    }
+
     companion object {
         private const val ACTION_SEARCH = "com.nanzbeatles.nanas.action.SEARCH"
         private const val ACTION_LIBRARY = "com.nanzbeatles.nanas.action.LIBRARY"
@@ -393,9 +397,7 @@ class MainActivity : ComponentActivity() {
         // Start hardware integration discovery
         hardwareIntegrationManager.start()
 
-        val indonesianLocale = Locale("id", "ID")
-        Locale.setDefault(indonesianLocale)
-        setAppLocale(this, indonesianLocale)
+        com.nanzbeatles.nanas.utils.AppLocaleManager.applySavedLocale(this)
 
         lifecycleScope.launch {
             com.nanzbeatles.nanas.ui.component.DynamicIslandOverlayState.initializeOnAppProcessStart(this@MainActivity)
@@ -504,30 +506,64 @@ class MainActivity : ComponentActivity() {
             setSystemBarAppearance(useDarkTheme)
         }
 
-        val pureBlack = useDarkTheme
+        val (pureBlackPref, _) = rememberPreference(com.nanzbeatles.nanas.constants.PureBlackKey, defaultValue = true)
+        val pureBlack = useDarkTheme && pureBlackPref
 
         val selectedFont by rememberPreference(SelectedFontKey, defaultValue = "DEFAULT")
         val fontScale by rememberPreference(FontScaleKey, defaultValue = 1f)
         val fontBoldness by rememberPreference(FontBoldnessKey, defaultValue = 0f)
 
-        var themeColor by rememberSaveable(stateSaver = ColorSaver) {
+        val (selectedThemeColorInt, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.SelectedThemeColorKey,
+            defaultValue = DefaultThemeColor.toArgb()
+        )
+        val (useMaterialYou, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.UseMaterialYouKey,
+            defaultValue = false
+        )
+        val (paletteStyle, _) = rememberEnumPreference(
+            com.nanzbeatles.nanas.constants.ThemePaletteStyleKey,
+            defaultValue = com.nanzbeatles.nanas.constants.ThemePaletteStyle.VIBRANT
+        )
+        val (logoColorMode, _) = rememberEnumPreference(
+            com.nanzbeatles.nanas.constants.LogoColorModeKey,
+            defaultValue = com.nanzbeatles.nanas.constants.LogoColorMode.FOLLOW_THEME
+        )
+        val (customLogoColorInt, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.CustomLogoColorKey,
+            defaultValue = DefaultThemeColor.toArgb()
+        )
+        val (customAppIconUri, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.CustomAppIconUriKey,
+            defaultValue = ""
+        )
+        val (syncHomeLauncherIcon, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.SyncHomeLauncherIconKey,
+            defaultValue = true
+        )
+        val (enableDynamicIcon, _) = rememberPreference(
+            com.nanzbeatles.nanas.constants.EnableDynamicIconKey,
+            defaultValue = false
+        )
+
+        val userSeedColor = remember(selectedThemeColorInt) { Color(selectedThemeColorInt) }
+        val customLogoColor = remember(customLogoColorInt) { Color(customLogoColorInt) }
+
+        var extractedCoverColor by rememberSaveable(stateSaver = ColorSaver) {
             mutableStateOf(DefaultThemeColor)
         }
-
-        LaunchedEffect(enableDynamicTheme) {
-            if (!enableDynamicTheme) {
-                themeColor = DefaultThemeColor
-            }
+        var hasExtractedCoverColor by rememberSaveable {
+            mutableStateOf(false)
         }
 
         LaunchedEffect(playerConnection, enableDynamicTheme) {
-            val playerConnection = playerConnection
-            if (!enableDynamicTheme || playerConnection == null) {
-                themeColor = DefaultThemeColor
+            val currentPlayerConnection = playerConnection
+            if (!enableDynamicTheme || currentPlayerConnection == null) {
+                hasExtractedCoverColor = false
                 return@LaunchedEffect
             }
 
-            playerConnection.service.currentMediaMetadata.collectLatest { song ->
+            currentPlayerConnection.service.currentMediaMetadata.collectLatest { song ->
                 if (song?.thumbnailUrl != null) {
                     withContext(Dispatchers.IO) {
                         try {
@@ -541,15 +577,59 @@ class MainActivity : ComponentActivity() {
                                     .crossfade(false)
                                     .build()
                             )
-                            themeColor = result.image?.toBitmap()?.extractThemeColor() ?: DefaultThemeColor
+                            val extracted = result.image?.toBitmap()?.extractThemeColor()
+                            if (extracted != null) {
+                                extractedCoverColor = extracted
+                                hasExtractedCoverColor = true
+                            } else {
+                                hasExtractedCoverColor = false
+                            }
                         } catch (e: Exception) {
-                            themeColor = DefaultThemeColor
+                            hasExtractedCoverColor = false
                         }
                     }
                 } else {
-                    themeColor = DefaultThemeColor
+                    hasExtractedCoverColor = false
                 }
             }
+        }
+
+        val effectiveThemeColor = if (enableDynamicTheme && hasExtractedCoverColor) {
+            extractedCoverColor
+        } else {
+            userSeedColor
+        }
+
+        LaunchedEffect(
+            userSeedColor,
+            logoColorMode,
+            customLogoColor,
+            customAppIconUri,
+            syncHomeLauncherIcon,
+            enableDynamicIcon,
+        ) {
+            val targetLauncherColor = if (logoColorMode == com.nanzbeatles.nanas.constants.LogoColorMode.CUSTOM) {
+                customLogoColor
+            } else {
+                userSeedColor
+            }
+            if (syncHomeLauncherIcon) {
+                com.nanzbeatles.nanas.utils.IconUtils.syncLauncherIconWithColor(
+                    context = this@MainActivity,
+                    targetColor = targetLauncherColor,
+                    useDynamicAdaptiveAlias = enableDynamicIcon,
+                )
+            }
+            val activeCustomUri = if (logoColorMode == com.nanzbeatles.nanas.constants.LogoColorMode.CUSTOM_IMAGE) {
+                customAppIconUri
+            } else {
+                ""
+            }
+            com.nanzbeatles.nanas.utils.IconUtils.updateRecentsTaskDescription(
+                activity = this@MainActivity,
+                primaryColor = targetLauncherColor,
+                customIconUri = activeCustomUri,
+            )
         }
 
         val (appVisualStyle, _) = rememberEnumPreference(
@@ -565,7 +645,12 @@ class MainActivity : ComponentActivity() {
             darkTheme = useDarkTheme,
             pureBlack = pureBlack,
             softLight = softLightMode,
-            themeColor = themeColor,
+            themeColor = effectiveThemeColor,
+            useDynamicColor = useMaterialYou && !(enableDynamicTheme && hasExtractedCoverColor),
+            paletteStyle = paletteStyle,
+            logoColorMode = logoColorMode,
+            customLogoColor = customLogoColor,
+            customIconUri = customAppIconUri,
             selectedFont = selectedFont,
             fontScale = fontScale,
             fontBoldness = fontBoldness,
@@ -628,6 +713,12 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     voiceCommandViewModel.onMicPermissionChanged(hasMicPermission)
                     voiceCommandViewModel.onAppForeground()
+                }
+
+                LaunchedEffect(Unit) {
+                    com.nanzbeatles.nanas.font.CustomFontManager.warningEventsFlow.collect { warning ->
+                        android.widget.Toast.makeText(this@MainActivity, warning, android.widget.Toast.LENGTH_LONG).show()
+                    }
                 }
 
                 DisposableEffect(Unit) {
@@ -968,18 +1059,11 @@ class MainActivity : ComponentActivity() {
                                             MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
                                         )
                                     )
-                                } else if (useDarkTheme) {
-                                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                                        listOf(
-                                            Color(0xFF0E131D).copy(alpha = 0.88f),
-                                            Color(0xFF090D14).copy(alpha = 0.76f)
-                                        )
-                                    )
                                 } else {
                                     androidx.compose.ui.graphics.Brush.verticalGradient(
                                         listOf(
-                                            Color(0xFFF6F9FE).copy(alpha = 0.92f),
-                                            Color(0xFFEEF3FA).copy(alpha = 0.84f)
+                                            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f),
+                                            MaterialTheme.colorScheme.background.copy(alpha = 0.82f)
                                         )
                                     )
                                 }
@@ -1007,21 +1091,38 @@ class MainActivity : ComponentActivity() {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(
-                                            text = currentTitleRes?.let { stringResource(it) } ?: "",
-                                            style = MaterialTheme.typography.headlineSmall.copy(
-                                                fontSize = 22.sp,
-                                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                                            ),
-                                            color = if (useDarkTheme) Color.White else Color.Black,
-                                            maxLines = 1
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge(
+                                                size = 32.dp,
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        navController.navigate("settings/appearance/theme") {
+                                                            launchSingleTop = true
+                                                        }
+                                                    }
+                                            )
+                                            Text(
+                                                text = currentTitleRes?.let { stringResource(it) } ?: "",
+                                                style = MaterialTheme.typography.headlineSmall.copy(
+                                                    fontSize = 22.sp,
+                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1
+                                            )
+                                        }
 
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            val iconTint = if (useDarkTheme) Color.White else Color.Black
+                                            val iconTint = MaterialTheme.colorScheme.onSurface
+                                            val activeGlassAccent = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.glassAccent
                                             val isLibraryRoute = currentRoute == Screens.Library.route
                                             val (localProfileAvatarUri, _) = rememberPreference(
                                                 com.nanzbeatles.nanas.constants.ProfileLocalAvatarUriV2Key,
@@ -1083,7 +1184,7 @@ class MainActivity : ComponentActivity() {
                                                     .liquidGlassPill(
                                                         isSelected = isIslandActive,
                                                         shape = CircleShape,
-                                                        accentColor = Color(0xFF1E90FF)
+                                                        accentColor = activeGlassAccent
                                                     )
                                                     .clickable {
                                                         if ((dynamicIslandAutoMode || dynamicIslandEnabled) && dynamicIslandDismissed) {
@@ -1101,7 +1202,7 @@ class MainActivity : ComponentActivity() {
                                                         if (isEditorialTopBar) {
                                                             if (useDarkTheme) Color.Black else Color.White
                                                         } else {
-                                                            if (useDarkTheme) Color(0xFF63B3FF) else Color(0xFF0B65C6)
+                                                            activeGlassAccent
                                                         }
                                                     } else {
                                                         iconTint

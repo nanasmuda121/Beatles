@@ -81,7 +81,7 @@ fun WrappedTopArtistScreen(topArtist: Artist?, isVisible: Boolean) {
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
                     ) {
                         Text(
-                            text = "★ #1 ARTIS TERATAS ★",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("★ #1 TOP ARTIST ★", "★ #1 ARTIS TERATAS ★"),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.4.sp

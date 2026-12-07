@@ -155,7 +155,7 @@ object ShareUtils {
             // Modern AuraMusic logo with gradient
             val logoPaint = Paint().apply {
                 textSize = 52f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 500)
                 isAntiAlias = true
                 shader = LinearGradient(
                     140f, brandingY - 20, 420f, brandingY - 20,
@@ -208,7 +208,7 @@ object ShareUtils {
             val badgeTextPaint = Paint().apply {
                 color = Color.parseColor("#1E293B")
                 textSize = 24f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 500)
                 isAntiAlias = true
             }
             val badgeText = "♪ Dengarkan"
@@ -223,7 +223,7 @@ object ShareUtils {
             val titleShadowPaint = Paint().apply {
                 color = Color.parseColor("#000000")
                 textSize = 64f
-                typeface = Typeface.create("sans-serif-bold", Typeface.BOLD)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
                 alpha = 100
                 isAntiAlias = true
             }
@@ -236,7 +236,7 @@ object ShareUtils {
             val titlePaint = Paint().apply {
                 color = Color.WHITE
                 textSize = 64f
-                typeface = Typeface.create("sans-serif-bold", Typeface.BOLD)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
                 isAntiAlias = true
                 setShadowLayer(8f, 0f, 4f, Color.parseColor("#40000000"))
             }
@@ -248,7 +248,7 @@ object ShareUtils {
             val artistPaint = Paint().apply {
                 color = Color.parseColor("#E2E8F0")
                 textSize = 48f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 500)
                 alpha = 240
                 isAntiAlias = true
                 setShadowLayer(4f, 0f, 2f, Color.parseColor("#20000000"))
@@ -275,7 +275,7 @@ object ShareUtils {
             val footerPaint = Paint().apply {
                 color = Color.parseColor("#374151")
                 textSize = 32f
-                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 400)
                 isAntiAlias = true
             }
             val footerText = "Ketuk untuk mendengarkan di Beatles"
@@ -286,7 +286,7 @@ object ShareUtils {
             val linkPaint = Paint().apply {
                 color = Color.parseColor("#6B7280")
                 textSize = 28f
-                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 400)
                 isAntiAlias = true
             }
             val linkTextWidth = linkPaint.measureText(deepLink)

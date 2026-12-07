@@ -152,7 +152,10 @@ import com.nanzbeatles.nanas.ui.component.SpotifyLogoIcon
 import com.nanzbeatles.nanas.ui.component.StreakDetailModalDialog
 import com.nanzbeatles.nanas.ui.component.StreakFlameIcon
 import com.nanzbeatles.nanas.ui.component.YtMusicBrandRed
+import com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors
 import com.nanzbeatles.nanas.ui.theme.LocalSoftLightMode
+import com.nanzbeatles.nanas.ui.theme.ensureContrast
+import com.nanzbeatles.nanas.ui.theme.onColorFor
 import com.nanzbeatles.nanas.utils.rememberPreference
 import com.nanzbeatles.nanas.viewmodels.HomeViewModel
 import kotlinx.coroutines.Dispatchers
@@ -168,7 +171,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private fun formatDotNumber(value: Int): String {
-    return NumberFormat.getIntegerInstance(Locale("id", "ID")).format(value)
+    return NumberFormat.getIntegerInstance(Locale.getDefault()).format(value)
 }
 
 /**
@@ -238,66 +241,83 @@ private data class ProfileThemePalette(
 @Composable
 private fun rememberProfilePalette(): ProfileThemePalette {
     val scheme = MaterialTheme.colorScheme
+    val extendedColors = LocalExtendedThemeColors.current
     val isDark = scheme.surface.luminance() < 0.5f
     val isSoftLight = LocalSoftLightMode.current
-    return remember(isDark, isSoftLight, scheme.background, scheme.surface, scheme.onSurface, scheme.onSurfaceVariant) {
+    return remember(
+        isDark,
+        isSoftLight,
+        scheme.background,
+        scheme.surface,
+        scheme.primary,
+        scheme.onSurface,
+        scheme.onSurfaceVariant,
+        extendedColors.levelProgress,
+        extendedColors.streakAccent,
+    ) {
+        val textPrimary = ensureContrast(scheme.onSurface, scheme.surface, minContrast = 4.5f)
+        val textSecondary = ensureContrast(scheme.onSurfaceVariant, scheme.surface, minContrast = 4.5f)
+        val primaryButtonBg = scheme.primary
+        val primaryButtonFg = onColorFor(primaryButtonBg, minContrast = 4.5f)
+        val levelColor = ensureContrast(extendedColors.levelProgress, scheme.surfaceContainer, minContrast = 3.0f)
+
         if (isDark) {
             ProfileThemePalette(
                 isDark = true,
-                pageBg = Color(0xFF050507),
-                waveTint = Color.White.copy(alpha = 0.035f),
-                cardTop = Color(0xFF141519),
-                cardBottom = Color(0xFF0C0D10),
-                headerTop = Color(0xFF151821),
-                headerBottom = Color(0xFF0B0C10),
-                surfaceRaised = Color(0xFF161820),
-                dialogBg = Color(0xFF0E1015),
-                dialogCardBg = Color(0xFF161820),
-                iconCircleBg = Color(0xFF14151A),
-                textPrimary = Color.White,
-                textSecondary = Color(0xFFD0D5E0),
-                textMuted = Color(0xFF9EA4B0),
-                borderStrong = Color.White.copy(alpha = 0.20f),
-                borderSubtle = Color.White.copy(alpha = 0.12f),
-                dividerColor = Color.White.copy(alpha = 0.14f),
-                primaryButtonBg = Color.White,
-                primaryButtonFg = Color.Black,
-                chipUnselectedBg = Color.White.copy(alpha = 0.06f),
-                chipUnselectedFg = Color(0xFFB4BAC6),
-                trackBg = Color.White.copy(alpha = 0.10f),
-                trackFillStart = Color(0xFFD8DEE9),
-                trackFillEnd = Color.White,
-                iconTonePrimary = Color.White,
-                iconToneSecondary = Color(0xFFCBD5E1),
+                pageBg = scheme.background,
+                waveTint = scheme.primary.copy(alpha = 0.05f),
+                cardTop = scheme.surfaceContainer,
+                cardBottom = scheme.surfaceContainerLow,
+                headerTop = scheme.surfaceContainerHigh,
+                headerBottom = scheme.surfaceContainerLow,
+                surfaceRaised = scheme.surfaceContainerHigh,
+                dialogBg = scheme.surfaceContainer,
+                dialogCardBg = scheme.surfaceContainerHigh,
+                iconCircleBg = scheme.surfaceContainerHigh,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary,
+                textMuted = textSecondary.copy(alpha = 0.78f),
+                borderStrong = scheme.outlineVariant.copy(alpha = 0.35f),
+                borderSubtle = scheme.outlineVariant.copy(alpha = 0.18f),
+                dividerColor = scheme.outlineVariant.copy(alpha = 0.24f),
+                primaryButtonBg = primaryButtonBg,
+                primaryButtonFg = primaryButtonFg,
+                chipUnselectedBg = scheme.onSurface.copy(alpha = 0.07f),
+                chipUnselectedFg = textSecondary,
+                trackBg = scheme.onSurface.copy(alpha = 0.12f),
+                trackFillStart = levelColor.copy(alpha = 0.78f),
+                trackFillEnd = levelColor,
+                iconTonePrimary = ensureContrast(scheme.primary, scheme.surfaceContainer, minContrast = 3.0f),
+                iconToneSecondary = ensureContrast(extendedColors.streakAccent, scheme.surfaceContainer, minContrast = 3.0f),
             )
         } else {
             ProfileThemePalette(
                 isDark = false,
                 pageBg = scheme.background,
-                waveTint = Color(0xFF15181F).copy(alpha = 0.04f),
-                cardTop = if (isSoftLight) Color(0xFFEDF0F6) else Color(0xFFFFFFFF),
-                cardBottom = if (isSoftLight) Color(0xFFE5E9F1) else Color(0xFFF3F6FB),
-                headerTop = if (isSoftLight) Color(0xFFEFF2F8) else Color(0xFFFFFFFF),
-                headerBottom = if (isSoftLight) Color(0xFFE2E7F0) else Color(0xFFEEF2F8),
-                surfaceRaised = if (isSoftLight) Color(0xFFDCE2EC) else Color(0xFFEAEEF5),
-                dialogBg = if (isSoftLight) Color(0xFFEBEFF5) else Color(0xFFF9FBFE),
-                dialogCardBg = if (isSoftLight) Color(0xFFDFE5EE) else Color(0xFFEDF1F7),
-                iconCircleBg = if (isSoftLight) Color(0xFFECEFF6) else Color(0xFFFFFFFF),
-                textPrimary = Color(0xFF12151C),
-                textSecondary = Color(0xFF3A4252),
-                textMuted = Color(0xFF5D6677),
-                borderStrong = Color(0xFF15181F).copy(alpha = 0.16f),
-                borderSubtle = Color(0xFF15181F).copy(alpha = 0.10f),
-                dividerColor = Color(0xFF15181F).copy(alpha = 0.12f),
-                primaryButtonBg = Color(0xFF15181F),
-                primaryButtonFg = Color.White,
-                chipUnselectedBg = Color(0xFF15181F).copy(alpha = 0.07f),
-                chipUnselectedFg = Color(0xFF454E5E),
-                trackBg = Color(0xFF15181F).copy(alpha = 0.11f),
-                trackFillStart = Color(0xFF334155),
-                trackFillEnd = Color(0xFF12151C),
-                iconTonePrimary = Color(0xFF15181F),
-                iconToneSecondary = Color(0xFF475569),
+                waveTint = scheme.primary.copy(alpha = 0.05f),
+                cardTop = if (isSoftLight) scheme.surfaceContainer else scheme.surface,
+                cardBottom = scheme.surfaceContainerLow,
+                headerTop = if (isSoftLight) scheme.surfaceContainer else scheme.surface,
+                headerBottom = scheme.surfaceContainerLow,
+                surfaceRaised = scheme.surfaceContainerHigh,
+                dialogBg = scheme.surfaceContainerLow,
+                dialogCardBg = scheme.surfaceContainer,
+                iconCircleBg = scheme.surface,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary,
+                textMuted = textSecondary.copy(alpha = 0.80f),
+                borderStrong = scheme.outlineVariant.copy(alpha = 0.38f),
+                borderSubtle = scheme.outlineVariant.copy(alpha = 0.20f),
+                dividerColor = scheme.outlineVariant.copy(alpha = 0.26f),
+                primaryButtonBg = primaryButtonBg,
+                primaryButtonFg = primaryButtonFg,
+                chipUnselectedBg = scheme.onSurface.copy(alpha = 0.07f),
+                chipUnselectedFg = textSecondary,
+                trackBg = scheme.onSurface.copy(alpha = 0.12f),
+                trackFillStart = levelColor.copy(alpha = 0.82f),
+                trackFillEnd = levelColor,
+                iconTonePrimary = ensureContrast(scheme.primary, scheme.surface, minContrast = 3.0f),
+                iconToneSecondary = ensureContrast(extendedColors.streakAccent, scheme.surface, minContrast = 3.0f),
             )
         }
     }
@@ -313,6 +333,7 @@ fun ProfileScreen(
     val playerConnection = LocalPlayerConnection.current
     val database = LocalDatabase.current
     val palette = rememberProfilePalette()
+    val activeLangTag = com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag
 
     LaunchedEffect(Unit) {
         StreakManager.ensureInitialized(context)
@@ -423,7 +444,8 @@ fun ProfileScreen(
                     localBannerIsVideo = saved.second
                     Toast.makeText(
                         context,
-                        if (saved.second) "Banner video berhasil dipasang!" else "Banner foto berhasil dipasang!",
+                        if (saved.second) com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Video banner applied!", "Banner video berhasil dipasang!")
+                        else com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Photo banner applied!", "Banner foto berhasil dipasang!"),
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
@@ -443,7 +465,8 @@ fun ProfileScreen(
                 val ok = MusicJourneyManager.exportAllStatsToUri(context, uri)
                 Toast.makeText(
                     context,
-                    if (ok) "Semua statistik berhasil dicadangkan ke file!" else "Gagal mencadangkan statistik",
+                    if (ok) com.nanzbeatles.nanas.utils.AppLocaleManager.localized("All statistics backed up to file!", "Semua statistik berhasil dicadangkan ke file!")
+                    else com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Failed to back up statistics", "Gagal mencadangkan statistik"),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -458,7 +481,8 @@ fun ProfileScreen(
                 val ok = MusicJourneyManager.importAllStatsFromUri(context, uri)
                 Toast.makeText(
                     context,
-                    if (ok) "Semua statistik berhasil dipulihkan dari file!" else "File cadangan statistik tidak valid",
+                    if (ok) com.nanzbeatles.nanas.utils.AppLocaleManager.localized("All statistics restored from file!", "Semua statistik berhasil dipulihkan dari file!")
+                    else com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Invalid statistics backup file", "File cadangan statistik tidak valid"),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -478,7 +502,7 @@ fun ProfileScreen(
                         TopSongStatItem(
                             songId = song.id,
                             title = song.song.title,
-                            artist = song.artists.joinToString(", ") { it.name }.ifBlank { "Artis" },
+                            artist = song.artists.joinToString(", ") { it.name }.ifBlank { com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Artist", "Artis") },
                             playCount = (song.song.totalPlayTime / 180_000L).toInt().coerceAtLeast(1),
                             listeningSeconds = (song.song.totalPlayTime / 1000L).coerceAtLeast(30L),
                             thumbnailUrl = song.song.thumbnailUrl,
@@ -584,10 +608,10 @@ fun ProfileScreen(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 8.dp,
-                bottom = bottomPadding + 24.dp
+                top = 12.dp,
+                bottom = bottomPadding + 32.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // =========================================================================
             // 1. TOP BAR: Waveform Icon + "Profil" | Quick Tools, Settings (⚙) & Share (🔗)
@@ -606,7 +630,7 @@ fun ProfileScreen(
                     ) {
                         ProfileWaveformLogoIcon(modifier = Modifier.size(32.dp))
                         Text(
-                            text = "Profil",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Profile", "Profil"),
                             fontSize = 24.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = palette.textPrimary,
@@ -616,34 +640,34 @@ fun ProfileScreen(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Quick Tools button (Riwayat, Dynamic Island, Tema, Cadangkan)
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(palette.iconCircleBg, CircleShape)
-                                .border(1.dp, palette.borderSubtle, CircleShape)
+                                .border(0.75.dp, palette.borderSubtle, CircleShape)
                                 .clickable { showQuickToolsSheet = true }
                                 .testTag("profile_quick_tools_button"),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.history),
-                                contentDescription = "Riwayat & Fitur Cepat",
+                                contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("History & Quick Tools", "Riwayat & Fitur Cepat"),
                                 tint = palette.textPrimary.copy(alpha = 0.9f),
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
                         // Settings button (⚙)
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(palette.iconCircleBg, CircleShape)
-                                .border(1.dp, palette.borderSubtle, CircleShape)
+                                .border(0.75.dp, palette.borderSubtle, CircleShape)
                                 .clickable { navController.navigate("settings") }
                                 .testTag("profile_settings_button"),
                             contentAlignment = Alignment.Center
@@ -654,19 +678,19 @@ fun ProfileScreen(
                         // Share button (🔗) — opens detailed Canvas Image Share & Download dialog
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(palette.iconCircleBg, CircleShape)
-                                .border(1.dp, palette.borderSubtle, CircleShape)
+                                .border(0.75.dp, palette.borderSubtle, CircleShape)
                                 .clickable { showShareCanvasDialog = true }
                                 .testTag("profile_share_button"),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.share),
-                                contentDescription = "Bagikan Gambar Statistik Profil",
+                                contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Share Profile Stats Image", "Bagikan Gambar Statistik Profil"),
                                 tint = palette.textPrimary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -812,12 +836,18 @@ fun ProfileScreen(
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.edit),
-                                    contentDescription = "Upload Banner Foto atau Video",
+                                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Upload Photo or Video Banner", "Upload Banner Foto atau Video"),
                                     tint = bannerChipFg,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = if (localBannerUri.isBlank()) "Banner Foto/Video" else if (localBannerIsVideo) "Ganti Video" else "Ganti Banner",
+                                    text = if (localBannerUri.isBlank()) {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Photo/Video Banner", "Banner Foto/Video")
+                                    } else if (localBannerIsVideo) {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Change Video", "Ganti Video")
+                                    } else {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Change Banner", "Ganti Banner")
+                                    },
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = bannerChipFg
@@ -955,7 +985,11 @@ fun ProfileScreen(
                                 Spacer(modifier = Modifier.height(5.dp))
 
                                 Text(
-                                    text = localBio.ifBlank { "Belum ada bio" },
+                                    text = if (localBio.isBlank() || localBio == "Belum ada bio" || localBio == "No bio yet") {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No bio yet", "Belum ada bio")
+                                    } else {
+                                        localBio
+                                    },
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = headerTextMuted,
@@ -1000,42 +1034,11 @@ fun ProfileScreen(
                                         .background(if (isYtLoggedIn) YtMusicBrandRed else headerTextMuted)
                                 )
                                 Text(
-                                    text = if (isYtLoggedIn) "YT Music • ${resolvedYtName.ifBlank { "Terhubung" }}" else "Masuk YT Music",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = headerTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            // Spotify status pill
-                            val spBg = if (isSpotifyLoggedIn) {
-                                SpotifyBrandGreen.copy(alpha = if (hasCustomBanner || palette.isDark) 0.22f else 0.15f)
-                            } else {
-                                headerTextPrimary.copy(alpha = 0.08f)
-                            }
-                            val spBorder = if (isSpotifyLoggedIn) SpotifyBrandGreen.copy(alpha = 0.55f) else headerTextPrimary.copy(alpha = 0.16f)
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(spBg)
-                                    .border(1.dp, spBorder, RoundedCornerShape(50))
-                                    .clickable {
-                                        if (isSpotifyLoggedIn) navController.navigate("settings")
-                                        else navController.navigate("spotify_login")
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    .testTag("profile_spotify_status_chip"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                SpotifyLogoIcon(
-                                    tint = if (isSpotifyLoggedIn) SpotifyBrandGreen else headerTextMuted,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = if (isSpotifyLoggedIn) "Spotify • ${spotifyName.ifBlank { "Terhubung" }}" else "Masuk Spotify",
+                                    text = if (isYtLoggedIn) {
+                                        "YT Music • ${resolvedYtName.ifBlank { com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Connected", "Terhubung") }}"
+                                    } else {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sign in YT Music", "Masuk YT Music")
+                                    },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = headerTextPrimary,
@@ -1212,7 +1215,7 @@ fun ProfileScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // Card 1: Streak (with original colorful animated flame)
                     Box(
@@ -1225,7 +1228,7 @@ fun ProfileScreen(
                                     brush = Brush.radialGradient(
                                         colors = listOf(
                                             activeFlameVisual.glowColor.copy(
-                                                alpha = if (effectiveStreakDays > 0) 0.16f else 0.04f
+                                                alpha = if (effectiveStreakDays > 0) 0.14f else 0.03f
                                             ),
                                             Color.Transparent
                                         ),
@@ -1236,62 +1239,42 @@ fun ProfileScreen(
                                     center = Offset(size.width * 0.28f, size.height * 0.35f)
                                 )
                             }
-                            .border(1.dp, cardBorderBrush, RoundedCornerShape(18.dp))
+                            .border(0.75.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                             .clickable { showStreakModal = true }
-                            .padding(horizontal = 9.dp, vertical = 11.dp)
+                            .padding(horizontal = 12.dp, vertical = 14.dp)
                             .testTag("profile_streak_card")
                     ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clipToBounds(),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clipToBounds(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    StreakFlameIcon(
-                                        flame = activeFlameVisual,
-                                        size = 24.dp,
-                                        animated = true,
-                                        animationTriggerToken = streakState.animationTriggerToken
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Streak",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "$effectiveStreakDays Hari",
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                StreakFlameIcon(
+                                    flame = activeFlameVisual,
+                                    size = 24.dp,
+                                    animated = true,
+                                    animationTriggerToken = streakState.animationTriggerToken
+                                )
                             }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                MiniColorfulFlameIcon(
-                                    flameColor = if (effectiveStreakDays > 0) activeFlameVisual.midColor else Color(0xFF94A3B8),
-                                    modifier = Modifier.size(12.dp)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "$effectiveStreakDays Days",
+                                        "$effectiveStreakDays Hari"
+                                    ),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (effectiveStreakDays == 0) "Mulai dengar!" else "Terus dengar!",
-                                    fontSize = 10.5.sp,
+                                    text = "Streak",
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = palette.textMuted,
                                     maxLines = 1,
@@ -1307,47 +1290,27 @@ fun ProfileScreen(
                             .weight(1f)
                             .clip(RoundedCornerShape(18.dp))
                             .background(cardBgBrush, RoundedCornerShape(18.dp))
-                            .border(1.dp, cardBorderBrush, RoundedCornerShape(18.dp))
+                            .border(0.75.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                             .clickable { showDailyRecordModal = true }
-                            .padding(horizontal = 9.dp, vertical = 11.dp)
+                            .padding(horizontal = 12.dp, vertical = 14.dp)
                             .testTag("profile_daily_record_card")
                     ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                MonochromeClockIcon(modifier = Modifier.size(26.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Rekor Harian",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = journeyState.dailyRecordCompactText,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                MonochromeStarIcon(modifier = Modifier.size(12.dp))
+                            MonochromeClockIcon(modifier = Modifier.size(26.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Hari terbaik!",
-                                    fontSize = 10.5.sp,
+                                    text = journeyState.dailyRecordCompactText,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Daily Record", "Rekor Harian"),
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = palette.textMuted,
                                     maxLines = 1,
@@ -1363,47 +1326,27 @@ fun ProfileScreen(
                             .weight(1f)
                             .clip(RoundedCornerShape(18.dp))
                             .background(cardBgBrush, RoundedCornerShape(18.dp))
-                            .border(1.dp, cardBorderBrush, RoundedCornerShape(18.dp))
+                            .border(0.75.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
                             .clickable { showMonthlyRecordModal = true }
-                            .padding(horizontal = 9.dp, vertical = 11.dp)
+                            .padding(horizontal = 12.dp, vertical = 14.dp)
                             .testTag("profile_monthly_record_card")
                     ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                MonochromeCalendarIcon(modifier = Modifier.size(26.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Rekor Bulanan",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = journeyState.monthlyRecordHoursText,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                MonochromeCrownIcon(modifier = Modifier.size(12.dp))
+                            MonochromeCalendarIcon(modifier = Modifier.size(26.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Bulan terbaik!",
-                                    fontSize = 10.5.sp,
+                                    text = journeyState.monthlyRecordHoursText,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Monthly Record", "Rekor Bulanan"),
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = palette.textMuted,
                                     maxLines = 1,
@@ -1441,7 +1384,7 @@ fun ProfileScreen(
                             ) {
                                 MonochromeBarChartIcon(modifier = Modifier.size(19.dp))
                                 Text(
-                                    text = "Ringkasan Mendengarkan",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Listening Summary", "Ringkasan Mendengarkan"),
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = palette.textPrimary
@@ -1456,7 +1399,7 @@ fun ProfileScreen(
                                     .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "Lihat Detail",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("View Details", "Lihat Detail"),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = palette.textMuted
@@ -1503,7 +1446,13 @@ fun ProfileScreen(
                                                 color = palette.textPrimary
                                             )
                                         ) {
-                                            append(if (showMinutesInstead) "Menit" else "Jam")
+                                            append(
+                                                if (showMinutesInstead) {
+                                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Minutes", "Menit")
+                                                } else {
+                                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Hours", "Jam")
+                                                }
+                                            )
                                         }
                                     }
                                 )
@@ -1514,7 +1463,7 @@ fun ProfileScreen(
                                 ) {
                                     MonochromeClockIcon(modifier = Modifier.size(13.dp))
                                     Text(
-                                        text = "Total Waktu Mendengarkan",
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Total Listening Time", "Total Waktu Mendengarkan"),
                                         fontSize = 12.sp,
                                         color = palette.textMuted,
                                         maxLines = 1,
@@ -1552,7 +1501,7 @@ fun ProfileScreen(
                                         color = palette.textPrimary
                                     )
                                     Text(
-                                        text = "Total Lagu",
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Total Songs", "Total Lagu"),
                                         fontSize = 12.sp,
                                         color = palette.textMuted
                                     )
@@ -1627,7 +1576,7 @@ fun ProfileScreen(
                             ) {
                                 MonochromeStarIcon(modifier = Modifier.size(19.dp))
                                 Text(
-                                    text = "Lagu Paling Sering Didengar",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Most Played Songs", "Lagu Paling Sering Didengar"),
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = palette.textPrimary
@@ -1642,7 +1591,7 @@ fun ProfileScreen(
                                     .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "Lihat Semua",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("See All", "Lihat Semua"),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = palette.textMuted
@@ -1686,7 +1635,7 @@ fun ProfileScreen(
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = topSong?.title ?: "Belum Ada Lagu",
+                                    text = topSong?.title ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No Songs Yet", "Belum Ada Lagu"),
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = palette.textPrimary,
@@ -1695,7 +1644,10 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = topSong?.artist ?: "Putar musik untuk mulai mencatat",
+                                    text = topSong?.artist ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Play music to start tracking",
+                                        "Putar musik untuk mulai mencatat"
+                                    ),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = palette.textMuted,
@@ -1709,7 +1661,10 @@ fun ProfileScreen(
                                 ) {
                                     MonochromeHeadphoneMiniIcon(modifier = Modifier.size(14.dp))
                                     Text(
-                                        text = "${topSong?.playCount ?: 0}x diputar",
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "${topSong?.playCount ?: 0} plays",
+                                            "${topSong?.playCount ?: 0}x diputar"
+                                        ),
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = palette.textSecondary
@@ -1789,7 +1744,7 @@ fun ProfileScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Kamu berada di",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("You are at", "Kamu berada di"),
                                 fontSize = 12.sp,
                                 color = palette.textMuted
                             )
@@ -1804,7 +1759,10 @@ fun ProfileScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Terus dengarkan musik kesukaanmu!",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Keep listening to your favorite music!",
+                                    "Terus dengarkan musik kesukaanmu!"
+                                ),
                                 fontSize = 12.sp,
                                 color = palette.textMuted,
                                 maxLines = 1,
@@ -1840,13 +1798,19 @@ fun ProfileScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Cadangkan & Pulihkan Statistik",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Back Up & Restore Statistics",
+                                        "Cadangkan & Pulihkan Statistik"
+                                    ),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = palette.textPrimary
                                 )
                                 Text(
-                                    text = "Simpan semua statistik (Streak, Level XP, Rekor, & Lagu) ke file",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Save all stats (Streak, XP Level, Records, & Songs) to a file",
+                                        "Simpan semua statistik (Streak, Level XP, Rekor, & Lagu) ke file"
+                                    ),
                                     fontSize = 11.5.sp,
                                     color = palette.textMuted
                                 )
@@ -1861,7 +1825,7 @@ fun ProfileScreen(
                                 onClick = {
                                     val formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmm")
                                     exportAllStatsLauncher.launch(
-                                        "Statistik_Musik_${LocalDateTime.now().format(formatter)}.json"
+                                        "Music_Stats_${LocalDateTime.now().format(formatter)}.json"
                                     )
                                 },
                                 modifier = Modifier
@@ -1878,7 +1842,7 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Cadangkan File",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back Up File", "Cadangkan File"),
                                     color = palette.textPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
@@ -1908,7 +1872,7 @@ fun ProfileScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Pulihkan File",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Restore File", "Pulihkan File"),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
@@ -1958,16 +1922,14 @@ fun ProfileScreen(
             currentBannerUri = localBannerUri,
             currentBannerIsVideo = localBannerIsVideo,
             isYtLoggedIn = isYtLoggedIn,
-            isSpotifyLoggedIn = isSpotifyLoggedIn,
             ytAccountName = resolvedYtName,
-            spotifyAccountName = spotifyName,
             onSave = { newName, newHandle, newBio, newAvatar, newBannerUri, newBannerIsVid ->
                 localName = newName.trim().ifBlank { "User" }
                 localHandle = newHandle.trim().let {
                     if (it.isBlank()) "@user"
                     else if (it.startsWith("@")) it else "@$it"
                 }
-                localBio = newBio.trim().ifBlank { "Belum ada bio" }
+                localBio = newBio.trim().ifBlank { com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No bio yet", "Belum ada bio") }
                 localAvatarUri = newAvatar
                 localBannerUri = newBannerUri
                 localBannerIsVideo = newBannerIsVid
@@ -1978,15 +1940,18 @@ fun ProfileScreen(
                 localHandle = "@user"
                 localAvatarUri = ""
                 showEditProfileDialog = false
-                Toast.makeText(context, "Profil otomatis disinkronkan dengan akun terhubung", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Profile automatically synced with connected account",
+                        "Profil otomatis disinkronkan dengan akun terhubung"
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
             },
             onOpenYouTubeLogin = {
                 showEditProfileDialog = false
                 navController.navigate(if (isYtLoggedIn) "account" else "login")
-            },
-            onOpenSpotifyLogin = {
-                showEditProfileDialog = false
-                navController.navigate(if (isSpotifyLoggedIn) "settings" else "spotify_login")
             },
             onDismiss = { showEditProfileDialog = false }
         )
@@ -2084,6 +2049,10 @@ fun ProfileScreen(
             onNavigateSettings = {
                 showQuickToolsSheet = false
                 navController.navigate("settings")
+            },
+            onNavigateAboutDeveloper = {
+                showQuickToolsSheet = false
+                navController.navigate("settings/about")
             },
             onDismiss = { showQuickToolsSheet = false }
         )
@@ -2909,13 +2878,10 @@ private fun EditLocalProfileDialog(
     currentBannerUri: String,
     currentBannerIsVideo: Boolean,
     isYtLoggedIn: Boolean,
-    isSpotifyLoggedIn: Boolean,
     ytAccountName: String,
-    spotifyAccountName: String,
     onSave: (String, String, String, String, String, Boolean) -> Unit,
     onSyncFromAccount: () -> Unit,
     onOpenYouTubeLogin: () -> Unit,
-    onOpenSpotifyLogin: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = rememberProfilePalette()
@@ -2987,14 +2953,17 @@ private fun EditLocalProfileDialog(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Edit Profil & Banner",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Edit Profile & Banner", "Edit Profil & Banner"),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = palette.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Atur foto profil, banner foto/video, nama, atau sinkronkan dari akun YT Music & Spotify",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Set your profile photo, photo/video banner, name, or sync from YT Music & Spotify",
+                        "Atur foto profil, banner foto/video, nama, atau sinkronkan dari akun YT Music & Spotify"
+                    ),
                     fontSize = 12.sp,
                     color = palette.textSecondary,
                     textAlign = TextAlign.Center
@@ -3083,7 +3052,11 @@ private fun EditLocalProfileDialog(
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
-                        Text("Upload Foto Profil", color = palette.textPrimary, fontSize = 11.5.sp)
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Upload Profile Photo", "Upload Foto Profil"),
+                            color = palette.textPrimary,
+                            fontSize = 11.5.sp
+                        )
                     }
                     OutlinedButton(
                         onClick = {
@@ -3094,7 +3067,11 @@ private fun EditLocalProfileDialog(
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
-                        Text("Banner Foto/Video", color = palette.textPrimary, fontSize = 11.5.sp)
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Photo/Video Banner", "Banner Foto/Video"),
+                            color = palette.textPrimary,
+                            fontSize = 11.5.sp
+                        )
                     }
                 }
 
@@ -3105,7 +3082,11 @@ private fun EditLocalProfileDialog(
                         if (avatarUri.isNotBlank()) {
                             TextButton(onClick = { avatarUri = "" }) {
                                 Text(
-                                    text = if (accountAvatarUri.isNotBlank()) "Pakai Foto Akun" else "Kosongkan Foto Profil",
+                                    text = if (accountAvatarUri.isNotBlank()) {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Use Account Photo", "Pakai Foto Akun")
+                                    } else {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Clear Profile Photo", "Kosongkan Foto Profil")
+                                    },
                                     color = palette.textSecondary,
                                     fontSize = 11.5.sp
                                 )
@@ -3118,7 +3099,11 @@ private fun EditLocalProfileDialog(
                                     bannerIsVideo = false
                                 }
                             ) {
-                                Text("Hapus Banner", color = palette.textSecondary, fontSize = 11.5.sp)
+                                Text(
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Remove Banner", "Hapus Banner"),
+                                    color = palette.textSecondary,
+                                    fontSize = 11.5.sp
+                                )
                             }
                         }
                     }
@@ -3129,7 +3114,7 @@ private fun EditLocalProfileDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Nama Profil") },
+                    label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Profile Name", "Nama Profil")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = fieldColors
@@ -3151,17 +3136,20 @@ private fun EditLocalProfileDialog(
                 OutlinedTextField(
                     value = bio,
                     onValueChange = { bio = it },
-                    label = { Text("Bio Musik") },
+                    label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Music Bio", "Bio Musik")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = fieldColors
                 )
 
-                if (isYtLoggedIn || isSpotifyLoggedIn) {
+                if (isYtLoggedIn) {
                     Spacer(modifier = Modifier.height(6.dp))
                     TextButton(onClick = onSyncFromAccount) {
                         Text(
-                            text = "Gunakan Nama, Username & Foto dari Akun Terhubung",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Use Name, Username & Photo from Connected Account",
+                                "Gunakan Nama, Username & Foto dari Akun Terhubung"
+                            ),
                             color = palette.textSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -3190,41 +3178,18 @@ private fun EditLocalProfileDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (isYtLoggedIn) {
-                            val label = ytAccountName.ifBlank { "Terhubung" }
-                            "YouTube Music: $label (Kelola)"
+                            val label = ytAccountName.ifBlank {
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Connected", "Terhubung")
+                            }
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "YouTube Music: $label (Manage)",
+                                "YouTube Music: $label (Kelola)"
+                            )
                         } else {
-                            "Login YouTube Music (Opsional)"
-                        },
-                        color = palette.textPrimary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedButton(
-                    onClick = onOpenSpotifyLogin,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isSpotifyLoggedIn) SpotifyBrandGreen.copy(alpha = 0.55f) else palette.borderStrong
-                    )
-                ) {
-                    SpotifyLogoIcon(
-                        tint = if (isSpotifyLoggedIn) SpotifyBrandGreen else palette.textPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isSpotifyLoggedIn) {
-                            val label = spotifyAccountName.ifBlank { "Terhubung" }
-                            "Spotify: $label (Kelola)"
-                        } else {
-                            "Login Spotify (Opsional)"
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Sign in to YouTube Music (Optional)",
+                                "Login YouTube Music (Opsional)"
+                            )
                         },
                         color = palette.textPrimary,
                         fontSize = 12.5.sp,
@@ -3246,7 +3211,7 @@ private fun EditLocalProfileDialog(
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
-                        Text("Batal", color = palette.textPrimary)
+                        Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Cancel", "Batal"), color = palette.textPrimary)
                     }
                     Button(
                         onClick = { onSave(name, handle, bio, avatarUri, bannerUri, bannerIsVideo) },
@@ -3257,7 +3222,7 @@ private fun EditLocalProfileDialog(
                             contentColor = palette.primaryButtonFg
                         )
                     ) {
-                        Text("Simpan", fontWeight = FontWeight.ExtraBold)
+                        Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Save", "Simpan"), fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
@@ -3379,18 +3344,18 @@ private fun ListenerLevelsModalDialog(
                                 )
                                 Column {
                                     Text(
-                                        text = "Animasi GIF Transparan",
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Transparent GIF Animations", "Animasi GIF Transparan"),
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = palette.textPrimary
                                     )
                                     Text(
                                         text = if (allDownloaded && isGifEnabled) {
-                                            "19/19 File Siap • Animasi Aktif"
+                                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("19/19 Files Ready • Animations On", "19/19 File Siap • Animasi Aktif")
                                         } else if (allDownloaded) {
-                                            "19/19 File Siap • Animasi Nonaktif"
+                                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("19/19 Files Ready • Animations Off", "19/19 File Siap • Animasi Nonaktif")
                                         } else {
-                                            "$downloadedCount/19 File terunduh"
+                                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("$downloadedCount/19 Files downloaded", "$downloadedCount/19 File terunduh")
                                         },
                                         fontSize = 11.sp,
                                         color = if (allDownloaded && isGifEnabled) {
@@ -3419,7 +3384,10 @@ private fun ListenerLevelsModalDialog(
                         }
 
                         Text(
-                            text = "Unduh paket GIF untuk mengganti icon statis dengan animasi transparan berulang (loop) dan menampilkan animasi kenaikan level.",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Download the GIF pack to replace static icons with looping transparent animations and level-up effects.",
+                                "Unduh paket GIF untuk mengganti icon statis dengan animasi transparan berulang (loop) dan menampilkan animasi kenaikan level."
+                            ),
                             fontSize = 11.5.sp,
                             color = palette.textSecondary,
                             lineHeight = 16.sp
@@ -3442,7 +3410,7 @@ private fun ListenerLevelsModalDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "Mengunduh ${status.currentFile}...",
+                                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Downloading ${status.currentFile}...", "Mengunduh ${status.currentFile}..."),
                                             fontSize = 11.sp,
                                             color = palette.textPrimary,
                                             maxLines = 1,
@@ -3472,7 +3440,7 @@ private fun ListenerLevelsModalDialog(
                                         contentColor = palette.primaryButtonFg
                                     )
                                 ) {
-                                    Text("Coba Unduh Lagi", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Retry Download", "Coba Unduh Lagi"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             else -> {
@@ -3492,7 +3460,7 @@ private fun ListenerLevelsModalDialog(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Unduh Semua Animasi GIF (19 File)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Download All GIF Animations (19 Files)", "Unduh Semua Animasi GIF (19 File)"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 } else {
                                     Row(
@@ -3510,7 +3478,7 @@ private fun ListenerLevelsModalDialog(
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                             border = BorderStroke(1.dp, palette.borderStrong)
                                         ) {
-                                            Text("Pratinjau Animasi", fontSize = 11.sp, color = palette.textPrimary, maxLines = 1)
+                                            Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Preview Animation", "Pratinjau Animasi"), fontSize = 11.sp, color = palette.textPrimary, maxLines = 1)
                                         }
 
                                         OutlinedButton(
@@ -3523,7 +3491,7 @@ private fun ListenerLevelsModalDialog(
                                             border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f))
                                         ) {
                                             Text(
-                                                "Hapus GIF",
+                                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Delete GIFs", "Hapus GIF"),
                                                 fontSize = 11.sp,
                                                 color = if (palette.isDark) Color(0xFFFCA5A5) else Color(0xFFDC2626),
                                                 maxLines = 1
@@ -3539,7 +3507,7 @@ private fun ListenerLevelsModalDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Daftar 10 Level & Gelar Pendengar",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("10 Listener Levels & Titles", "Daftar 10 Level & Gelar Pendengar"),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary
@@ -3601,7 +3569,9 @@ private fun ListenerLevelsModalDialog(
                         }
 
                         Text(
-                            text = if (isCurrent) "Aktif • $xpLabel" else if (isUnlocked) "✓ $xpLabel" else xpLabel,
+                            text = if (isCurrent) {
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active • $xpLabel", "Aktif • $xpLabel")
+                            } else if (isUnlocked) "✓ $xpLabel" else xpLabel,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isCurrent) palette.textPrimary else palette.textSecondary,
@@ -3626,7 +3596,7 @@ private fun ListenerLevelsModalDialog(
                         border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
                         Text(
-                            text = "Cadangkan Statistik",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back Up Stats", "Cadangkan Statistik"),
                             fontSize = 11.sp,
                             color = palette.textPrimary,
                             maxLines = 1,
@@ -3641,7 +3611,7 @@ private fun ListenerLevelsModalDialog(
                         border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
                         Text(
-                            text = "Pulihkan Statistik",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Restore Stats", "Pulihkan Statistik"),
                             fontSize = 11.sp,
                             color = palette.textPrimary,
                             maxLines = 1,
@@ -3655,7 +3625,11 @@ private fun ListenerLevelsModalDialog(
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
                     Text(
-                        text = if (showStatEditor) "Sembunyikan Kustomisasi Statistik" else "Kustomisasi / Reset Statistik (Mulai dari 0)",
+                        text = if (showStatEditor) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Hide Stats Customization", "Sembunyikan Kustomisasi Statistik")
+                        } else {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Customize / Reset Stats (Start from 0)", "Kustomisasi / Reset Statistik (Mulai dari 0)")
+                        },
                         color = palette.textSecondary,
                         fontSize = 12.sp
                     )
@@ -3672,19 +3646,19 @@ private fun ListenerLevelsModalDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Uji Coba Kondisi Api Streak:",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Preview Streak Flame Stages:", "Uji Coba Kondisi Api Streak:"),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = palette.textPrimary
                         )
                         val presets = listOf(
-                            0 to "0 Hari (Mati)",
-                            5 to "5 Hari (Kuning)",
-                            15 to "15 Hari (Oranye)",
-                            40 to "40 Hari (Tebal)",
-                            80 to "80 Hari (Ungu)",
-                            150 to "150 Hari (Biru)",
-                            250 to "250+ (Kosmik)"
+                            0 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("0 Days (Off)", "0 Hari (Mati)"),
+                            5 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("5 Days (Yellow)", "5 Hari (Kuning)"),
+                            15 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("15 Days (Orange)", "15 Hari (Oranye)"),
+                            40 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("40 Days (Bright)", "40 Hari (Tebal)"),
+                            80 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("80 Days (Purple)", "80 Hari (Ungu)"),
+                            150 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("150 Days (Blue)", "150 Hari (Biru)"),
+                            250 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("250+ (Cosmic)", "250+ (Kosmik)")
                         )
                         presets.chunked(3).forEach { rowItems ->
                             Row(
@@ -3720,7 +3694,7 @@ private fun ListenerLevelsModalDialog(
                             OutlinedTextField(
                                 value = customHoursText,
                                 onValueChange = { customHoursText = it },
-                                label = { Text("Total Jam") },
+                                label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Total Hours", "Total Jam")) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
@@ -3729,7 +3703,7 @@ private fun ListenerLevelsModalDialog(
                             OutlinedTextField(
                                 value = customSongsText,
                                 onValueChange = { customSongsText = it },
-                                label = { Text("Total Lagu") },
+                                label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Total Songs", "Total Lagu")) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
@@ -3755,7 +3729,7 @@ private fun ListenerLevelsModalDialog(
                                     contentColor = palette.primaryButtonFg
                                 )
                             ) {
-                                Text("Terapkan", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Apply", "Terapkan"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -3764,7 +3738,7 @@ private fun ListenerLevelsModalDialog(
                                 modifier = Modifier.weight(1f),
                                 border = BorderStroke(1.dp, palette.borderStrong)
                             ) {
-                                Text("Reset ke 0", fontSize = 12.sp, color = palette.textPrimary)
+                                Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Reset to 0", "Reset ke 0"), fontSize = 12.sp, color = palette.textPrimary)
                             }
                         }
                     }
@@ -3781,7 +3755,7 @@ private fun ListenerLevelsModalDialog(
                         contentColor = palette.primaryButtonFg
                     )
                 ) {
-                    Text("Tutup", fontWeight = FontWeight.ExtraBold)
+                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"), fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -3811,7 +3785,7 @@ private fun DailyRecordDetailDialog(
                 ) {
                     MonochromeStarIcon(modifier = Modifier.size(24.dp))
                     Text(
-                        text = "Rekor Harian",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Daily Record", "Rekor Harian"),
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.textPrimary
@@ -3830,7 +3804,7 @@ private fun DailyRecordDetailDialog(
                 ) {
                     Column {
                         Text(
-                            text = "⭐ Rekor Harian Terlama",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("⭐ Longest Daily Record", "⭐ Rekor Harian Terlama"),
                             fontSize = 12.sp,
                             color = palette.textSecondary
                         )
@@ -3843,7 +3817,10 @@ private fun DailyRecordDetailDialog(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Mencatat durasi mendengarkan terlama dalam satu hari. Rekor otomatis diperbarui saat kamu mendengarkan lebih lama.",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Tracks your longest listening duration in a single day. Automatically updates when you beat your record.",
+                                "Mencatat durasi mendengarkan terlama dalam satu hari. Rekor otomatis diperbarui saat kamu mendengarkan lebih lama."
+                            ),
                             fontSize = 11.5.sp,
                             color = palette.textMuted
                         )
@@ -3853,7 +3830,7 @@ private fun DailyRecordDetailDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Riwayat Durasi Harian",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Daily Duration History", "Riwayat Durasi Harian"),
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary
@@ -3862,7 +3839,10 @@ private fun DailyRecordDetailDialog(
 
                 if (journeyState.dailyHistory.isEmpty()) {
                     Text(
-                        text = "Belum ada riwayat harian — putar musik untuk mulai mencatat!",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "No daily history yet — play music to start tracking!",
+                            "Belum ada riwayat harian — putar musik untuk mulai mencatat!"
+                        ),
                         color = palette.textMuted,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(vertical = 8.dp)
@@ -3883,12 +3863,12 @@ private fun DailyRecordDetailDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(item.displayDate, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(item.localizedDisplayDate, color = palette.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 text = when {
-                                    hrs > 0L && mins > 0L -> "$hrs Jam $mins Menit"
-                                    hrs > 0L -> "$hrs Jam"
-                                    else -> "$mins Menit"
+                                    hrs > 0L && mins > 0L -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("$hrs hr $mins min", "$hrs Jam $mins Menit")
+                                    hrs > 0L -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("$hrs hr", "$hrs Jam")
+                                    else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("$mins min", "$mins Menit")
                                 },
                                 color = palette.textPrimary,
                                 fontSize = 13.sp,
@@ -3909,7 +3889,7 @@ private fun DailyRecordDetailDialog(
                         contentColor = palette.primaryButtonFg
                     )
                 ) {
-                    Text("Tutup", fontWeight = FontWeight.ExtraBold)
+                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"), fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -3939,7 +3919,7 @@ private fun MonthlyRecordDetailDialog(
                 ) {
                     MonochromeCrownIcon(modifier = Modifier.size(24.dp))
                     Text(
-                        text = "Rekor Bulanan",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Monthly Record", "Rekor Bulanan"),
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.textPrimary
@@ -3958,7 +3938,7 @@ private fun MonthlyRecordDetailDialog(
                 ) {
                     Column {
                         Text(
-                            text = "👑 Rekor Bulanan Tertinggi",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("👑 Highest Monthly Record", "👑 Rekor Bulanan Tertinggi"),
                             fontSize = 12.sp,
                             color = palette.textSecondary
                         )
@@ -3975,7 +3955,7 @@ private fun MonthlyRecordDetailDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Statistik Berdasarkan Bulan",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Monthly Statistics", "Statistik Berdasarkan Bulan"),
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary
@@ -3984,7 +3964,10 @@ private fun MonthlyRecordDetailDialog(
 
                 if (journeyState.monthlyHistory.isEmpty()) {
                     Text(
-                        text = "Belum ada riwayat bulanan — putar musik untuk mulai mencatat!",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "No monthly history yet — play music to start tracking!",
+                            "Belum ada riwayat bulanan — putar musik untuk mulai mencatat!"
+                        ),
                         color = palette.textMuted,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(vertical = 8.dp)
@@ -3992,7 +3975,11 @@ private fun MonthlyRecordDetailDialog(
                 } else {
                     journeyState.monthlyHistory.forEachIndexed { idx, entry ->
                         val mins = (entry.listeningSeconds / 60L).coerceAtLeast(1L)
-                        val label = if (entry.listeningSeconds < 3600L) "$mins Menit" else "${entry.hoursInt} Jam"
+                        val label = if (entry.listeningSeconds < 3600L) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("$mins min", "$mins Menit")
+                        } else {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("${entry.hoursInt} hr", "${entry.hoursInt} Jam")
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -4007,7 +3994,7 @@ private fun MonthlyRecordDetailDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = entry.displayTitle,
+                                text = entry.localizedDisplayTitle,
                                 color = palette.textPrimary,
                                 fontSize = 13.5.sp,
                                 fontWeight = if (idx == 0) FontWeight.ExtraBold else FontWeight.Medium
@@ -4033,7 +4020,7 @@ private fun MonthlyRecordDetailDialog(
                         contentColor = palette.primaryButtonFg
                     )
                 ) {
-                    Text("Tutup", fontWeight = FontWeight.ExtraBold)
+                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"), fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -4047,7 +4034,11 @@ private fun ListeningSummaryDetailDialog(
     onDismiss: () -> Unit,
 ) {
     val palette = rememberProfilePalette()
-    val dayNames = listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+    val dayNames = if (com.nanzbeatles.nanas.utils.AppLocaleManager.isIndonesianActive()) {
+        listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+    } else {
+        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    }
     val maxDaySec = (journeyState.weekdaySeconds.maxOrNull() ?: 0L).coerceAtLeast(1L)
 
     Dialog(
@@ -4073,7 +4064,7 @@ private fun ListeningSummaryDetailDialog(
                 ) {
                     MonochromeBarChartIcon(modifier = Modifier.size(22.dp))
                     Text(
-                        text = "Pola & Ringkasan Mendengarkan",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Listening Habits & Summary", "Pola & Ringkasan Mendengarkan"),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = palette.textPrimary
@@ -4092,7 +4083,7 @@ private fun ListeningSummaryDetailDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Pola Mendengarkan Mingguan (Sen – Min)",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Weekly Listening Pattern (Mon – Sun)", "Pola Mendengarkan Mingguan (Sen – Min)"),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary
@@ -4136,7 +4127,11 @@ private fun ListeningSummaryDetailDialog(
                                 }
                             }
                             Text(
-                                text = String.format(Locale.US, "%.1fj", hrs),
+                                text = String.format(
+                                    Locale.US,
+                                    if (com.nanzbeatles.nanas.utils.AppLocaleManager.isIndonesianActive()) "%.1fj" else "%.1fh",
+                                    hrs
+                                ),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = palette.textPrimary,
@@ -4159,7 +4154,7 @@ private fun ListeningSummaryDetailDialog(
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, palette.borderStrong)
                     ) {
-                        Text("Statistik Lengkap", color = palette.textPrimary, fontSize = 12.5.sp)
+                        Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Full Stats", "Statistik Lengkap"), color = palette.textPrimary, fontSize = 12.5.sp)
                     }
                     Button(
                         onClick = onDismiss,
@@ -4170,7 +4165,7 @@ private fun ListeningSummaryDetailDialog(
                             contentColor = palette.primaryButtonFg
                         )
                     ) {
-                        Text("Tutup", fontWeight = FontWeight.ExtraBold)
+                        Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"), fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
@@ -4209,13 +4204,13 @@ private fun Top10SongsModalDialog(
                     MonochromeStarIcon(modifier = Modifier.size(22.dp))
                     Column {
                         Text(
-                            text = "Top 10 Lagu Paling Sering Didengar",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Top 10 Most Played Songs", "Top 10 Lagu Paling Sering Didengar"),
                             fontSize = 17.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = palette.textPrimary
                         )
                         Text(
-                            text = "Berdasarkan jumlah pemutaran (play count)",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Based on total play count", "Berdasarkan jumlah pemutaran (play count)"),
                             fontSize = 12.sp,
                             color = palette.textSecondary
                         )
@@ -4232,7 +4227,10 @@ private fun Top10SongsModalDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Belum ada lagu yang diputar.\nMulai dengarkan musik untuk melihat Top 10 lagumu!",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "No songs played yet.\nStart listening to music to see your Top 10 songs!",
+                                "Belum ada lagu yang diputar.\nMulai dengarkan musik untuk melihat Top 10 lagumu!"
+                            ),
                             color = palette.textSecondary,
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center
@@ -4296,7 +4294,7 @@ private fun Top10SongsModalDialog(
                                 }
 
                                 Text(
-                                    text = "${item.playCount}x diputar",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("${item.playCount} plays", "${item.playCount}x diputar"),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.textPrimary,
@@ -4313,7 +4311,7 @@ private fun Top10SongsModalDialog(
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.play),
-                                        contentDescription = "Putar",
+                                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Play", "Putar"),
                                         tint = palette.textPrimary,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -4334,7 +4332,7 @@ private fun Top10SongsModalDialog(
                         contentColor = palette.primaryButtonFg
                     )
                 ) {
-                    Text("Tutup", fontWeight = FontWeight.ExtraBold)
+                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"), fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -4349,6 +4347,7 @@ private fun QuickProfileToolsDialog(
     onNavigateTheme: () -> Unit,
     onNavigateBackupRestore: () -> Unit,
     onNavigateSettings: () -> Unit,
+    onNavigateAboutDeveloper: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = rememberProfilePalette()
@@ -4365,7 +4364,7 @@ private fun QuickProfileToolsDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Pintasan & Fitur Musik",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Music Shortcuts & Tools", "Pintasan & Fitur Musik"),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = palette.textPrimary
@@ -4374,39 +4373,45 @@ private fun QuickProfileToolsDialog(
 
                 QuickToolItemRow(
                     iconRes = R.drawable.history,
-                    title = "Riwayat Mendengarkan",
-                    subtitle = "Lihat daftar lagu yang baru saja diputar",
+                    title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Listening History", "Riwayat Mendengarkan"),
+                    subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("View recently played songs", "Lihat daftar lagu yang baru saja diputar"),
                     onClick = onNavigateHistory
                 )
                 QuickToolItemRow(
                     iconRes = R.drawable.stats,
-                    title = "Statistik Detail",
-                    subtitle = "Grafik artis, album, dan lagu teratas",
+                    title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Detailed Statistics", "Statistik Detail"),
+                    subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Top artists, albums, and songs charts", "Grafik artis, album, dan lagu teratas"),
                     onClick = onNavigateStats
                 )
                 QuickToolItemRow(
                     iconRes = R.drawable.backup,
-                    title = "Cadangkan & Pulihkan (.backup / .json)",
-                    subtitle = "Simpan atau muat ulang database & seluruh statistik",
+                    title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Backup & Restore (.backup / .json)", "Cadangkan & Pulihkan (.backup / .json)"),
+                    subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Save or reload database & all statistics", "Simpan atau muat ulang database & seluruh statistik"),
                     onClick = onNavigateBackupRestore
                 )
                 QuickToolItemRow(
                     iconRes = R.drawable.equalizer,
                     title = "Dynamic Island",
-                    subtitle = "Atur kapsul visualisasi musik di atas layar",
+                    subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Configure floating music pill overlay", "Atur kapsul visualisasi musik di atas layar"),
                     onClick = onOpenDynamicIsland
                 )
                 QuickToolItemRow(
                     iconRes = R.drawable.contrast,
-                    title = "Tema Monokrom & Tampilan",
-                    subtitle = "Kustomisasi warna hitam/putih dan gaya visual",
+                    title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Monochrome Theme & Display", "Tema Monokrom & Tampilan"),
+                    subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Customize black/white colors and visual style", "Kustomisasi warna hitam/putih dan gaya visual"),
                     onClick = onNavigateTheme
                 )
                 QuickToolItemRow(
                     iconRes = R.drawable.tune,
-                    title = "Pengaturan Aplikasi",
-                    subtitle = "Pengaturan audio, lirik, akun, dan cadangan",
+                    title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("App Settings", "Pengaturan Aplikasi"),
+                    subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Audio, lyrics, language, account, and backup settings", "Pengaturan audio, lirik, bahasa, akun, dan cadangan"),
                     onClick = onNavigateSettings
+                )
+                QuickToolItemRow(
+                    iconRes = R.drawable.info,
+                    title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("About Developer", "Tentang Developer"),
+                    subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("NanasMuda • Portfolio & Buy Me A Coffee", "NanasMuda • Portofolio & Buy Me A Coffee"),
+                    onClick = onNavigateAboutDeveloper
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -4419,7 +4424,7 @@ private fun QuickProfileToolsDialog(
                         contentColor = palette.primaryButtonFg
                     )
                 ) {
-                    Text("Tutup", fontWeight = FontWeight.ExtraBold)
+                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"), fontWeight = FontWeight.ExtraBold)
                 }
             }
         }

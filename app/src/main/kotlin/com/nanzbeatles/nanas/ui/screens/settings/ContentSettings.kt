@@ -93,6 +93,7 @@ import com.nanzbeatles.nanas.ui.component.DraggableLyricsProviderItem
 import com.nanzbeatles.nanas.ui.component.DraggableLyricsProviderList
 import com.nanzbeatles.nanas.lyrics.LyricsProviderRegistry
 import com.nanzbeatles.nanas.ui.utils.backToMain
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.utils.rememberEnumPreference
 import com.nanzbeatles.nanas.utils.rememberPreference
 import java.net.Proxy
@@ -106,11 +107,10 @@ fun ContentSettings(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // Used only before Android 13
-    val (appLanguage, onAppLanguageChange) = rememberPreference(key = AppLanguageKey, defaultValue = "in")
+    val (appLanguage, onAppLanguageChange) = rememberPreference(key = AppLanguageKey, defaultValue = SYSTEM_DEFAULT)
 
-    val (contentLanguage, onContentLanguageChange) = rememberPreference(key = ContentLanguageKey, defaultValue = "id")
-    val (contentCountry, onContentCountryChange) = rememberPreference(key = ContentCountryKey, defaultValue = "ID")
+    val (contentLanguage, onContentLanguageChange) = rememberPreference(key = ContentLanguageKey, defaultValue = SYSTEM_DEFAULT)
+    val (contentCountry, onContentCountryChange) = rememberPreference(key = ContentCountryKey, defaultValue = SYSTEM_DEFAULT)
     val (hideExplicit, onHideExplicitChange) = rememberPreference(key = HideExplicitKey, defaultValue = false)
     val (hideVideoSongs, onHideVideoSongsChange) = rememberPreference(key = HideVideoSongsKey, defaultValue = false)
     val (showArtistDescription, onShowArtistDescriptionChange) = rememberPreference(key = ShowArtistDescriptionKey, defaultValue = true)
@@ -295,6 +295,52 @@ fun ContentSettings(
         )
     }
 
+    var showAppLanguageDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    if (showAppLanguageDialog) {
+        com.nanzbeatles.nanas.ui.component.AppLanguageDialog(
+            currentLanguage = appLanguage,
+            onDismiss = { showAppLanguageDialog = false },
+            onSelect = { selected ->
+                showAppLanguageDialog = false
+                onAppLanguageChange(selected)
+                com.nanzbeatles.nanas.utils.AppLocaleManager.setLanguageAndApply(
+                    context = context,
+                    prefValue = selected,
+                    recreateActivity = true
+                )
+            }
+        )
+    }
+
+    var showContentLanguageDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    if (showContentLanguageDialog) {
+        EnumDialog(
+            onDismiss = { showContentLanguageDialog = false },
+            onSelect = {
+                onContentLanguageChange(it)
+                val effectiveHl = it.takeIf { v -> v != SYSTEM_DEFAULT }
+                    ?: com.nanzbeatles.nanas.utils.AppLocaleManager.getEffectiveLanguageCode(context)
+                com.nanzbeatles.innertube.YouTube.locale = com.nanzbeatles.innertube.models.YouTubeLocale(
+                    gl = com.nanzbeatles.innertube.YouTube.locale.gl,
+                    hl = effectiveHl,
+                )
+                showContentLanguageDialog = false
+            },
+            title = stringResource(R.string.content_language),
+            current = contentLanguage,
+            values = (listOf(SYSTEM_DEFAULT) + LanguageCodeToName.keys.toList()),
+            valueText = {
+                LanguageCodeToName.getOrElse(it) { stringResource(R.string.system_default) }
+            }
+        )
+    }
+
     var showContentCountryDialog by rememberSaveable {
         mutableStateOf(false)
     }
@@ -304,6 +350,12 @@ fun ContentSettings(
             onDismiss = { showContentCountryDialog = false },
             onSelect = {
                 onContentCountryChange(it)
+                val effectiveGl = it.takeIf { v -> v != SYSTEM_DEFAULT }
+                    ?: if (com.nanzbeatles.nanas.utils.AppLocaleManager.isIndonesianActive(context)) "ID" else "US"
+                com.nanzbeatles.innertube.YouTube.locale = com.nanzbeatles.innertube.models.YouTubeLocale(
+                    gl = effectiveGl,
+                    hl = com.nanzbeatles.innertube.YouTube.locale.hl,
+                )
                 showContentCountryDialog = false
             },
             title = stringResource(R.string.content_country),
@@ -488,6 +540,24 @@ fun ContentSettings(
         Material3SettingsGroup(
             title = stringResource(R.string.general),
             items = listOf(
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.language),
+                    title = { Text(stringResource(R.string.app_language)) },
+                    description = {
+                        Text(com.nanzbeatles.nanas.ui.component.appLanguageDisplayName(appLanguage))
+                    },
+                    onClick = { showAppLanguageDialog = true }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.translate),
+                    title = { Text(stringResource(R.string.content_language)) },
+                    description = {
+                        Text(
+                            LanguageCodeToName.getOrElse(contentLanguage) { stringResource(R.string.system_default) }
+                        )
+                    },
+                    onClick = { showContentLanguageDialog = true }
+                ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.location_on),
                     title = { Text(stringResource(R.string.content_country)) },
@@ -759,8 +829,15 @@ fun ContentSettings(
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.lyrics),
-                    title = { Text("Aktifkan Paxsenix") },
-                    description = { Text("Lirik tersinkronisasi berkualitas tinggi dari Paxsenix") },
+                    title = { Text(AppLocaleManager.localized("Enable Paxsenix", "Aktifkan Paxsenix")) },
+                    description = {
+                        Text(
+                            AppLocaleManager.localized(
+                                "High-quality synchronized lyrics from Paxsenix",
+                                "Lirik tersinkronisasi berkualitas tinggi dari Paxsenix"
+                            )
+                        )
+                    },
                     trailingContent = {
                         Switch(
                             checked = enablePaxsenix,
@@ -780,8 +857,15 @@ fun ContentSettings(
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.lyrics),
-                    title = { Text("Aktifkan Musixmatch") },
-                    description = { Text("Lirik tersinkronisasi dan teks biasa dari Musixmatch") },
+                    title = { Text(AppLocaleManager.localized("Enable Musixmatch", "Aktifkan Musixmatch")) },
+                    description = {
+                        Text(
+                            AppLocaleManager.localized(
+                                "Synchronized and plain-text lyrics from Musixmatch",
+                                "Lirik tersinkronisasi dan teks biasa dari Musixmatch"
+                            )
+                        )
+                    },
                     trailingContent = {
                         Switch(
                             checked = enableMusixmatch,

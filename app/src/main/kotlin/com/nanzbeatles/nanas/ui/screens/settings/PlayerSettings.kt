@@ -322,14 +322,23 @@ fun PlayerSettings(
                 onCrossfadeCurveChange(it)
                 showCrossfadeCurveDialog = false
             },
-            title = "Kurva Transisi Crossfade",
+            title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Crossfade Transition Curve", "Kurva Transisi Crossfade"),
             current = crossfadeCurve,
             values = CrossfadeCurve.entries,
             valueText = { curve ->
                 when (curve) {
-                    CrossfadeCurve.EQUAL_POWER -> "Setara Daya (Equal Power) — Volume stabil tanpa penurunan"
-                    CrossfadeCurve.SMOOTH -> "Halus (Smooth) — Transisi lembut & alami"
-                    CrossfadeCurve.LINEAR -> "Linear (Gaya DJ) — Kecepatan pudar konstan"
+                    CrossfadeCurve.EQUAL_POWER -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Equal Power — Consistent volume without dips",
+                        "Setara Daya (Equal Power) — Volume stabil tanpa penurunan"
+                    )
+                    CrossfadeCurve.SMOOTH -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Smooth — Gentle & natural transition",
+                        "Halus (Smooth) — Transisi lembut & alami"
+                    )
+                    CrossfadeCurve.LINEAR -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Linear (DJ Style) — Constant fade rate",
+                        "Linear (Gaya DJ) — Kecepatan pudar konstan"
+                    )
                 }
             }
         )
@@ -359,18 +368,31 @@ fun PlayerSettings(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.alarm),
                     title = { Text(stringResource(R.string.alarm_title)) },
-                    description = { Text("Bangun dengan lagu unduhan, cache, atau daftar putar Anda") },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Wake up with your downloaded, cached, or playlist songs",
+                                "Bangun dengan lagu unduhan, cache, atau daftar putar Anda"
+                            )
+                        )
+                    },
                     onClick = { navController.navigate("settings/alarm") }
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.lock),
-                    title = { Text("Pemutar Layar Kunci") },
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Lock Screen Player", "Pemutar Layar Kunci")) },
                     description = {
                         Text(
                             if (lockScreenPlayerEnabled) {
-                                "Aktif • Tampilkan jam, lirik karaoke & kontrol pemutar di layar kunci"
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "On • Show clock, karaoke lyrics & player controls on lock screen",
+                                    "Aktif • Tampilkan jam, lirik karaoke & kontrol pemutar di layar kunci"
+                                )
                             } else {
-                                "Nonaktif • Ketuk untuk mengaktifkan & pratinjau pemutar layar kunci"
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Off • Tap to enable & preview lock screen player",
+                                    "Nonaktif • Ketuk untuk mengaktifkan & pratinjau pemutar layar kunci"
+                                )
                             }
                         )
                     },
@@ -403,13 +425,14 @@ fun PlayerSettings(
                     title = { Text(stringResource(R.string.crossfade)) },
                     description = {
                         val curveLabel = when (crossfadeCurve) {
-                            CrossfadeCurve.EQUAL_POWER -> "Setara Daya"
-                            CrossfadeCurve.SMOOTH -> "Halus"
+                            CrossfadeCurve.EQUAL_POWER -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Equal Power", "Setara Daya")
+                            CrossfadeCurve.SMOOTH -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Smooth", "Halus")
                             CrossfadeCurve.LINEAR -> "Linear"
                         }
                         Text(
                             if (crossfadeEnabled) {
-                                "${pluralStringResource(R.plurals.seconds, crossfadeDuration.roundToInt(), crossfadeDuration.roundToInt())} • Kurva $curveLabel • ${stringResource(R.string.crossfade_desc)}"
+                                val curvePrefix = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Curve", "Kurva")
+                                "${pluralStringResource(R.plurals.seconds, crossfadeDuration.roundToInt(), crossfadeDuration.roundToInt())} • $curvePrefix $curveLabel • ${stringResource(R.string.crossfade_desc)}"
                             } else {
                                 stringResource(R.string.crossfade_desc)
                             }
@@ -449,7 +472,10 @@ fun PlayerSettings(
                                 text = if (crossfadeEnabled) {
                                     pluralStringResource(R.plurals.seconds, crossfadeDuration.roundToInt(), crossfadeDuration.roundToInt())
                                 } else {
-                                    "Nonaktif — Geser atau pilih durasi untuk mengaktifkan transisi halus"
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Off — Slide or pick a duration to enable smooth transitions",
+                                        "Nonaktif — Geser atau pilih durasi untuk mengaktifkan transisi halus"
+                                    )
                                 },
                                 color = if (crossfadeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = if (crossfadeEnabled) FontWeight.SemiBold else FontWeight.Normal
@@ -493,7 +519,10 @@ fun PlayerSettings(
                                             }
                                         },
                                         label = {
-                                            Text(if (sec == 0) "Off" else "${sec}d")
+                                            Text(
+                                                if (sec == 0) "Off"
+                                                else com.nanzbeatles.nanas.utils.AppLocaleManager.localized("${sec}s", "${sec}d")
+                                            )
                                         },
                                         shape = RoundedCornerShape(12.dp),
                                         colors = FilterChipDefaults.filterChipColors(
@@ -509,13 +538,22 @@ fun PlayerSettings(
                 if (crossfadeEnabled) {
                     add(Material3SettingsItem(
                         icon = painterResource(R.drawable.equalizer),
-                        title = { Text("Kurva Transisi Crossfade") },
+                        title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Crossfade Transition Curve", "Kurva Transisi Crossfade")) },
                         description = {
                             Text(
                                 when (crossfadeCurve) {
-                                    CrossfadeCurve.EQUAL_POWER -> "Setara Daya (Equal Power) — Volume konsisten saat pergantian lagu"
-                                    CrossfadeCurve.SMOOTH -> "Halus (Smooth) — Transisi lembut & alami"
-                                    CrossfadeCurve.LINEAR -> "Linear (Gaya DJ) — Kecepatan pudar konstan"
+                                    CrossfadeCurve.EQUAL_POWER -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Equal Power — Consistent volume during track transitions",
+                                        "Setara Daya (Equal Power) — Volume konsisten saat pergantian lagu"
+                                    )
+                                    CrossfadeCurve.SMOOTH -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Smooth — Gentle & natural transition",
+                                        "Halus (Smooth) — Transisi lembut & alami"
+                                    )
+                                    CrossfadeCurve.LINEAR -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Linear (DJ Style) — Constant fade speed",
+                                        "Linear (Gaya DJ) — Kecepatan pudar konstan"
+                                    )
                                 }
                             )
                         },
@@ -548,7 +586,14 @@ fun PlayerSettings(
                 add(Material3SettingsItem(
                     icon = painterResource(R.drawable.music_note),
                     title = { Text("Automix") },
-                    description = { Text("Crossfade gaya DJ — otomatis mencampur lagu dengan pemudaran halus 4 detik lebih awal di setiap lagu") },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "DJ-style crossfade — automatically blends tracks with a smooth 4-second early fade",
+                                "Crossfade gaya DJ — otomatis mencampur lagu dengan pemudaran halus 4 detik lebih awal di setiap lagu"
+                            )
+                        )
+                    },
                     trailingContent = {
                         Switch(
                             checked = automixEnabled,
@@ -569,7 +614,7 @@ fun PlayerSettings(
                 if (automixEnabled) {
                     add(Material3SettingsItem(
                         icon = painterResource(R.drawable.album),
-                        title = { Text("Titik Campuran Automix") },
+                        title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Automix Blend Point", "Titik Campuran Automix")) },
                         description = {
                             Column {
                                 Text("${automixBlendPercent.roundToInt()}%")
@@ -683,13 +728,19 @@ fun PlayerSettings(
                 ))
                 add(Material3SettingsItem(
                     icon = painterResource(R.drawable.bedtime),
-                    title = { Text("Pengatur Waktu Tidur (Sleep Timer)") },
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sleep Timer", "Pengatur Waktu Tidur (Sleep Timer)")) },
                     description = {
                         Text(
                             if (sleepTimerFadeOutEnabled) {
-                                "Pudarkan volume perlahan (${sleepTimerFadeOutDuration.roundToInt()} detik) sebelum musik berhenti"
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Gradually fade out volume (${sleepTimerFadeOutDuration.roundToInt()} seconds) before music stops",
+                                    "Pudarkan volume perlahan (${sleepTimerFadeOutDuration.roundToInt()} detik) sebelum musik berhenti"
+                                )
                             } else {
-                                "Ketuk untuk mengatur waktu tidur & pudar volume otomatis"
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Tap to configure sleep timer & automatic volume fade-out",
+                                    "Ketuk untuk mengatur waktu tidur & pudar volume otomatis"
+                                )
                             }
                         )
                     },
@@ -714,11 +765,14 @@ fun PlayerSettings(
                 if (sleepTimerFadeOutEnabled) {
                     add(Material3SettingsItem(
                         icon = painterResource(R.drawable.volume_down),
-                        title = { Text("Durasi Pudar Volume Sleep Timer") },
+                        title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sleep Timer Fade-Out Duration", "Durasi Pudar Volume Sleep Timer")) },
                         description = {
                             Column {
                                 Text(
-                                    text = "${sleepTimerFadeOutDuration.roundToInt()} detik sebelum jeda",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "${sleepTimerFadeOutDuration.roundToInt()} seconds before pause",
+                                        "${sleepTimerFadeOutDuration.roundToInt()} detik sebelum jeda"
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -861,7 +915,7 @@ fun PlayerSettings(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.ic_sponsor_block),
                     title = { Text("SponsorBlock") },
-                    description = { Text("Lewati otomatis segmen sponsor dalam video") },
+                    description = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Automatically skip sponsor segments in videos", "Lewati otomatis segmen sponsor dalam video")) },
                     trailingContent = {
                         Switch(
                             checked = sponsorBlockEnabled,
@@ -881,8 +935,8 @@ fun PlayerSettings(
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.check),
-                    title = { Text("Lewati Sponsor") },
-                    description = { Text("Promosi berbayar, belum tentu iklan") },
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Skip Sponsor", "Lewati Sponsor")) },
+                    description = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Paid promotions, not necessarily ads", "Promosi berbayar, belum tentu iklan")) },
                     trailingContent = {
                         Switch(
                             checked = sbSkipSponsor,
@@ -902,8 +956,8 @@ fun PlayerSettings(
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.check),
-                    title = { Text("Lewati Promosi Mandiri") },
-                    description = { Text("Promosi mandiri tidak berbayar atau konten bonus") },
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Skip Self-Promotion", "Lewati Promosi Mandiri")) },
+                    description = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Unpaid self-promotion or bonus content", "Promosi mandiri tidak berbayar atau konten bonus")) },
                     trailingContent = {
                         Switch(
                             checked = sbSkipSelfPromo,
@@ -923,8 +977,8 @@ fun PlayerSettings(
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.check),
-                    title = { Text("Lewati Pengingat Interaksi") },
-                    description = { Text("Pengingat subscribe, like, dan bagikan") },
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Skip Interaction Reminders", "Lewati Pengingat Interaksi")) },
+                    description = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Reminders to subscribe, like, and share", "Pengingat subscribe, like, dan bagikan")) },
                     trailingContent = {
                         Switch(
                             checked = sbSkipInteraction,
@@ -944,8 +998,8 @@ fun PlayerSettings(
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.check),
-                    title = { Text("Lewati Intro") },
-                    description = { Text("Bagian pembuka dan animasi intro") },
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Skip Intro", "Lewati Intro")) },
+                    description = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Opening sections and intro animations", "Bagian pembuka dan animasi intro")) },
                     trailingContent = {
                         Switch(
                             checked = sbSkipIntro,
@@ -965,8 +1019,8 @@ fun PlayerSettings(
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.check),
-                    title = { Text("Lewati Outro") },
-                    description = { Text("Layar akhir dan bagian penutup") },
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Skip Outro", "Lewati Outro")) },
+                    description = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("End screens and closing segments", "Layar akhir dan bagian penutup")) },
                     trailingContent = {
                         Switch(
                             checked = sbSkipOutro,
@@ -986,8 +1040,8 @@ fun PlayerSettings(
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.check),
-                    title = { Text("Lewati Pratinjau") },
-                    description = { Text("Kilas balik dari apa yang sudah ditonton") },
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Skip Preview", "Lewati Pratinjau")) },
+                    description = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Recaps of previously watched content", "Kilas balik dari apa yang sudah ditonton")) },
                     trailingContent = {
                         Switch(
                             checked = sbSkipPreview,
@@ -1007,8 +1061,8 @@ fun PlayerSettings(
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.check),
-                    title = { Text("Lewati Non-Musik") },
-                    description = { Text("Bagian video musik saat lagu tidak dimainkan") },
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Skip Non-Music", "Lewati Non-Musik")) },
+                    description = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Parts of music videos without music playing", "Bagian video musik saat lagu tidak dimainkan")) },
                     trailingContent = {
                         Switch(
                             checked = sbSkipMusicOffTopic,
@@ -1028,8 +1082,8 @@ fun PlayerSettings(
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.check),
-                    title = { Text("Lewati Bagian Pengisi") },
-                    description = { Text("Bagian pengisi atau keluar topik") },
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Skip Filler", "Lewati Bagian Pengisi")) },
+                    description = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Filler or off-topic segments", "Bagian pengisi atau keluar topik")) },
                     trailingContent = {
                         Switch(
                             checked = sbSkipFiller,
@@ -1526,7 +1580,12 @@ fun PlayerSettings(
                     onDismiss = { showVoiceDialog = false },
                     buttons = {}
                 ) {
-                    Text(text = "Tidak ada suara TTS yang terpasang. Pasang mesin TTS dari Play Store.")
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "No TTS voices installed. Install a TTS engine from the Play Store.",
+                            "Tidak ada suara TTS yang terpasang. Pasang mesin TTS dari Play Store."
+                        )
+                    )
                 }
             }
         }

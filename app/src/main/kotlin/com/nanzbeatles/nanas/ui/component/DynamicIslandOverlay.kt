@@ -426,8 +426,8 @@ fun DynamicIslandOverlay(
     val topStatusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val isLiked = currentSong?.song?.liked == true
-    val displayTitle = metadata?.title ?: "Dynamic Island Aktif"
-    val displayArtist = metadata?.artists?.joinToString(", ") { it.name } ?: "Putar lagu untuk mulai"
+    val displayTitle = metadata?.title ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Active", "Dynamic Island Aktif")
+    val displayArtist = metadata?.artists?.joinToString(", ") { it.name } ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Play a song to start", "Putar lagu untuk mulai")
     val displayDuration = if (metadata != null) {
         duration.takeIf { it > 0L } ?: ((metadata.duration.toLong()) * 1000L)
     } else {
@@ -438,7 +438,10 @@ fun DynamicIslandOverlay(
         onDismissedChange(true)
         Toast.makeText(
             context,
-            "Dynamic Island disembunyikan (musik tetap berputar)",
+            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Dynamic Island hidden (music keeps playing)",
+                "Dynamic Island disembunyikan (musik tetap berputar)"
+            ),
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -1020,7 +1023,13 @@ internal fun DynamicIslandSmallContent(
 
             // Center: Pure bright #FFFFFF SansSerif Bold text
             val fullSmallLabel = remember(title, artist) {
-                if (artist.isNotBlank() && artist != "Putar lagu untuk mulai" && artist != "Ketuk untuk kembali ke aplikasi") {
+                if (
+                    artist.isNotBlank() &&
+                    artist != "Putar lagu untuk mulai" &&
+                    artist != "Play a song to start" &&
+                    artist != "Ketuk untuk kembali ke aplikasi" &&
+                    artist != "Tap to return to app"
+                ) {
                     "$title • $artist"
                 } else {
                     title
@@ -1067,7 +1076,10 @@ internal fun DynamicIslandSmallContent(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.close),
-                        contentDescription = "Tutup Dynamic Island (Musik Tetap Berputar)",
+                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Close Dynamic Island (Music Keeps Playing)",
+                            "Tutup Dynamic Island (Musik Tetap Berputar)"
+                        ),
                         tint = Color(0xFFFFFFFF),
                         modifier = Modifier.size(13.dp)
                     )
@@ -1245,7 +1257,7 @@ internal fun DynamicIslandMediumContent(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.palette),
-                    contentDescription = "Kostumisasi Dynamic Island",
+                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Customize Dynamic Island", "Kostumisasi Dynamic Island"),
                     tint = Color.White.copy(alpha = 0.92f),
                     modifier = Modifier.size(15.dp)
                 )
@@ -1264,7 +1276,10 @@ internal fun DynamicIslandMediumContent(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.close),
-                    contentDescription = "Tutup Dynamic Island (Musik Tetap Berputar)",
+                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Close Dynamic Island (Music Keeps Playing)",
+                        "Tutup Dynamic Island (Musik Tetap Berputar)"
+                    ),
                     tint = Color(0xFFFFFFFF),
                     modifier = Modifier.size(15.dp)
                 )
@@ -1368,7 +1383,7 @@ internal fun DynamicIslandMediumContent(
                         painter = painterResource(
                             if (shuffleModeEnabled) R.drawable.shuffle_on else R.drawable.shuffle
                         ),
-                        contentDescription = "Acak Lagu (Shuffle)",
+                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Shuffle", "Acak Lagu (Shuffle)"),
                         tint = if (shuffleModeEnabled) visibleAccent else Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(19.dp)
                     )
@@ -1391,7 +1406,7 @@ internal fun DynamicIslandMediumContent(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.replay),
-                    contentDescription = "Mundur 10 Detik",
+                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Rewind 10 Seconds", "Mundur 10 Detik"),
                     tint = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(19.dp)
                 )
@@ -1405,7 +1420,7 @@ internal fun DynamicIslandMediumContent(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.skip_previous),
-                    contentDescription = "Sebelumnya",
+                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Previous", "Sebelumnya"),
                     tint = if (canSkipPrevious) Color.White else Color.White.copy(alpha = 0.45f),
                     modifier = Modifier.size(24.dp)
                 )
@@ -1422,7 +1437,11 @@ internal fun DynamicIslandMediumContent(
             ) {
                 Icon(
                     painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
-                    contentDescription = if (isPlaying) "Jeda" else "Putar",
+                    contentDescription = if (isPlaying) {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Pause", "Jeda")
+                    } else {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Play", "Putar")
+                    },
                     tint = Color.Black,
                     modifier = Modifier.size(22.dp)
                 )
@@ -1436,7 +1455,7 @@ internal fun DynamicIslandMediumContent(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.skip_next),
-                    contentDescription = "Selanjutnya",
+                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Next", "Selanjutnya"),
                     tint = if (canSkipNext) Color.White else Color.White.copy(alpha = 0.45f),
                     modifier = Modifier.size(24.dp)
                 )
@@ -1462,7 +1481,7 @@ internal fun DynamicIslandMediumContent(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         painter = painterResource(repeatIconRes),
-                        contentDescription = "Ulangi Lagu (Repeat)",
+                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Repeat", "Ulangi Lagu (Repeat)"),
                         tint = if (isRepeatActive) visibleAccent else Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(19.dp)
                     )
@@ -1491,7 +1510,7 @@ internal fun DynamicIslandMediumContent(
             ) {
                 Icon(
                     painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
-                    contentDescription = "Sukai",
+                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Like", "Sukai"),
                     tint = if (isLiked) visibleAccent else Color.White.copy(alpha = 0.90f),
                     modifier = Modifier.size(20.dp)
                 )
@@ -1855,7 +1874,7 @@ fun DynamicIslandSettingsDialog(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Izin Dynamic Island",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Permissions", "Izin Dynamic Island"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -1863,7 +1882,7 @@ fun DynamicIslandSettingsDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Muncul di dalam & di luar aplikasi",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Appears inside & outside the app", "Muncul di dalam & di luar aplikasi"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.72f)
                             )
@@ -1873,7 +1892,10 @@ fun DynamicIslandSettingsDialog(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
-                        text = "Agar Dynamic Island dapat tampil dengan optimal baik di dalam maupun di luar aplikasi, periksa izin berikut:",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "To let Dynamic Island display smoothly both inside and outside the app, please check these permissions:",
+                            "Agar Dynamic Island dapat tampil dengan optimal baik di dalam maupun di luar aplikasi, periksa izin berikut:"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.9f)
                     )
@@ -1904,7 +1926,7 @@ fun DynamicIslandSettingsDialog(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Tampilkan di Atas Aplikasi Lain",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Display Over Other Apps", "Tampilkan di Atas Aplikasi Lain"),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White,
@@ -1913,7 +1935,10 @@ fun DynamicIslandSettingsDialog(
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Diperlukan agar kapsul Dynamic Island tetap melayang di layar saat kamu membuka Home atau aplikasi lain.",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Required so the Dynamic Island capsule stays floating when you go to Home or open other apps.",
+                                    "Diperlukan agar kapsul Dynamic Island tetap melayang di layar saat kamu membuka Home atau aplikasi lain."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.72f)
                             )
@@ -1945,7 +1970,7 @@ fun DynamicIslandSettingsDialog(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Notifikasi & Sesi Media Aktif",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active Notification & Media Session", "Notifikasi & Sesi Media Aktif"),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White,
@@ -1954,7 +1979,10 @@ fun DynamicIslandSettingsDialog(
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Menjaga sinkronisasi pemutaran musik, sampul album, dan durasi lagu secara real-time.",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Keeps music playback, album art, and track duration synced in real time.",
+                                    "Menjaga sinkronisasi pemutaran musik, sampul album, dan durasi lagu secara real-time."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.72f)
                             )
@@ -1996,7 +2024,11 @@ fun DynamicIslandSettingsDialog(
                             )
                         ) {
                             Text(
-                                text = if (!canDrawOverlays) "Berikan Izin Overlay" else "Izinkan & Aktifkan",
+                                text = if (!canDrawOverlays) {
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Grant Overlay Permission", "Berikan Izin Overlay")
+                                } else {
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Allow & Enable", "Izinkan & Aktifkan")
+                                },
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false,
@@ -2023,7 +2055,7 @@ fun DynamicIslandSettingsDialog(
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(
-                                text = "Aktifkan di Dalam Aplikasi Saja",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Enable Inside App Only", "Aktifkan di Dalam Aplikasi Saja"),
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White.copy(alpha = 0.9f),
                                 maxLines = 1,
@@ -2131,7 +2163,7 @@ fun DynamicIslandSettingsDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Pengaturan Dynamic Island",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Settings", "Pengaturan Dynamic Island"),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
@@ -2141,7 +2173,7 @@ fun DynamicIslandSettingsDialog(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Kapsul musik interaktif • Liquid Glass 3D",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Interactive music capsule • Liquid Glass 3D", "Kapsul musik interaktif • Liquid Glass 3D"),
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.82f),
                             maxLines = 1,
@@ -2163,7 +2195,7 @@ fun DynamicIslandSettingsDialog(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.close),
-                            contentDescription = "Tutup",
+                            contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"),
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
@@ -2200,16 +2232,19 @@ fun DynamicIslandSettingsDialog(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         val previewModeLabel = when (mode) {
-                            DynamicIslandMode.BOLA -> "MODE BOLA"
-                            DynamicIslandMode.KECIL -> "MODE KECIL"
-                            DynamicIslandMode.SEDANG -> "MODE SEDANG"
+                            DynamicIslandMode.BOLA -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("ORB MODE", "MODE BOLA")
+                            DynamicIslandMode.KECIL -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("COMPACT MODE", "MODE KECIL")
+                            DynamicIslandMode.SEDANG -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("MEDIUM MODE", "MODE SEDANG")
                         }
                         val previewThemeLabel = when (islandTheme) {
-                            DynamicIslandTheme.NORMAL -> "TEMA NORMAL"
-                            DynamicIslandTheme.LIQUID_GLASS -> "TEMA LIQUID GLASS"
+                            DynamicIslandTheme.NORMAL -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("NORMAL THEME", "TEMA NORMAL")
+                            DynamicIslandTheme.LIQUID_GLASS -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("LIQUID GLASS THEME", "TEMA LIQUID GLASS")
                         }
                         Text(
-                            text = "PRATINJAU LANGSUNG • $previewModeLabel • $previewThemeLabel",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "LIVE PREVIEW • $previewModeLabel • $previewThemeLabel",
+                                "PRATINJAU LANGSUNG • $previewModeLabel • $previewThemeLabel"
+                            ),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White.copy(alpha = 0.8f),
@@ -2639,13 +2674,13 @@ fun DynamicIslandSettingsDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Dynamic Island Disembunyikan",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Hidden", "Dynamic Island Disembunyikan"),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Ketuk untuk menampilkan kembali kapsul di atas layar",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Tap to show the capsule on screen again", "Ketuk untuk menampilkan kembali kapsul di atas layar"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.72f)
                                 )
@@ -2663,7 +2698,7 @@ fun DynamicIslandSettingsDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "Munculkan",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Show", "Munculkan"),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     color = Color.White,
@@ -2714,7 +2749,7 @@ fun DynamicIslandSettingsDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Aktifkan Manual",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Enable Manually", "Aktifkan Manual"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -2722,9 +2757,15 @@ fun DynamicIslandSettingsDialog(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = if (enabled) {
-                                        "Aktif • Tetap tampil saat musik di-pause & otomatis hilang saat keluar aplikasi"
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Active • Stays visible while paused & hides when leaving the app",
+                                            "Aktif • Tetap tampil saat musik di-pause & otomatis hilang saat keluar aplikasi"
+                                        )
                                     } else {
-                                        "Nonaktif • Nyalakan manual atau gunakan fitur Otomatis di bawah"
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Off • Turn on manually or use Auto mode below",
+                                            "Nonaktif • Nyalakan manual atau gunakan fitur Otomatis di bawah"
+                                        )
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.72f)
@@ -2778,7 +2819,7 @@ fun DynamicIslandSettingsDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Otomatis Saat Memutar Musik",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Auto-Show When Playing Music", "Otomatis Saat Memutar Musik"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -2786,9 +2827,15 @@ fun DynamicIslandSettingsDialog(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = if (autoEnableOnStart) {
-                                        "Aktif • Muncul otomatis saat musik diputar & hilang saat keluar aplikasi"
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Active • Appears automatically during playback & hides on exit",
+                                            "Aktif • Muncul otomatis saat musik diputar & hilang saat keluar aplikasi"
+                                        )
                                     } else {
-                                        "Nonaktif • Dynamic Island hanya muncul jika diaktifkan manual"
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Off • Dynamic Island only appears when enabled manually",
+                                            "Nonaktif • Dynamic Island hanya muncul jika diaktifkan manual"
+                                        )
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.72f)
@@ -2862,9 +2909,9 @@ fun DynamicIslandSettingsDialog(
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = if (canDrawOverlays) {
-                                    "Izin Overlay Luar Aplikasi"
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Outside-App Overlay Permission", "Izin Overlay Luar Aplikasi")
                                 } else {
-                                    "Izin Tampil di Atas Aplikasi"
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Display Over Apps Permission", "Izin Tampil di Atas Aplikasi")
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
@@ -2885,7 +2932,11 @@ fun DynamicIslandSettingsDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (canDrawOverlays) "Aktif" else "Berikan Izin",
+                                    text = if (canDrawOverlays) {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active", "Aktif")
+                                    } else {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Grant Permission", "Berikan Izin")
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (canDrawOverlays) Color(0xFF4ADE80) else Color(0xFFFDE68A),
@@ -2897,9 +2948,15 @@ fun DynamicIslandSettingsDialog(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (canDrawOverlays) {
-                                "Kapsul dapat tetap melayang saat kamu membuka layar utama atau aplikasi lain."
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "The capsule can stay floating while you use the home screen or other apps.",
+                                    "Kapsul dapat tetap melayang saat kamu membuka layar utama atau aplikasi lain."
+                                )
                             } else {
-                                "Saat ini hanya tampil di dalam aplikasi. Ketuk di sini untuk memberikan izin overlay."
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Currently shown inside the app only. Tap here to grant overlay permission.",
+                                    "Saat ini hanya tampil di dalam aplikasi. Ketuk di sini untuk memberikan izin overlay."
+                                )
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.72f)
@@ -2911,7 +2968,7 @@ fun DynamicIslandSettingsDialog(
 
                 // 2. Mode Selection (Bola vs Kecil vs Sedang) — Liquid Glass Cards
                 Text(
-                    text = "Ukuran & Mode Dynamic Island",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Size & Mode", "Ukuran & Mode Dynamic Island"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = previewAccent
@@ -2920,7 +2977,10 @@ fun DynamicIslandSettingsDialog(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "Geser kapsul ke kiri untuk jadi Bola • Ketuk Bola untuk kembali normal",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Swipe the capsule left to turn into an Orb • Tap the Orb to expand back",
+                        "Geser kapsul ke kiri untuk jadi Bola • Ketuk Bola untuk kembali normal"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.72f)
                 )
@@ -2993,7 +3053,7 @@ fun DynamicIslandSettingsDialog(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Bola",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Orb", "Bola"),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -3002,7 +3062,7 @@ fun DynamicIslandSettingsDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Ring progres",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Progress ring", "Ring progres"),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontSize = 11.sp,
                                 color = Color.White.copy(alpha = 0.7f),
@@ -3084,7 +3144,7 @@ fun DynamicIslandSettingsDialog(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Kecil",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Compact", "Kecil"),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -3093,7 +3153,7 @@ fun DynamicIslandSettingsDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Garis progres",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Progress bar", "Garis progres"),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontSize = 11.sp,
                                 color = Color.White.copy(alpha = 0.7f),
@@ -3145,7 +3205,7 @@ fun DynamicIslandSettingsDialog(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Sedang",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Medium", "Sedang"),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -3154,7 +3214,7 @@ fun DynamicIslandSettingsDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Kontrol penuh",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Full controls", "Kontrol penuh"),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontSize = 11.sp,
                                 color = Color.White.copy(alpha = 0.7f),
@@ -3172,7 +3232,7 @@ fun DynamicIslandSettingsDialog(
 
                 // 3. Tema Dynamic Island (Normal vs Liquid Glass)
                 Text(
-                    text = "Tema Dynamic Island",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Theme", "Tema Dynamic Island"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = previewAccent
@@ -3181,7 +3241,10 @@ fun DynamicIslandSettingsDialog(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "Pilih gaya visual kapsul antara Normal (hitam pekat) atau Liquid Glass (kaca buram transparan)",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Choose capsule visual style: Normal (solid dark) or Liquid Glass (translucent frosted glass)",
+                        "Pilih gaya visual kapsul antara Normal (hitam pekat) atau Liquid Glass (kaca buram transparan)"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.72f)
                 )
@@ -3242,7 +3305,7 @@ fun DynamicIslandSettingsDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Kapsul gelap solid",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Solid dark capsule", "Kapsul gelap solid"),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontSize = 11.sp,
                                 color = Color.White.copy(alpha = 0.7f),
@@ -3319,7 +3382,7 @@ fun DynamicIslandSettingsDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Kaca transparan 3D",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("3D translucent glass", "Kaca transparan 3D"),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontSize = 11.sp,
                                 color = Color.White.copy(alpha = 0.7f),
@@ -3335,9 +3398,9 @@ fun DynamicIslandSettingsDialog(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Spacer(modifier = Modifier.height(10.dp))
                         val blurOptions = listOf(
-                            "Halus" to 12,
-                            "Sedang" to 22,
-                            "Kuat" to 34
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Soft", "Halus") to 12,
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Medium", "Sedang") to 22,
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Strong", "Kuat") to 34
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -3392,7 +3455,7 @@ fun DynamicIslandSettingsDialog(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // 4. Accent Color
                         Text(
-                            text = "Warna Aksen (Waveform & Progress)",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Accent Color (Waveform & Progress)", "Warna Aksen (Waveform & Progress)"),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = previewAccent
@@ -3408,7 +3471,7 @@ fun DynamicIslandSettingsDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Otomatis ikuti warna sampul album",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Automatically match album cover color", "Otomatis ikuti warna sampul album"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White.copy(alpha = 0.9f),
                                 modifier = Modifier.weight(1f)
@@ -3476,7 +3539,7 @@ fun DynamicIslandSettingsDialog(
 
                         // 5. Island Background Color
                         Text(
-                            text = "Warna Latar Kapsul",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Capsule Background Color", "Warna Latar Kapsul"),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = previewAccent
@@ -3492,7 +3555,7 @@ fun DynamicIslandSettingsDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Nuansa gelap sampul album otomatis",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Automatic dark album cover tint", "Nuansa gelap sampul album otomatis"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White.copy(alpha = 0.9f),
                                 modifier = Modifier.weight(1f)
@@ -3568,13 +3631,16 @@ fun DynamicIslandSettingsDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Garis Tepi Berkilau (Border Glow)",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Border Glow", "Garis Tepi Berkilau (Border Glow)"),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Tampilkan aksen garis tepi halus di sekeliling Dynamic Island",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Show a subtle glowing border around Dynamic Island",
+                                        "Tampilkan aksen garis tepi halus di sekeliling Dynamic Island"
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.72f)
                                 )
@@ -3607,7 +3673,7 @@ fun DynamicIslandSettingsDialog(
                     )
                 ) {
                     Text(
-                        text = "Selesai",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Done", "Selesai"),
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false

@@ -4,28 +4,46 @@
 
 package com.nanzbeatles.nanas.ui.screens.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.view.Surface
+import android.view.TextureView
+import android.widget.Toast
+import androidx.annotation.RawRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,51 +51,55 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
 import com.nanzbeatles.nanas.BuildConfig
+import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.constants.MiniPlayerHeight
 import com.nanzbeatles.nanas.constants.NavigationBarHeight
+import com.nanzbeatles.nanas.ui.component.BeatlesLogo
+import com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge
+import com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors
+import com.nanzbeatles.nanas.ui.theme.onColorFor
 import com.nanzbeatles.nanas.ui.utils.backToMain
-import coil3.compose.AsyncImage
+import com.nanzbeatles.nanas.ui.utils.frostedGlassSurface
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 
-data class Contributor(
-    val username: String,
-    val displayName: String,
-    val role: String = "Contributor"
-)
-
-private val contributors = listOf(
-    Contributor("Mickael81", "Mickaël", "Translator"),
-    Contributor("iamcrizzzgd", "ItsMeCrizzzGD", "Translator"),
-    Contributor("SantosSi", "Silvério Santos", "Translator"),
-    Contributor("AntonioOliveira2", "_wafL", "Translator")
-)
+private const val DEVELOPER_NAME = "NanasMuda"
+private const val DEVELOPER_PORTFOLIO_URL = "https://adnan-ferdiansyah.my.id"
+private const val DEVELOPER_PORTFOLIO_DISPLAY = "adnan-ferdiansyah.my.id"
+private const val DEVELOPER_BUY_ME_A_COFFEE_URL = "https://beatles-app.my.id/dukung"
+private const val DEVELOPER_BUY_ME_A_COFFEE_DISPLAY = "beatles-app.my.id/dukung"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,360 +107,434 @@ fun AboutScreen(
     navController: NavController,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
+    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    
-    val configuration = LocalConfiguration.current
-    val isTablet = configuration.screenWidthDp >= 600
-    
-    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    
-    val gradientColors = listOf(
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.3f else 0.5f),
-        MaterialTheme.colorScheme.surface
-    )
+    val haptic = LocalHapticFeedback.current
+    val extendedColors = LocalExtendedThemeColors.current
 
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxSize()
+    var contentVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        contentVisible = true
+    }
+
+    val openLinkSafely: (String) -> Unit = { url ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        runCatching {
+            uriHandler.openUri(url)
+        }.onFailure {
+            Toast.makeText(
+                context,
+                AppLocaleManager.localized("Could not open link", "Tidak dapat membuka tautan"),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val copyToClipboard: (String, String) -> Unit = { label, value ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(
+            context,
+            AppLocaleManager.localized("Link copied: $value", "Tautan disalin: $value"),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    val primaryGlow = MaterialTheme.colorScheme.primary
+    val secondaryGlow = MaterialTheme.colorScheme.tertiary
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            primaryGlow.copy(alpha = 0.16f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.16f),
+                        radius = size.width * 0.85f
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.16f),
+                    radius = size.width * 0.85f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            secondaryGlow.copy(alpha = 0.10f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.85f, size.height * 0.72f),
+                        radius = size.width * 0.65f
+                    ),
+                    center = Offset(size.width * 0.85f, size.height * 0.72f),
+                    radius = size.width * 0.65f
+                )
+            }
     ) {
-        val maxWidth = maxWidth
-        
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(gradientColors)
+                .fillMaxSize()
+                .windowInsetsPadding(
+                    LocalPlayerAwareWindowInsets.current.only(
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                    )
                 )
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = if (isTablet) 48.dp else 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Spacer(Modifier.height(120.dp))
-
-            // Pulsating animation for the app icon
-            val infiniteTransition = rememberInfiniteTransition(label = "icon_anim")
-            val scale by infiniteTransition.animateFloat(
-                initialValue = 1f,
-                targetValue = 1.08f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(1200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
+            TopAppBar(
+                title = {
+                    Text(
+                        text = AppLocaleManager.localized("About Developer", "Tentang Developer"),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                navigationIcon = {
+                    com.nanzbeatles.nanas.ui.component.IconButton(
+                        onClick = { navController.navigateUp() },
+                        onLongClick = { navController.backToMain() },
+                        modifier = Modifier.testTag("about_back_button")
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.arrow_back),
+                            contentDescription = stringResource(R.string.cd_back),
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                 ),
-                label = "icon_pulse"
-            )
-            val rotation by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(8000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "icon_spin"
+                modifier = Modifier.statusBarsPadding()
             )
 
-            // App Icon with animation
             Box(
                 modifier = Modifier
-                    .size(if (isTablet) 160.dp else 120.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        rotationZ = rotation
-                    }
-                    .clip(CircleShape)
-                    .background(Color.Black),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(R.mipmap.ic_launcher),
-                    contentDescription = "Beatles Logo",
-                    modifier = Modifier
-                        .size(if (isTablet) 140.dp else 100.dp)
-                        .clip(CircleShape)
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            // App Name - Beatles (dynamic Material theme color)
-            Text(
-                text = "Beatles",
-                style = if (isTablet) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                ),
-                color = MaterialTheme.colorScheme.primary
-            )
-
-            // Version and Architecture
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = "v${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = buildString {
-                            append(BuildConfig.ARCHITECTURE.uppercase())
-                            append(" • ")
-                            append(
-                                when {
-                                    BuildConfig.CAST_AVAILABLE -> "GMS"
-                                    BuildConfig.ARCHITECTURE != "universal" -> "STANDALONE"
-                                    else -> "PRO"
-                                }
-                            )
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (BuildConfig.DEBUG) MaterialTheme.colorScheme.errorContainer
-                           else MaterialTheme.colorScheme.tertiaryContainer
-                ) {
-                    Text(
-                        text = if (BuildConfig.DEBUG) "DEBUG" else "RELEASE",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = if (BuildConfig.DEBUG) MaterialTheme.colorScheme.onErrorContainer
-                               else MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                }
-            }
-
-            // Developer
-            Text(
-                text = "Dikembangkan oleh chila254",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            // Description Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                ),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Text(
-                    text = "Beatles adalah pemutar musik kaya fitur untuk Android yang menghadirkan pengalaman musik terbaik dengan dukungan streaming, pemutaran lokal, integrasi YouTube, dan banyak lagi.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(20.dp)
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Lead Developer Section
-            Text(
-                text = "Pengembang Utama",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.Start)
-            )
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                ),
-                shape = RoundedCornerShape(20.dp)
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.TopCenter
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .widthIn(max = 580.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.chila254_profile),
-                            contentDescription = "chila254",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .size(100.dp)
-                                .clip(CircleShape)
+                    // 1. Looping Beatles Animated Hero Banner (1280x480 WebM)
+                    AnimatedVisibility(
+                        visible = contentVisible,
+                        enter = fadeIn() + slideInVertically(
+                            initialOffsetY = { -18 },
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
                         )
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = Color.Black,
+                            border = BorderStroke(
+                                1.2.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+                            ),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1280f / 480f)
+                                .testTag("about_beatles_looping_banner")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LoopingRawVideoBanner(
+                                    rawResId = R.raw.beatles_banner,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+
+                    // 2. Beatles App Logo + Developer Identity Card (NanasMuda)
+                    AnimatedVisibility(
+                        visible = contentVisible,
+                        enter = fadeIn() + slideInVertically(
+                            initialOffsetY = { 22 },
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                        )
+                    ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .frostedGlassSurface(shape = RoundedCornerShape(24.dp))
+                                .padding(24.dp)
+                                .testTag("developer_profile_card"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Text(
-                                text = "chila254",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                            BeatlesLogoBadge(
+                                size = 84.dp,
+                                logoSizeFraction = 0.64f,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                logoTint = extendedColors.logoColor,
+                                borderWidth = 1.5.dp,
+                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                contentDescription = "Beatles Music Logo",
+                                modifier = Modifier.testTag("about_beatles_logo")
                             )
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = AppLocaleManager.localized("DEVELOPER", "TENTANG DEVELOPER"),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.6.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+
+                                Text(
+                                    text = DEVELOPER_NAME,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.testTag("developer_name_text")
+                                )
+
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                    )
+                                ) {
+                                    Text(
+                                        text = "Beatles Music • v${BuildConfig.VERSION_NAME}",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
                             Text(
-                                text = "Pengembang Utama",
+                                text = AppLocaleManager.localized(
+                                    "Crafting Beatles Music for a smooth, expressive, and deeply customizable music listening experience on Android.",
+                                    "Merancang Beatles Music untuk menghadirkan pengalaman mendengarkan musik yang halus, ekspresif, dan dapat dikustomisasi sepenuhnya di Android."
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 20.sp
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(32.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // GitHub
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clickable { uriHandler.openUri("https://github.com/nanasmuda121/NanzBeatles") }
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Icon(
-                                    painter = painterResource(R.drawable.github),
-                                    contentDescription = "GitHub",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                        // Website
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clickable { uriHandler.openUri("https://github.com/nanasmuda121/NanzBeatles") }
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Icon(
-                                    painter = painterResource(R.drawable.link),
-                                    contentDescription = "Website",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                        // Instagram
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clickable { uriHandler.openUri("https://www.instagram.com/_.chilababy?igsh=MWN5ZDZvc25tM3k1bg==") }
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Icon(
-                                    painter = painterResource(R.drawable.instagram),
-                                    contentDescription = "Instagram",
-                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // ==================== Contributors Section ====================
-            Text(
-                text = "Kontributor",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.Start)
-            )
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                ),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (contributors.isEmpty()) {
-                        Text(
-                            text = "Kontributor akan muncul di sini setelah dimuat dari GitHub.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(8.dp)
+                    // 3. Portfolio & Buy Me A Coffee Support Cards
+                    AnimatedVisibility(
+                        visible = contentVisible,
+                        enter = fadeIn() + slideInVertically(
+                            initialOffsetY = { 30 },
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
                         )
-                    } else {
-                        FlowRow(
+                    ) {
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            maxItemsInEachRow = 2
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            contributors.forEach { contributor ->
+                            // Portfolio Link Row
+                            Surface(
+                                onClick = { openLinkSafely(DEVELOPER_PORTFOLIO_URL) },
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("developer_portfolio_button")
+                            ) {
                                 Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            uriHandler.openUri("https://github.com/${contributor.username}")
-                                        }
-                                        .padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    AsyncImage(
-                                        model = "https://github.com/${contributor.username}.png",
-                                        contentDescription = contributor.displayName,
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape),
-                                        contentScale = ContentScale.Crop
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.size(46.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.link),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
 
-                                    Spacer(Modifier.width(12.dp))
-
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
                                         Text(
-                                            text = contributor.displayName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
+                                            text = AppLocaleManager.localized("Portfolio", "Portofolio"),
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontWeight = FontWeight.Bold
+                                            ),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = contributor.role,
+                                            text = DEVELOPER_PORTFOLIO_DISPLAY,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            copyToClipboard("Portfolio", DEVELOPER_PORTFOLIO_URL)
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("copy_portfolio_link_button")
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.content_copy),
+                                            contentDescription = AppLocaleManager.localized(
+                                                "Copy portfolio link",
+                                                "Salin tautan portofolio"
+                                            ),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    Icon(
+                                        painter = painterResource(R.drawable.navigate_next),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            // Featured Buy Me A Coffee Support Card
+                            val coffeeContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                            val coffeeBadgeBg = Color(0xFFFFDD00)
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = coffeeContainerColor,
+                                border = BorderStroke(
+                                    1.2.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("developer_buymeacoffee_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = coffeeBadgeBg,
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Image(
+                                                    painter = painterResource(R.drawable.buymeacoffee),
+                                                    contentDescription = "Buy Me A Coffee",
+                                                    modifier = Modifier.size(26.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Buy Me A Coffee",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.ExtraBold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = AppLocaleManager.localized(
+                                                    "Support Beatles Music development",
+                                                    "Dukung pengembangan aplikasi Beatles Music"
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = DEVELOPER_BUY_ME_A_COFFEE_DISPLAY,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = { openLinkSafely(DEVELOPER_BUY_ME_A_COFFEE_URL) },
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = onColorFor(MaterialTheme.colorScheme.primary)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("developer_buymeacoffee_button")
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.favorite),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = AppLocaleManager.localized(
+                                                "Buy Me A Coffee",
+                                                "Traktir Kopi / Dukung"
+                                            ),
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         )
                                     }
                                 }
@@ -446,335 +542,135 @@ fun AboutScreen(
                         }
                     }
 
-                    // View all contributors button
-                    if (contributors.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    uriHandler.openUri("https://github.com/nanasmuda121/NanzBeatles/graphs/contributors")
-                                }
-                                .padding(vertical = 10.dp, horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = "Lihat semua kontributor di GitHub",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Icon(
-                                painter = painterResource(R.drawable.github),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                    // 4. Minimal Brand Footer
+                    Row(
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .testTag("about_footer"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BeatlesLogo(
+                            tint = extendedColors.logoColor,
+                            backgroundForContrast = MaterialTheme.colorScheme.background,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "© 2026 $DEVELOPER_NAME • Beatles Music",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
+
+                    Spacer(Modifier.height(MiniPlayerHeight + NavigationBarHeight + 24.dp))
                 }
             }
+        }
+    }
+}
 
-            Spacer(Modifier.height(16.dp))
+/**
+ * Muted, seamlessly looping video banner backed by a bundled `res/raw/` asset.
+ * Uses aspect-fit scaling on a pure black canvas so wide wordmark animations never crop.
+ */
+@Composable
+private fun LoopingRawVideoBanner(
+    @RawRes rawResId: Int,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val mediaPlayerRef = remember { mutableStateOf<MediaPlayer?>(null) }
 
-            // Support Section — donations / sponsorships
-            Text(
-                text = "Dukung proyek ini",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.Start)
-            )
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                ),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Jika Anda menyukai Beatles, Anda dapat mendukung pengembangannya dengan donasi satu kali atau berkala.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(Modifier.height(4.dp))
-
-                    // PayPal donation row
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                uriHandler.openUri("https://www.paypal.com/cgi-bin/webscr?cmd=_donations&business=franklinfinyange%40gmail.com")
-                            }
-                            .padding(14.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color.White,
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Image(
-                                    painter = painterResource(R.drawable.paypal),
-                                    contentDescription = "PayPal",
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "PayPal",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Donasi satu kali",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // Liberapay donation row
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                uriHandler.openUri("https://liberapay.com/chila254/")
-                            }
-                            .padding(14.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Image(
-                                    painter = painterResource(R.drawable.liberapay),
-                                    contentDescription = "Liberapay",
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Liberapay",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Donasi berkala, bebas biaya",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // Ko-fi donation row
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                uriHandler.openUri("https://ko-fi.com/chila254")
-                            }
-                            .padding(14.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Image(
-                                    painter = painterResource(R.drawable.ko_fi),
-                                    contentDescription = "Ko-fi",
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.ko_fi),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.ko_fi_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // ==================== Connect / Community Section (grouped like Support) ====================
-            Text(
-                text = "Komunitas & Kontak",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.Start)
-            )
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                ),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // GitHub
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { uriHandler.openUri("https://github.com/nanasmuda121/NanzBeatles") }
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Icon(
-                                    painter = painterResource(R.drawable.github),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("GitHub", fontWeight = FontWeight.SemiBold)
-                            Text("Lihat kode sumber & laporkan masalah", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-
-                    // Discord
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { uriHandler.openUri("https://discord.gg/H6Nvy6Fs7Z") }
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Icon(
-                                    painter = painterResource(R.drawable.discord),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Discord", fontWeight = FontWeight.SemiBold)
-                            Text("Bergabung dengan komunitas kami", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-
-                    // Telegram
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { uriHandler.openUri("https://github.com/nanasmuda121/NanzBeatles") }
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Icon(
-                                    painter = painterResource(R.drawable.telegram),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Telegram", fontWeight = FontWeight.SemiBold)
-                            Text("Dapatkan informasi pembaruan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-
-
-            // Extra bottom padding to avoid mini player blocking content
-            Spacer(Modifier.height(MiniPlayerHeight + NavigationBarHeight + 24.dp))
+    DisposableEffect(rawResId) {
+        onDispose {
+            runCatching { mediaPlayerRef.value?.stop() }
+            runCatching { mediaPlayerRef.value?.release() }
+            mediaPlayerRef.value = null
         }
     }
 
-    TopAppBar(
-        title = { Text(stringResource(R.string.about)) },
-        navigationIcon = {
-            com.nanzbeatles.nanas.ui.component.IconButton(
-                onClick = { navController.navigateUp() },
-                onLongClick = { navController.backToMain() },
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.arrow_back),
-                    contentDescription = null,
-                )
+    AndroidView(
+        modifier = modifier.clip(RoundedCornerShape(24.dp)),
+        factory = { ctx ->
+            TextureView(ctx).apply {
+                isOpaque = true
+            }
+        },
+        update = { textureView ->
+            if (textureView.tag != rawResId) {
+                textureView.tag = rawResId
+                runCatching {
+                    mediaPlayerRef.value?.stop()
+                    mediaPlayerRef.value?.release()
+                }
+                mediaPlayerRef.value = null
+
+                fun applyVideoFitTransform(videoW: Int, videoH: Int) {
+                    if (videoW > 0 && videoH > 0 && textureView.width > 0 && textureView.height > 0) {
+                        val vw = textureView.width.toFloat()
+                        val vh = textureView.height.toFloat()
+                        val scaleX = vw / videoW.toFloat()
+                        val scaleY = vh / videoH.toFloat()
+                        val fitScale = minOf(scaleX, scaleY)
+                        val scaledW = videoW * fitScale
+                        val scaledH = videoH * fitScale
+                        val matrix = Matrix()
+                        matrix.setScale(scaledW / vw, scaledH / vh, vw / 2f, vh / 2f)
+                        textureView.setTransform(matrix)
+                    }
+                }
+
+                fun startVideoOnSurface(surfaceTexture: SurfaceTexture) {
+                    runCatching {
+                        val mp = MediaPlayer()
+                        mediaPlayerRef.value = mp
+                        context.resources.openRawResourceFd(rawResId).use { afd ->
+                            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                        }
+                        mp.setSurface(Surface(surfaceTexture))
+                        mp.isLooping = true
+                        mp.setVolume(0f, 0f)
+                        mp.setOnVideoSizeChangedListener { _, videoW, videoH ->
+                            applyVideoFitTransform(videoW, videoH)
+                        }
+                        mp.setOnPreparedListener { player ->
+                            player.setVolume(0f, 0f)
+                            player.isLooping = true
+                            applyVideoFitTransform(player.videoWidth, player.videoHeight)
+                            player.start()
+                        }
+                        mp.prepareAsync()
+                    }
+                }
+
+                if (textureView.isAvailable) {
+                    textureView.surfaceTexture?.let { startVideoOnSurface(it) }
+                }
+
+                textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                        startVideoOnSurface(surface)
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                        mediaPlayerRef.value?.let { mp ->
+                            runCatching { applyVideoFitTransform(mp.videoWidth, mp.videoHeight) }
+                        }
+                    }
+
+                    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                        runCatching {
+                            mediaPlayerRef.value?.stop()
+                            mediaPlayerRef.value?.release()
+                        }
+                        mediaPlayerRef.value = null
+                        return true
+                    }
+
+                    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
+                }
             }
         }
     )
-}
-
-private fun Color.luminance(): Float {
-    val r = red
-    val g = green
-    val b = blue
-    return 0.299f * r + 0.587f * g + 0.114f * b
 }

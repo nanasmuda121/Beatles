@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import com.nanzbeatles.nanas.constants.LiquidGlassApplyNavBarKey
 import com.nanzbeatles.nanas.constants.LiquidGlassEffectKey
 import com.nanzbeatles.nanas.ui.screens.Screens
+import com.nanzbeatles.nanas.ui.theme.isMonochromeSeed
 import com.nanzbeatles.nanas.ui.utils.crystalLiquidGlassSurface
 import com.nanzbeatles.nanas.ui.utils.reactBitsGlassSurface
 import com.nanzbeatles.nanas.ui.utils.ReactBitsGlassSurface
@@ -596,10 +597,12 @@ fun AppNavigationBar(
                         val bubbleRadius = bubbleH / 2f
                         val bubbleCr = CornerRadius(bubbleRadius, bubbleRadius)
 
-                        val v2BlueAccent = Color(0xFF1E90FF)
-                        val v2ElectricBlue = Color(0xFF0077FF)
-                        val v2CyanCaustic = Color(0xFF00E5FF)
-                        val v2VioletFringe = Color(0xFF7C4DFF)
+                        val v2BlueAccent = com.nanzbeatles.nanas.ui.theme.BeatlesThemeRuntimeState.activePrimaryColor.let {
+                            if (it.isMonochromeSeed()) Color(0xFF1E90FF) else it
+                        }
+                        val v2ElectricBlue = lerp(v2BlueAccent, Color(0xFF0077FF), 0.35f)
+                        val v2CyanCaustic = lerp(v2BlueAccent, Color(0xFF00E5FF), 0.45f)
+                        val v2VioletFringe = lerp(v2BlueAccent, Color(0xFF7C4DFF), 0.50f)
 
                         // =========================================================================
                         // 1. REACT BITS GLASS SURFACE DOCK (https://reactbits.dev/components/glass-surface)
@@ -963,8 +966,18 @@ fun AppNavigationBar(
             contentAlignment = Alignment.Center
         ) {
             val horizontalInnerPad = 5.dp
-            val v2ActiveBlue = Color(0xFF1E90FF)
-            val v2ChromaCyan = Color(0xFF00E5FF)
+            val rawGlassAccent = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.glassAccent
+            val pillSurfaceRef = if (isDark) Color(0xFF070A10) else Color.White
+            val v2ActiveBlue = remember(rawGlassAccent, pillSurfaceRef) {
+                com.nanzbeatles.nanas.ui.theme.ensureContrast(
+                    foreground = rawGlassAccent,
+                    background = pillSurfaceRef,
+                    minContrast = com.nanzbeatles.nanas.ui.theme.WCAG_MIN_CONTRAST_LARGE_OR_ICON
+                )
+            }
+            val v2ChromaCyan = remember(v2ActiveBlue) {
+                lerp(v2ActiveBlue, Color(0xFF00E5FF), 0.45f)
+            }
 
             // Foreground Tab Items Row (Icon on top + Label text below, keeping our 4-tab layout)
             Row(

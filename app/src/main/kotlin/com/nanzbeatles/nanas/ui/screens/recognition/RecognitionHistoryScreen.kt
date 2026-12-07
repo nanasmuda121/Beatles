@@ -234,7 +234,7 @@ private fun RecognitionHistoryItem(
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val dateFormatter = remember { DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", java.util.Locale("id")) }
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()) }
     
     Card(
         modifier = Modifier

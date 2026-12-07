@@ -199,6 +199,29 @@ object SessionBackupManager {
         }
         root.put("discord", discordObj)
 
+        // Include theme & logo customization settings so JSON session backups also preserve visual identity
+        val themeObj = JSONObject().apply {
+            prefs[com.nanzbeatles.nanas.constants.DarkModeKey]?.let { put("darkMode", it) }
+            prefs[com.nanzbeatles.nanas.constants.SoftLightModeKey]?.let { put("softLightMode", it) }
+            prefs[com.nanzbeatles.nanas.constants.PureBlackKey]?.let { put("pureBlack", it) }
+            prefs[com.nanzbeatles.nanas.constants.AppVisualStyleKey]?.let { put("appVisualStyle", it) }
+            prefs[com.nanzbeatles.nanas.constants.SelectedThemeColorKey]?.let { put("selectedThemeColor", it) }
+            prefs[com.nanzbeatles.nanas.constants.DynamicThemeKey]?.let { put("dynamicTheme", it) }
+            prefs[com.nanzbeatles.nanas.constants.UseMaterialYouKey]?.let { put("useMaterialYou", it) }
+            prefs[com.nanzbeatles.nanas.constants.ThemePaletteStyleKey]?.let { put("themePaletteStyle", it) }
+            prefs[com.nanzbeatles.nanas.constants.LogoColorModeKey]?.let { put("logoColorMode", it) }
+            prefs[com.nanzbeatles.nanas.constants.CustomLogoColorKey]?.let { put("customLogoColor", it) }
+        }
+        root.put("themeSettings", themeObj)
+
+        // Include custom font selections & metadata (without font binaries so backups stay lightweight)
+        val fontBackup = com.nanzbeatles.nanas.font.CustomFontManager.exportBackupPayload(context)
+        val fontBackupJson = com.nanzbeatles.nanas.font.FontsourceParser.json.encodeToString(
+            com.nanzbeatles.nanas.font.FontBackupPayload.serializer(),
+            fontBackup,
+        )
+        root.put("fontSettings", JSONObject(fontBackupJson))
+
         // Capture live WebView cookies for allowlisted provider origins
         val webCookiesObj = JSONObject()
         runCatching {
@@ -445,6 +468,68 @@ object SessionBackupManager {
             if (discordToken != null) {
                 prefs[DiscordTokenKey] = discordToken
                 restoredDiscord = true
+            }
+
+            root.optJSONObject("themeSettings")?.let { themeObj ->
+                themeObj.optString("darkMode")?.takeIf { it.isNotBlank() }?.let {
+                    prefs[com.nanzbeatles.nanas.constants.DarkModeKey] = it
+                }
+                if (themeObj.has("softLightMode")) {
+                    prefs[com.nanzbeatles.nanas.constants.SoftLightModeKey] = themeObj.optBoolean("softLightMode", true)
+                }
+                if (themeObj.has("pureBlack")) {
+                    prefs[com.nanzbeatles.nanas.constants.PureBlackKey] = themeObj.optBoolean("pureBlack", true)
+                }
+                themeObj.optString("appVisualStyle")?.takeIf { it.isNotBlank() }?.let {
+                    prefs[com.nanzbeatles.nanas.constants.AppVisualStyleKey] = it
+                }
+                if (themeObj.has("selectedThemeColor")) {
+                    prefs[com.nanzbeatles.nanas.constants.SelectedThemeColorKey] = themeObj.optInt("selectedThemeColor")
+                }
+                if (themeObj.has("dynamicTheme")) {
+                    prefs[com.nanzbeatles.nanas.constants.DynamicThemeKey] = themeObj.optBoolean("dynamicTheme", false)
+                }
+                if (themeObj.has("useMaterialYou")) {
+                    prefs[com.nanzbeatles.nanas.constants.UseMaterialYouKey] = themeObj.optBoolean("useMaterialYou", false)
+                }
+                themeObj.optString("themePaletteStyle")?.takeIf { it.isNotBlank() }?.let {
+                    prefs[com.nanzbeatles.nanas.constants.ThemePaletteStyleKey] = it
+                }
+                themeObj.optString("logoColorMode")?.takeIf { it.isNotBlank() }?.let {
+                    prefs[com.nanzbeatles.nanas.constants.LogoColorModeKey] = it
+                }
+                if (themeObj.has("customLogoColor")) {
+                    prefs[com.nanzbeatles.nanas.constants.CustomLogoColorKey] = themeObj.optInt("customLogoColor")
+                }
+            }
+
+            root.optJSONObject("fontSettings")?.let { fontJsonObj ->
+                val payload = runCatching {
+                    com.nanzbeatles.nanas.font.FontsourceParser.json.decodeFromString(
+                        com.nanzbeatles.nanas.font.FontBackupPayload.serializer(),
+                        fontJsonObj.toString(),
+                    )
+                }.getOrNull()
+                if (payload != null) {
+                    prefs[com.nanzbeatles.nanas.constants.UiFontIdKey] = payload.uiFontId
+                    prefs[com.nanzbeatles.nanas.constants.SelectedFontKey] =
+                        if (com.nanzbeatles.nanas.font.BuiltInFontOption.isBuiltIn(payload.uiFontId)) payload.uiFontId else "CUSTOM"
+                    prefs[com.nanzbeatles.nanas.constants.DisplayFontIdKey] = payload.displayFontId
+                    prefs[com.nanzbeatles.nanas.constants.LyricsFontIdKey] = payload.lyricsFontId
+                    prefs[com.nanzbeatles.nanas.constants.ExporterFontIdKey] = payload.exporterFontId
+                    prefs[com.nanzbeatles.nanas.constants.FontScaleKey] = payload.fontScale
+                    prefs[com.nanzbeatles.nanas.constants.FontBoldnessKey] = payload.fontBoldness
+                    prefs[com.nanzbeatles.nanas.constants.LyricsLineSpacingKey] = payload.lyricsLineSpacing
+                    if (payload.referencedFonts.isNotEmpty()) {
+                        val refsJson = com.nanzbeatles.nanas.font.FontsourceParser.json.encodeToString(
+                            kotlinx.serialization.builtins.ListSerializer(
+                                com.nanzbeatles.nanas.font.FontBackupReference.serializer()
+                            ),
+                            payload.referencedFonts,
+                        )
+                        prefs[com.nanzbeatles.nanas.constants.PendingFontRestoreRefsKey] = refsJson
+                    }
+                }
             }
         }
 

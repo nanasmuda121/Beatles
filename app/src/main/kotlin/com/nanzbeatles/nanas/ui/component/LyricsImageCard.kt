@@ -312,8 +312,8 @@ fun LyricsImageCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(coverArtSize)
-                            .clip(RoundedCornerShape(3.dp))
-                            .border(1.dp, mainTextColor.copy(alpha = 0.16f), RoundedCornerShape(3.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, mainTextColor.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
                     )
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(
@@ -396,21 +396,12 @@ fun LyricsImageCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(secondaryColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.small_icon),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(16.dp),
-                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(backgroundSolidColor) // Try to use a contrasting color, fallback to solid bg color
-                        )
-                    }
+                    val badgeBg = if (darkBackground) Color(0xFF1E222B) else Color(0xFF151820)
+                    BeatlesLogoBadge(
+                        size = 24.dp,
+                        containerColor = badgeBg,
+                        logoTint = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.logoColor,
+                    )
 
                     Spacer(modifier = Modifier.width(8.dp))
 

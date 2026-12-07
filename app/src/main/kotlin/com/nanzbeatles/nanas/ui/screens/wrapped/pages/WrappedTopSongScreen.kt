@@ -84,7 +84,7 @@ fun WrappedTopSongScreen(topSong: SongWithStats?, isVisible: Boolean) {
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
                     ) {
                         Text(
-                            text = "★ #1 LAGU TERATAS ★",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("★ #1 TOP SONG ★", "★ #1 LAGU TERATAS ★"),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.4.sp
@@ -172,7 +172,13 @@ fun WrappedTopSongScreen(topSong: SongWithStats?, isVisible: Boolean) {
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
                     ) {
                         Text(
-                            text = stringResource(id = R.string.wrapped_top_song_listening_time, (topSong?.timeListened ?: 0L) / 60000L),
+                            text = stringResource(
+                                id = R.string.wrapped_top_song_listening_time,
+                                stringResource(
+                                    id = R.string.wrapped_album_listening_time_minutes,
+                                    ((topSong?.timeListened ?: 0L) / 60000L).toInt()
+                                )
+                            ),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,

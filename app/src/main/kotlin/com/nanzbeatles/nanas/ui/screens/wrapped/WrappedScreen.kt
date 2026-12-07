@@ -148,7 +148,8 @@ fun WrappedScreenContent(navController: NavController) {
     val audioService = LocalWrappedAudioService.current
     val state by manager.state.collectAsState()
     val isMuted = audioService?.isMuted?.collectAsState()?.value ?: false
-    val messagePair = remember(state.totalMinutes) {
+    val currentLang = com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag
+    val messagePair = remember(state.totalMinutes, currentLang) {
         WrappedRepository.getMessage(state.totalMinutes)
     }
 
@@ -392,7 +393,10 @@ fun WrappedScreenContent(navController: NavController) {
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
                     ) {
                         androidx.compose.material3.Text(
-                            text = "✦ RINGKASAN • ${pagerState.currentPage + 1} / ${screens.size} ✦",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "✦ RECAP • ${pagerState.currentPage + 1} / ${screens.size} ✦",
+                                "✦ RINGKASAN • ${pagerState.currentPage + 1} / ${screens.size} ✦"
+                            ),
                             color = Color.White,
                             style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -424,7 +428,10 @@ fun WrappedScreenContent(navController: NavController) {
                     border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
                 ) {
                     androidx.compose.material3.Text(
-                        text = "↑ Geser ke atas untuk lanjut",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "↑ Swipe up to continue",
+                            "↑ Geser ke atas untuk lanjut"
+                        ),
                         color = Color.White.copy(alpha = 0.7f),
                         style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)

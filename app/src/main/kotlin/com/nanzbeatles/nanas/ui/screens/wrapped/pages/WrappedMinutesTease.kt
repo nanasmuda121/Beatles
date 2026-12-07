@@ -56,7 +56,10 @@ fun WrappedMinutesTease(
             enter = fadeIn(tween(1000))
         ) {
             Text(
-                text = "Selama Bulan ${WrappedConstants.displayMonthYear}, Anda menghabiskan begitu banyak waktu menikmati musik...",
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "During ${WrappedConstants.displayMonthYear}, you spent so much time enjoying music...",
+                    "Selama Bulan ${WrappedConstants.displayMonthYear}, Anda menghabiskan begitu banyak waktu menikmati musik..."
+                ),
                 color = Color.White,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,

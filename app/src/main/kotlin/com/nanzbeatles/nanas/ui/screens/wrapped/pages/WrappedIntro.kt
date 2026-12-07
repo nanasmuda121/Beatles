@@ -105,7 +105,10 @@ fun WrappedIntro(onNext: () -> Unit) {
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
             ) {
                 Text(
-                    text = "✦ ${stringResource(R.string.wrapped_year, WrappedConstants.YEAR)} • EDISI SPESIAL ✦",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "✦ ${stringResource(R.string.wrapped_year, WrappedConstants.YEAR)} • SPECIAL EDITION ✦",
+                        "✦ ${stringResource(R.string.wrapped_year, WrappedConstants.YEAR)} • EDISI SPESIAL ✦"
+                    ),
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.5.sp
@@ -126,7 +129,10 @@ fun WrappedIntro(onNext: () -> Unit) {
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Ringkasan ${WrappedConstants.displayMonthYear}",
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "${WrappedConstants.displayMonthYear} Recap",
+                    "Ringkasan ${WrappedConstants.displayMonthYear}"
+                ),
                 fontFamily = bbh_bartle,
                 fontSize = 48.sp,
                 color = Color.White,
@@ -138,7 +144,11 @@ fun WrappedIntro(onNext: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("♪ Statistik Lengkap", "★ Top 5 Favorit", "✦ Kilas Balik").forEach { chip ->
+                listOf(
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("♪ Full Stats", "♪ Statistik Lengkap"),
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("★ Top 5 Favorites", "★ Top 5 Favorit"),
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("✦ Flashback", "✦ Kilas Balik")
+                ).forEach { chip ->
                     Surface(
                         shape = CircleShape,
                         color = Color.White.copy(alpha = 0.08f),

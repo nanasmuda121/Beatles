@@ -39,11 +39,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 data class ListenerLevelSpec(
     val level: Int,
-    val title: String,
+    val enTitle: String,
+    val idTitle: String,
     val xpThreshold: Int,
     val nextXpTarget: Int,
-    val subtitle: String,
+    val enSubtitle: String,
+    val idSubtitle: String,
 ) {
+    val title: String
+        get() = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(enTitle, idTitle)
+
+    val subtitle: String
+        get() = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(enSubtitle, idSubtitle)
+
     val drawableResId: Int
         get() = when (level) {
             1 -> R.drawable.level_1
@@ -60,12 +68,19 @@ data class ListenerLevelSpec(
         }
 }
 
-enum class SummaryPeriodFilter(val label: String) {
-    ALL("Semua"),
-    DAY("Hari"),
-    WEEK("Minggu"),
-    MONTH("Bulan"),
-    YEAR("Tahun"),
+enum class SummaryPeriodFilter(
+    private val enLabel: String,
+    private val idLabel: String,
+) {
+    ALL("All", "Semua"),
+    DAY("Day", "Hari"),
+    WEEK("Week", "Minggu"),
+    MONTH("Month", "Bulan"),
+    YEAR("Year", "Tahun"),
+    ;
+
+    val label: String
+        get() = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(enLabel, idLabel)
 }
 
 data class TopSongStatItem(
@@ -84,13 +99,51 @@ data class MonthlyRecordEntry(
 ) {
     val hoursInt: Int
         get() = (listeningSeconds / 3600L).toInt()
+
+    val localizedDisplayTitle: String
+        get() {
+            val parts = yearMonthKey.split("-")
+            if (parts.size == 2) {
+                val year = parts[0].toIntOrNull()
+                val month = parts[1].toIntOrNull()
+                if (year != null && month != null && month in 1..12) {
+                    val monthNamesId = arrayOf(
+                        "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+                        "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+                    )
+                    val monthNamesEn = arrayOf(
+                        "January", "February", "March", "April", "May", "June",
+                        "July", "August", "September", "October", "November", "December"
+                    )
+                    val mName = if (com.nanzbeatles.nanas.utils.AppLocaleManager.isIndonesianActive()) {
+                        monthNamesId[month - 1]
+                    } else {
+                        monthNamesEn[month - 1]
+                    }
+                    return "$mName $year"
+                }
+            }
+            return displayTitle
+        }
 }
 
 data class DailyRecordEntry(
     val epochDay: Long,
     val displayDate: String,
     val listeningSeconds: Long,
-)
+) {
+    val localizedDisplayDate: String
+        get() {
+            val todayEpoch = LocalDate.now().toEpochDay()
+            return when {
+                epochDay == todayEpoch || displayDate.equals("Hari Ini", ignoreCase = true) || displayDate.equals("Today", ignoreCase = true) ->
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Today", "Hari Ini")
+                epochDay == todayEpoch - 1L || displayDate.equals("Kemarin", ignoreCase = true) || displayDate.equals("Yesterday", ignoreCase = true) ->
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Yesterday", "Kemarin")
+                else -> displayDate
+            }
+        }
+}
 
 data class MusicJourneyState(
     val totalListeningSeconds: Long = 0L,
@@ -138,46 +191,52 @@ data class MusicJourneyState(
      */
     val dailyRecordCompactText: String
         get() {
-            if (dailyRecordSeconds <= 0L) return "0 Jam"
+            val hrsUnit = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Hrs", "Jam")
+            val minsUnit = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Min", "Menit")
+            if (dailyRecordSeconds <= 0L) return "0 $hrsUnit"
             if (dailyRecordSeconds < 3600L) {
                 val mins = (dailyRecordSeconds / 60L).coerceAtLeast(1L)
-                return "$mins Menit"
+                return "$mins $minsUnit"
             }
             val hours = dailyRecordSeconds / 3600.0
             val wholeHours = dailyRecordSeconds / 3600L
             val remMinutes = (dailyRecordSeconds % 3600L) / 60L
             return if (remMinutes == 0L) {
-                "$wholeHours Jam"
+                "$wholeHours $hrsUnit"
             } else {
-                String.format(Locale.US, "%.1f Jam", hours)
+                String.format(Locale.US, "%.1f %s", hours, hrsUnit)
             }
         }
 
     /**
-     * Full descriptive format (e.g., "0 Menit", "8 Jam 42 Menit", or "9 Jam").
+     * Full descriptive format (e.g., "0 Minutes", "8 Hours 42 Minutes", or "9 Hours").
      */
     val dailyRecordFullText: String
         get() {
-            if (dailyRecordSeconds <= 0L) return "0 Menit"
+            val hrsUnit = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Hours", "Jam")
+            val minsUnit = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Minutes", "Menit")
+            if (dailyRecordSeconds <= 0L) return "0 $minsUnit"
             val hours = dailyRecordSeconds / 3600L
             val minutes = ((dailyRecordSeconds % 3600L) / 60L).let {
                 if (hours == 0L && it == 0L) 1L else it
             }
             return when {
-                hours > 0L && minutes > 0L -> "$hours Jam $minutes Menit"
-                hours > 0L -> "$hours Jam"
-                else -> "$minutes Menit"
+                hours > 0L && minutes > 0L -> "$hours $hrsUnit $minutes $minsUnit"
+                hours > 0L -> "$hours $hrsUnit"
+                else -> "$minutes $minsUnit"
             }
         }
 
     val monthlyRecordHoursText: String
         get() {
-            if (monthlyRecordSeconds <= 0L) return "0 Jam"
+            val hrsUnit = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Hrs", "Jam")
+            val minsUnit = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Min", "Menit")
+            if (monthlyRecordSeconds <= 0L) return "0 $hrsUnit"
             if (monthlyRecordSeconds < 3600L) {
                 val mins = (monthlyRecordSeconds / 60L).coerceAtLeast(1L)
-                return "$mins Menit"
+                return "$mins $minsUnit"
             }
-            return "${monthlyRecordSeconds / 3600L} Jam"
+            return "${monthlyRecordSeconds / 3600L} $hrsUnit"
         }
 
     fun summaryForPeriod(period: SummaryPeriodFilter): Pair<Long, Int> {
@@ -225,29 +284,109 @@ object MusicJourneyManager {
     }
 
     /**
-     * Exact 10-Level system specified by the user:
-     * Level 1: Pendengar Pemula (0 XP)
-     * Level 2: Penikmat Musik (500 XP)
-     * Level 3: Pendengar Aktif (1.000 XP)
-     * Level 4: Pecinta Musik (1.750 XP)
-     * Level 5: Pendengar Setia (2.500 XP)
-     * Level 6: Musik Enthusiast (3.500 XP)
-     * Level 7: Pendengar Hebat (5.000 XP)
-     * Level 8: Master Musik (7.500 XP)
-     * Level 9: Legenda Musik (10.000 XP)
-     * Level 10: Ikon Musik (15.000+ XP)
+     * Exact 10-Level system with bilingual English & Indonesian titles/subtitles:
+     * Level 1: Beginner Listener / Pendengar Pemula (0 XP)
+     * Level 2: Music Enjoyer / Penikmat Musik (500 XP)
+     * Level 3: Active Listener / Pendengar Aktif (1.000 XP)
+     * Level 4: Music Lover / Pecinta Musik (1.750 XP)
+     * Level 5: Loyal Listener / Pendengar Setia (2.500 XP)
+     * Level 6: Music Enthusiast / Musik Enthusiast (3.500 XP)
+     * Level 7: Great Listener / Pendengar Hebat (5.000 XP)
+     * Level 8: Music Master / Master Musik (7.500 XP)
+     * Level 9: Music Legend / Legenda Musik (10.000 XP)
+     * Level 10: Music Icon / Ikon Musik (15.000+ XP)
      */
     val allLevels: List<ListenerLevelSpec> = listOf(
-        ListenerLevelSpec(1, "Pendengar Pemula", 0, 500, "Perjalanan musikmu baru dimulai!"),
-        ListenerLevelSpec(2, "Penikmat Musik", 500, 1_000, "Mulai menemukan ritme harianmu!"),
-        ListenerLevelSpec(3, "Pendengar Aktif", 1_000, 1_750, "Musik selalu menemani aktivitasmu!"),
-        ListenerLevelSpec(4, "Pecinta Musik", 1_750, 2_500, "Playlist favoritmu tak pernah berhenti!"),
-        ListenerLevelSpec(5, "Pendengar Setia", 2_500, 3_500, "Setia bersama alunan nada setiap hari!"),
-        ListenerLevelSpec(6, "Musik Enthusiast", 3_500, 5_000, "Telingamu peka akan karya terbaik!"),
-        ListenerLevelSpec(7, "Pendengar Hebat", 5_000, 7_500, "Musik adalah hidupmu!"),
-        ListenerLevelSpec(8, "Master Musik", 7_500, 10_000, "Penguasa segala genre dan suasana!"),
-        ListenerLevelSpec(9, "Legenda Musik", 10_000, 15_000, "Dedikasi mendengarkan yang legendaris!"),
-        ListenerLevelSpec(10, "Ikon Musik", 15_000, 15_000, "Puncak tertinggi pencinta musik sejati!"),
+        ListenerLevelSpec(
+            level = 1,
+            enTitle = "Beginner Listener",
+            idTitle = "Pendengar Pemula",
+            xpThreshold = 0,
+            nextXpTarget = 500,
+            enSubtitle = "Your music journey is just beginning!",
+            idSubtitle = "Perjalanan musikmu baru dimulai!",
+        ),
+        ListenerLevelSpec(
+            level = 2,
+            enTitle = "Music Enjoyer",
+            idTitle = "Penikmat Musik",
+            xpThreshold = 500,
+            nextXpTarget = 1_000,
+            enSubtitle = "Starting to find your daily rhythm!",
+            idSubtitle = "Mulai menemukan ritme harianmu!",
+        ),
+        ListenerLevelSpec(
+            level = 3,
+            enTitle = "Active Listener",
+            idTitle = "Pendengar Aktif",
+            xpThreshold = 1_000,
+            nextXpTarget = 1_750,
+            enSubtitle = "Music always accompanies your day!",
+            idSubtitle = "Musik selalu menemani aktivitasmu!",
+        ),
+        ListenerLevelSpec(
+            level = 4,
+            enTitle = "Music Lover",
+            idTitle = "Pecinta Musik",
+            xpThreshold = 1_750,
+            nextXpTarget = 2_500,
+            enSubtitle = "Your favorite playlists never stop!",
+            idSubtitle = "Playlist favoritmu tak pernah berhenti!",
+        ),
+        ListenerLevelSpec(
+            level = 5,
+            enTitle = "Loyal Listener",
+            idTitle = "Pendengar Setia",
+            xpThreshold = 2_500,
+            nextXpTarget = 3_500,
+            enSubtitle = "Faithful to melodies every single day!",
+            idSubtitle = "Setia bersama alunan nada setiap hari!",
+        ),
+        ListenerLevelSpec(
+            level = 6,
+            enTitle = "Music Enthusiast",
+            idTitle = "Musik Enthusiast",
+            xpThreshold = 3_500,
+            nextXpTarget = 5_000,
+            enSubtitle = "Your ears are tuned to the finest tracks!",
+            idSubtitle = "Telingamu peka akan karya terbaik!",
+        ),
+        ListenerLevelSpec(
+            level = 7,
+            enTitle = "Great Listener",
+            idTitle = "Pendengar Hebat",
+            xpThreshold = 5_000,
+            nextXpTarget = 7_500,
+            enSubtitle = "Music is your life!",
+            idSubtitle = "Musik adalah hidupmu!",
+        ),
+        ListenerLevelSpec(
+            level = 8,
+            enTitle = "Music Master",
+            idTitle = "Master Musik",
+            xpThreshold = 7_500,
+            nextXpTarget = 10_000,
+            enSubtitle = "Master of every genre and mood!",
+            idSubtitle = "Penguasa segala genre dan suasana!",
+        ),
+        ListenerLevelSpec(
+            level = 9,
+            enTitle = "Music Legend",
+            idTitle = "Legenda Musik",
+            xpThreshold = 10_000,
+            nextXpTarget = 15_000,
+            enSubtitle = "Legendary listening dedication!",
+            idSubtitle = "Dedikasi mendengarkan yang legendaris!",
+        ),
+        ListenerLevelSpec(
+            level = 10,
+            enTitle = "Music Icon",
+            idTitle = "Ikon Musik",
+            xpThreshold = 15_000,
+            nextXpTarget = 15_000,
+            enSubtitle = "The ultimate peak of a true music lover!",
+            idSubtitle = "Puncak tertinggi pencinta musik sejati!",
+        ),
     )
 
     fun resolveLevelSpec(xp: Int, explicitLevel: Int? = null): ListenerLevelSpec {

@@ -396,7 +396,7 @@ fun ArtistScreen(
                             ) {
                                 // Artist Name
                                 Text(
-                                    text = artistName ?: "Tidak Diketahui",
+                                    text = artistName ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Unknown", "Tidak Diketahui"),
                                     style = MaterialTheme.typography.headlineLarge,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -410,7 +410,7 @@ fun ArtistScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    // Subscribe Button
+                                    // Subscribe Button (48.dp touch target)
                                     OutlinedButton(
                                         onClick = {
                                             database.transaction {
@@ -438,12 +438,13 @@ fun ArtistScreen(
                                                 Color.Transparent
                                         ),
                                         shape = RoundedCornerShape(50),
-                                        modifier = Modifier.height(40.dp)
+                                        modifier = Modifier.height(48.dp)
                                     ) {
                                         val isSubscribed = libraryArtist?.artist?.bookmarkedAt != null
                                         Text(
                                             text = stringResource(if (isSubscribed) R.string.subscribed else R.string.subscribe),
                                             fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = if (!isSubscribed) MaterialTheme.colorScheme.error else LocalContentColor.current
                                         )
                                     }
@@ -451,10 +452,10 @@ fun ArtistScreen(
                                     Spacer(modifier = Modifier.weight(1f))
 
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        // Radio Button
+                                        // Radio Button (48.dp touch target)
                                         if (!showLocal && !isGuest) {
                                             artistPage?.artist?.radioEndpoint?.let { radioEndpoint ->
                                                 OutlinedButton(
@@ -462,7 +463,7 @@ fun ArtistScreen(
                                                         playerConnection.playQueue(YouTubeQueue(radioEndpoint))
                                                     },
                                                     shape = RoundedCornerShape(50),
-                                                    modifier = Modifier.height(40.dp)
+                                                    modifier = Modifier.height(48.dp)
                                                 ) {
                                                     Icon(
                                                         painter = painterResource(R.drawable.radio),
@@ -472,7 +473,8 @@ fun ArtistScreen(
                                                     Spacer(modifier = Modifier.width(8.dp))
                                                     Text(
                                                         text = stringResource(R.string.radio),
-                                                        fontSize = 14.sp
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.SemiBold
                                                     )
                                                 }
                                             }
@@ -507,7 +509,7 @@ fun ArtistScreen(
                                                     if (shuffledSongs.isNotEmpty()) {
                                                         playerConnection.playQueue(
                                                             ListQueue(
-                                                                title = libraryArtist?.artist?.name ?: "Artis Tidak Diketahui",
+                                                                title = libraryArtist?.artist?.name ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Unknown Artist", "Artis Tidak Diketahui"),
                                                                 items = shuffledSongs.map { it.toMediaItem() }
                                                             )
                                                         )
@@ -1009,7 +1011,7 @@ fun ArtistScreen(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.play),
-                            contentDescription = "Putar Semua",
+                            contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Play All", "Putar Semua"),
                         )
                     }
                 } else {
@@ -1019,7 +1021,7 @@ fun ArtistScreen(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.play),
-                            contentDescription = "Putar Semua",
+                            contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Play All", "Putar Semua"),
                             modifier = Modifier.size(32.dp)
                         )
                     }
@@ -1076,7 +1078,7 @@ fun ArtistScreen(
                     if (channelId != null) {
                         com.nanzbeatles.nanas.utils.ShareLinks.copyText(
                             context,
-                            "Tautan Artis",
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Artist Link", "Tautan Artis"),
                             com.nanzbeatles.nanas.utils.ShareLinks.artistUrl(channelId)
                         )
                     }

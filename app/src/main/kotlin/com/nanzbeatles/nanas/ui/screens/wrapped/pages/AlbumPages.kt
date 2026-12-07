@@ -161,7 +161,7 @@ fun WrappedTopAlbumScreen(topAlbum: Album?, isVisible: Boolean) {
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
                     ) {
                         Text(
-                            text = "★ #1 ALBUM TERATAS ★",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("★ #1 TOP ALBUM ★", "★ #1 ALBUM TERATAS ★"),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.4.sp

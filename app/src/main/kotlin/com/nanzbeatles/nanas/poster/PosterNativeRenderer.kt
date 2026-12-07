@@ -66,9 +66,11 @@ class PosterNativeRenderer(
 ) {
     private val cw = width.toFloat()
     private val ch = height.toFloat()
-    private val appLogoBitmap: Bitmap? = runCatching {
-        ContextCompat.getDrawable(context, R.drawable.app_logo)?.toBitmap(128, 128, Bitmap.Config.ARGB_8888)
-    }.getOrNull()
+    private val appLogoBitmap: Bitmap? = com.nanzbeatles.nanas.ui.component.loadTintedBeatlesLogoBitmap(
+        context = context,
+        sizePx = 128,
+        backgroundForContrast = androidx.compose.ui.graphics.Color(0xFF0A1622),
+    )
 
     private val stickerBitmaps = HashMap<Int, Bitmap?>()
     private val preRenderedCards = HashMap<Int, Bitmap>()
@@ -942,7 +944,7 @@ class PosterNativeRenderer(
             val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(230, 255, 255, 255)
                 textSize = wf * 0.042f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
                 setShadowLayer(3f, 0f, 1.5f, Color.argb(90, 0, 0, 0))
             }
             val fm = brandPaint.fontMetrics
@@ -1001,7 +1003,7 @@ class PosterNativeRenderer(
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = wf * (if (isGlass) 0.068f else 0.065f)
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
             setShadowLayer(5f, 0f, 2f, Color.argb(128, 0, 0, 0))
         }
         val titleText = TextUtils.ellipsize(card.song.title, titlePaint, textMaxW, TextUtils.TruncateAt.END).toString()
@@ -1011,7 +1013,7 @@ class PosterNativeRenderer(
         val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(208, 255, 255, 255)
             textSize = wf * 0.044f
-            typeface = Typeface.DEFAULT
+            typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 400)
             setShadowLayer(4f, 0f, 1.5f, Color.argb(102, 0, 0, 0))
         }
         val artistText = TextUtils.ellipsize(card.song.artist, artistPaint, textMaxW, TextUtils.TruncateAt.END).toString()
@@ -1199,7 +1201,7 @@ class PosterNativeRenderer(
             val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 textSize = cw * 0.048f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
                 setShadowLayer(8f, 0f, 3f, Color.argb(166, 0, 0, 0))
             }
             val textW = textPaint.measureText("Beatles")

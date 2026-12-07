@@ -149,6 +149,8 @@ fun SearchScreen(
         }
     }
 
+    val activeLangTag = com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag
+
     Scaffold(
         topBar = {
             Column(
@@ -157,7 +159,7 @@ fun SearchScreen(
                     .background(Color.Transparent)
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -169,10 +171,10 @@ fun SearchScreen(
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontWeight = FontWeight.ExtraBold
                         ),
-                        color = if (isDark) Color.White else Color.Black
+                        color = MaterialTheme.colorScheme.onBackground
                     )
 
-                    // Segmented Online / Library 3D Liquid Glass V2 Pill
+                    // Segmented Online / Library Pill
                     Row(
                         modifier = Modifier
                             .frostedGlassSurface(shape = CircleShape, isHighlighted = true)
@@ -181,7 +183,7 @@ fun SearchScreen(
                     ) {
                         listOf(
                             SearchSource.ONLINE to "Online",
-                            SearchSource.LOCAL to "Pustaka"
+                            SearchSource.LOCAL to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Library", "Pustaka")
                         ).forEach { (source, label) ->
                             val selected = searchSource == source
                             val defaultTabColor = if (selected) {
@@ -213,13 +215,13 @@ fun SearchScreen(
                                         }
                                     )
                                     .clickable { searchSource = source }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = label,
                                     color = tabColor,
-                                    fontSize = 12.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
                                 )
                             }
@@ -237,17 +239,16 @@ fun SearchScreen(
                         .crystalLiquidGlassSurface(shape = CircleShape, isHighlighted = true),
                     contentAlignment = Alignment.CenterStart
                 ) {
-
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 16.dp),
+                            .padding(start = 16.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.search),
                             contentDescription = null,
-                            tint = if (isDark) Color(0xFF9E9E9E) else Color(0xFF5A5A60),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
 
@@ -260,11 +261,11 @@ fun SearchScreen(
                                 .weight(1f)
                                 .focusRequester(focusRequester),
                             textStyle = TextStyle(
-                                color = if (isDark) Color.White else Color.Black,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
                             ),
-                            cursorBrush = SolidColor(if (isDark) Color.White else Color.Black),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             singleLine = true,
                             decorationBox = { innerTextField ->
                                 if (query.text.isEmpty()) {
@@ -276,7 +277,7 @@ fun SearchScreen(
                                             }
                                         ),
                                         style = TextStyle(
-                                            color = if (isDark) Color(0xFF7E7E85) else Color(0xFF6E6E75),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Normal
                                         )
@@ -295,25 +296,18 @@ fun SearchScreen(
                         if (query.text.isNotEmpty()) {
                             IconButton(
                                 onClick = { query = TextFieldValue("") },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.close),
-                                    contentDescription = null,
-                                    tint = if (isDark) Color.White else Color.Black,
+                                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Clear search", "Bersihkan pencarian"),
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.07f)
-                )
             }
         },
         containerColor = Color.Transparent

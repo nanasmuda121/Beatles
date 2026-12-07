@@ -182,12 +182,21 @@ object LyricsProviderSwitchState {
                     withContext(Dispatchers.Main) {
                         val msg = if (fetched.lyrics != LyricsEntity.LYRICS_NOT_FOUND) {
                             if (fetched.provider.equals(registryName, ignoreCase = true)) {
-                                "Penyedia lirik diganti ke $displayName"
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Lyrics provider switched to $displayName",
+                                    "Penyedia lirik diganti ke $displayName"
+                                )
                             } else {
-                                "Tidak ada di $displayName, memuat dari ${fetched.provider}"
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Not found on $displayName, loaded from ${fetched.provider}",
+                                    "Tidak ada di $displayName, memuat dari ${fetched.provider}"
+                                )
                             }
                         } else {
-                            "Lirik tidak ditemukan di $displayName"
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Lyrics not found on $displayName",
+                                "Lirik tidak ditemukan di $displayName"
+                            )
                         }
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
@@ -196,7 +205,10 @@ object LyricsProviderSwitchState {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(
                         context,
-                        "Penyedia lirik utama diatur ke $displayName",
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Primary lyrics provider set to $displayName",
+                            "Penyedia lirik utama diatur ke $displayName"
+                        ),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -206,7 +218,10 @@ object LyricsProviderSwitchState {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(
                         context,
-                        "Gagal memuat lirik dari $displayName",
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Failed to load lyrics from $displayName",
+                            "Gagal memuat lirik dari $displayName"
+                        ),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -231,7 +246,8 @@ fun LyricsProviderQuickPill(
     modifier: Modifier = Modifier,
 ) {
     val label = when {
-        isSwitching && !switchingToName.isNullOrBlank() -> "Memuat $switchingToName..."
+        isSwitching && !switchingToName.isNullOrBlank() ->
+            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Loading $switchingToName...", "Memuat $switchingToName...")
         !activeProviderName.isNullOrBlank() &&
             activeProviderName != "Unknown" &&
             activeProviderName != "Manual" -> activeProviderName
@@ -281,7 +297,7 @@ fun LyricsProviderQuickPill(
 
         Icon(
             painter = painterResource(R.drawable.expand_more),
-            contentDescription = "Ganti Penyedia Lirik",
+            contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Switch Lyrics Provider", "Ganti Penyedia Lirik"),
             tint = fgColor.copy(alpha = 0.75f),
             modifier = Modifier.size(14.dp)
         )
@@ -309,13 +325,16 @@ fun LyricsProviderSwitcherDialog(
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "Pilih Penyedia Lirik",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Choose Lyrics Provider", "Pilih Penyedia Lirik"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Langsung ganti lirik secara instan tanpa hapus cache",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Switch lyrics instantly without clearing cache",
+                        "Langsung ganti lirik secara instan tanpa hapus cache"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -323,7 +342,7 @@ fun LyricsProviderSwitcherDialog(
         },
         buttons = {
             TextButton(onClick = onDismiss) {
-                Text("Tutup")
+                Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"))
             }
         }
     ) {
@@ -385,7 +404,7 @@ fun LyricsProviderSwitcherDialog(
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = "UTAMA",
+                                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("PRIMARY", "UTAMA"),
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = MaterialTheme.colorScheme.primary
@@ -401,7 +420,7 @@ fun LyricsProviderSwitcherDialog(
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = "Aktif",
+                                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active", "Aktif"),
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.tertiary

@@ -270,7 +270,12 @@ fun HomeScreen(
         if (wrappedDismissed) {
             viewModel.markWrappedAsSeen()
             scope.launch {
-                snackbarHostState.showSnackbar("Ditemukan di Pengaturan > Konten")
+                snackbarHostState.showSnackbar(
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Found in Settings > Content",
+                        "Ditemukan di Pengaturan > Konten"
+                    )
+                )
             }
             backStackEntry?.savedStateHandle?.set("wrapped_seen", false) // Reset the value
         }
@@ -632,14 +637,21 @@ fun HomeScreen(
 
         val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
-        val greetingText = remember {
-            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-            when (hour) {
-                in 4..10 -> "Selamat pagi"
-                in 11..14 -> "Selamat siang"
-                in 15..17 -> "Selamat sore"
-                else -> "Selamat malam"
+        val currentLangTag = com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag
+        var lastFetchedLangTag by remember { mutableStateOf(currentLangTag) }
+        LaunchedEffect(currentLangTag) {
+            if (currentLangTag != lastFetchedLangTag) {
+                lastFetchedLangTag = currentLangTag
+                viewModel.refresh()
             }
+        }
+
+        val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+        val greetingText = when (hour) {
+            in 4..10 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Good morning", "Selamat pagi")
+            in 11..14 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Good afternoon", "Selamat siang")
+            in 15..17 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Good afternoon", "Selamat sore")
+            else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Good evening", "Selamat malam")
         }
         var fallbackMoodChip by remember { mutableStateOf<String?>(null) }
 
@@ -856,7 +868,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .padding(top = 4.dp, bottom = 12.dp)
+                            .padding(top = 12.dp, bottom = 12.dp)
                             .animateItem()
                     ) {
                         if (isEditorial) {
@@ -895,7 +907,7 @@ fun HomeScreen(
                         Text(
                             text = greetingText,
                             style = MaterialTheme.typography.headlineSmall.copy(
-                                fontSize = if (isEditorial) 25.sp else 22.sp,
+                                fontSize = if (isEditorial) 25.sp else 24.sp,
                                 fontWeight = if (isEditorial) FontWeight.ExtraBold else FontWeight.Bold,
                                 letterSpacing = if (isEditorial) (-0.6).sp else (-0.3).sp
                             ),
@@ -911,21 +923,21 @@ fun HomeScreen(
                         val cardBg = if (isEditorial) {
                             if (isDark) Color(0xFF121216) else Color(0xFFF3EFE7)
                         } else {
-                            if (isDark) Color(0xFF15161A) else Color(0xFFF2F3F7)
+                            MaterialTheme.colorScheme.surfaceContainerLow
                         }
                         val cardBorder = if (isEditorial) {
-                            if (isDark) Color(0xFFF5F2EB).copy(alpha = 0.18f) else Color(0xFF111111).copy(alpha = 0.18f)
+                            if (isDark) Color(0xFFF5F2EB).copy(alpha = 0.16f) else Color(0xFF111111).copy(alpha = 0.16f)
                         } else {
-                            if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.06f)
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
                         }
                         val textColor = MaterialTheme.colorScheme.onSurface
-                        val cornerDp = if (isEditorial) 6.dp else 10.dp
+                        val cornerDp = if (isEditorial) 6.dp else 12.dp
 
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
-                                .padding(bottom = 8.dp)
+                                .padding(bottom = 12.dp)
                                 .animateItem(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -943,9 +955,9 @@ fun HomeScreen(
                                                 .clip(cardShape)
                                                 .background(cardBg, cardShape)
                                                 .border(
-                                                    width = if (entry.isActive) 1.4.dp else if (isEditorial) 1.dp else 0.8.dp,
+                                                    width = if (entry.isActive) 1.5.dp else if (isEditorial) 1.dp else 0.5.dp,
                                                     color = if (entry.isActive) {
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                                                        MaterialTheme.colorScheme.primary
                                                     } else {
                                                         cardBorder
                                                     },
@@ -961,9 +973,7 @@ fun HomeScreen(
                                                 modifier = Modifier
                                                     .size(56.dp)
                                                     .clip(RoundedCornerShape(topStart = cornerDp, bottomStart = cornerDp))
-                                                    .background(
-                                                        if (isDark) Color(0xFF202228) else Color(0xFFE2E4EC)
-                                                    ),
+                                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 if (!entry.thumbnailUrl.isNullOrBlank()) {
@@ -987,13 +997,13 @@ fun HomeScreen(
                                                 text = entry.title,
                                                 color = textColor,
                                                 fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                lineHeight = 15.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                lineHeight = 16.sp,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .padding(horizontal = 10.dp)
+                                                    .padding(horizontal = 12.dp)
                                             )
                                         }
                                     }
@@ -1006,7 +1016,7 @@ fun HomeScreen(
                     }
                 }
 
-                // 3. Daily Music Listening Flame Streak Card ("1 hari berturut-turut" / "Percikan")
+                // 3. Daily Music Listening Flame Streak Card
                 item(key = "home_streak_card") {
                     HomeStreakCard(
                         modifier = Modifier.animateItem()
@@ -1023,19 +1033,17 @@ fun HomeScreen(
                             onValueUpdate = { viewModel.toggleChip(it) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 4.dp)
+                                .padding(top = 8.dp, bottom = 4.dp)
                                 .animateItem()
                         )
                     } else {
-                        val defaultMoodChips = remember {
-                            listOf(
-                                "Bersantai" to "Bersantai",
-                                "Senang" to "Senang",
-                                "Mengisi energi" to "Mengisi energi",
-                                "Perjalanan" to "Perjalanan",
-                                "Fokus" to "Fokus"
-                            )
-                        }
+                        val defaultMoodChips = listOf(
+                            "Bersantai" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Relax", "Bersantai"),
+                            "Senang" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Happy", "Senang"),
+                            "Mengisi energi" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Energize", "Mengisi energi"),
+                            "Perjalanan" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Commute", "Perjalanan"),
+                            "Fokus" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Focus", "Fokus")
+                        )
                         ChipsRow(
                             chips = defaultMoodChips,
                             currentValue = fallbackMoodChip,
@@ -1044,7 +1052,7 @@ fun HomeScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 4.dp)
+                                .padding(top = 8.dp, bottom = 4.dp)
                                 .animateItem()
                         )
                     }
@@ -1211,7 +1219,7 @@ fun HomeScreen(
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Buka Ringkasan")
+                                            Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Open Recap", "Buka Ringkasan"))
                                         }
                                     }
                                 } else {
@@ -2246,7 +2254,7 @@ fun CommunityPlaylistCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = item.playlist.author?.name ?: "Tidak Diketahui",
+                        text = item.playlist.author?.name ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Unknown", "Tidak Diketahui"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.secondary,
                         maxLines = 1,
@@ -2254,7 +2262,7 @@ fun CommunityPlaylistCard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = item.playlist.songCountText ?: "${item.songs.size} lagu",
+                        text = item.playlist.songCountText ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized("${item.songs.size} songs", "${item.songs.size} lagu"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary,
                     )

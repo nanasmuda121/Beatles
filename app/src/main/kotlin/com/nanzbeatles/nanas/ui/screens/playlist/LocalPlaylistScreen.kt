@@ -1000,20 +1000,20 @@ fun LocalPlaylistHeader(
                 )
             }
         }
-        // Playlist Thumbnail(s) - Large centered with shadow
+        // Playlist Thumbnail(s) - Large centered with balanced shadow
         Box(
-            modifier = Modifier.padding(top = 8.dp, bottom = 20.dp)
+            modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
         ) {
             when (playlist.thumbnails.size) {
                 0 -> Surface(
                     modifier = Modifier
-                        .size(240.dp)
+                        .size(220.dp)
                         .shadow(
                             elevation = 16.dp,
-                            shape = RoundedCornerShape(3.dp)
+                            shape = RoundedCornerShape(18.dp)
                         ),
-                    shape = RoundedCornerShape(3.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -1022,7 +1022,7 @@ fun LocalPlaylistHeader(
                         Icon(
                             painter = painterResource(R.drawable.queue_music),
                             contentDescription = null,
-                            modifier = Modifier.size(80.dp),
+                            modifier = Modifier.size(72.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1030,17 +1030,17 @@ fun LocalPlaylistHeader(
                 1 -> {
                     Surface(
                         modifier = Modifier
-                            .size(240.dp)
+                            .size(220.dp)
                             .shadow(
-                                elevation = 24.dp,
-                                shape = RoundedCornerShape(3.dp),
-                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                                elevation = 16.dp,
+                                shape = RoundedCornerShape(18.dp),
+                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                             ),
-                        shape = RoundedCornerShape(3.dp)
+                        shape = RoundedCornerShape(18.dp)
                     ) {
                         AsyncImage(
                             model = overrideThumbnail.value ?: playlist.thumbnails[0],
-                            contentDescription = null,
+                            contentDescription = playlist.playlist.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -1094,13 +1094,13 @@ fun LocalPlaylistHeader(
                 else -> {
                     Surface(
                         modifier = Modifier
-                            .size(240.dp)
+                            .size(220.dp)
                             .shadow(
-                                elevation = 24.dp,
-                                shape = RoundedCornerShape(3.dp),
-                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                                elevation = 16.dp,
+                                shape = RoundedCornerShape(18.dp),
+                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                             ),
-                        shape = RoundedCornerShape(3.dp)
+                        shape = RoundedCornerShape(18.dp)
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             listOf(
@@ -1115,7 +1115,7 @@ fun LocalPlaylistHeader(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .align(alignment)
-                                        .size(120.dp)
+                                        .size(110.dp)
                                 )
                             }
                         }
@@ -1177,10 +1177,10 @@ fun LocalPlaylistHeader(
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 32.dp)
+            modifier = Modifier.padding(horizontal = 24.dp)
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         // Metadata - Song Count • Duration
         val songCount = if (playlist.songCount == 0 && playlist.playlist.remoteSongCount != null) {
@@ -1197,10 +1197,10 @@ fun LocalPlaylistHeader(
                 }
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
         // Action Buttons Row
         Row(
@@ -1210,7 +1210,7 @@ fun LocalPlaylistHeader(
             horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Shuffle Button - Smaller secondary button
+            // Shuffle Button - Secondary 48dp button
             Surface(
                 onClick = {
                     playerConnection.playQueue(
@@ -1221,7 +1221,7 @@ fun LocalPlaylistHeader(
                     )
                 },
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(
@@ -1231,12 +1231,12 @@ fun LocalPlaylistHeader(
                     Icon(
                         painter = painterResource(R.drawable.shuffle),
                         contentDescription = stringResource(R.string.shuffle),
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            // Play Button - Larger primary circular button
+            // Play Button - Primary 64dp circular button
             Surface(
                 onClick = {
                     playerConnection.playQueue(
@@ -1248,7 +1248,7 @@ fun LocalPlaylistHeader(
                 },
                 color = MaterialTheme.colorScheme.primary,
                 shape = CircleShape,
-                modifier = Modifier.size(72.dp)
+                modifier = Modifier.size(64.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -1258,12 +1258,12 @@ fun LocalPlaylistHeader(
                         painter = painterResource(R.drawable.play),
                         contentDescription = stringResource(R.string.play),
                         tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     )
                 }
             }
 
-            // Menu Button - Smaller secondary button
+            // Menu Button - Secondary 48dp button
             Surface(
                 onClick = {
                     menuState.show {
@@ -1339,7 +1339,7 @@ fun LocalPlaylistHeader(
                     }
                 },
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(
@@ -1348,8 +1348,8 @@ fun LocalPlaylistHeader(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.more_vert),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp)
+                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("More options", "Opsi lainnya"),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }

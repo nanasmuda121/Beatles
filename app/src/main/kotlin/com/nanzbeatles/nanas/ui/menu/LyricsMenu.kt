@@ -118,16 +118,22 @@ fun LyricsMenu(
                 LyricsTranslationHelper.clearCache()
                 LyricsTranslationHelper.triggerManualTranslation()
             },
-            title = "Penyedia Terjemahan Lirik",
+            title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Lyrics Translation Provider", "Penyedia Terjemahan Lirik"),
             current = lyricsTranslationProvider,
             values = translationProviders,
             valueText = { provider ->
                 when (provider) {
-                    "Auto" -> "Otomatis (Multi-Provider Fallback - Rekomendasi)"
+                    "Auto" -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Automatic (Multi-Provider Fallback - Recommended)",
+                        "Otomatis (Multi-Provider Fallback - Rekomendasi)"
+                    )
                     "Google" -> "Google Translate (translate.googleapis.com)"
                     "Google (Clients5)" -> "Google Translate (Mirror clients5)"
                     "MyMemory" -> "MyMemory Translate API"
-                    "AI Kustom" -> "Model AI Kustom (OpenRouter / LLM)"
+                    "AI Kustom" -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Custom AI Model (OpenRouter / LLM)",
+                        "Model AI Kustom (OpenRouter / LLM)"
+                    )
                     else -> provider
                 }
             }
@@ -509,13 +515,22 @@ fun LyricsMenu(
                 items = buildList {
                     add(
                         Material3MenuItemData(
-                            title = { Text("Ganti Penyedia Lirik") },
+                            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Switch Lyrics Provider", "Ganti Penyedia Lirik")) },
                             description = {
                                 val activeLoaded = lyricsProvider()?.provider?.takeIf { it != "Unknown" }
                                 val prefName = com.nanzbeatles.nanas.lyrics.LyricsHelper.displayNameOf(preferredLyricsProvider)
                                 Text(
-                                    if (activeLoaded != null) "Utama: $prefName • Aktif: $activeLoaded"
-                                    else "Utama: $prefName (Tanpa hapus cache)"
+                                    if (activeLoaded != null) {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Primary: $prefName • Active: $activeLoaded",
+                                            "Utama: $prefName • Aktif: $activeLoaded"
+                                        )
+                                    } else {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Primary: $prefName (Without clearing cache)",
+                                            "Utama: $prefName (Tanpa hapus cache)"
+                                        )
+                                    }
                                 )
                             },
                             icon = {
@@ -532,7 +547,7 @@ fun LyricsMenu(
 
                     add(
                         Material3MenuItemData(
-                            title = { Text("Buat Video Lirik") },
+                            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Create Lyric Video", "Buat Video Lirik")) },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.movie),
@@ -547,11 +562,17 @@ fun LyricsMenu(
 
                     add(
                         Material3MenuItemData(
-                            title = { Text("Terjemahan Lirik Otomatis") },
+                            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Auto-Translate Lyrics", "Terjemahan Lirik Otomatis")) },
                             description = {
                                 Text(
-                                    if (openRouterApiKey.isNotBlank()) "Menggunakan API Key AI Kustom"
-                                    else "Penyedia: $lyricsTranslationProvider"
+                                    if (openRouterApiKey.isNotBlank()) {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Using Custom AI API Key", "Menggunakan API Key AI Kustom")
+                                    } else {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Provider: $lyricsTranslationProvider",
+                                            "Penyedia: $lyricsTranslationProvider"
+                                        )
+                                    }
                                 )
                             },
                             icon = {
@@ -574,15 +595,21 @@ fun LyricsMenu(
 
                     add(
                         Material3MenuItemData(
-                            title = { Text("Penyedia Terjemahan") },
+                            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Translation Provider", "Penyedia Terjemahan")) },
                             description = {
                                 Text(
                                     when (lyricsTranslationProvider) {
-                                        "Auto" -> "Otomatis (Multi-Provider Fallback)"
+                                        "Auto" -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Automatic (Multi-Provider Fallback)",
+                                            "Otomatis (Multi-Provider Fallback)"
+                                        )
                                         "Google" -> "Google Translate"
                                         "Google (Clients5)" -> "Google Translate (Mirror clients5)"
                                         "MyMemory" -> "MyMemory Translate API"
-                                        "AI Kustom" -> "Model AI Kustom (${if (openRouterApiKey.isNotBlank()) "Aktif" else "Kunci Kosong"})"
+                                        "AI Kustom" -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Custom AI Model (${if (openRouterApiKey.isNotBlank()) "Active" else "Empty Key"})",
+                                            "Model AI Kustom (${if (openRouterApiKey.isNotBlank()) "Aktif" else "Kunci Kosong"})"
+                                        )
                                         else -> lyricsTranslationProvider
                                     }
                                 )

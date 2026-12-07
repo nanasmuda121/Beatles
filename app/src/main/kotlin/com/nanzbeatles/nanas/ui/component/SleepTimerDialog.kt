@@ -71,6 +71,7 @@ import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.constants.SleepTimerDefaultDurationKey
 import com.nanzbeatles.nanas.constants.SleepTimerFadeOutDurationKey
 import com.nanzbeatles.nanas.constants.SleepTimerFadeOutEnabledKey
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.utils.makeTimeString
 import com.nanzbeatles.nanas.utils.rememberPreference
 import kotlinx.coroutines.delay
@@ -199,9 +200,9 @@ fun SleepTimerDialog(
                         )
                         Text(
                             text = if (isTimerActive) {
-                                "Timer aktif • Transisi volume lembut"
+                                AppLocaleManager.localized("Timer active • Smooth volume transition", "Timer aktif • Transisi volume lembut")
                             } else {
-                                "Hentikan musik otomatis dengan pudar volume halus"
+                                AppLocaleManager.localized("Automatically stop music with smooth volume fade-out", "Hentikan musik otomatis dengan pudar volume halus")
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -244,7 +245,10 @@ fun SleepTimerDialog(
 
                             if (pauseWhenSongEnd && timeLeftMs > 0L) {
                                 Text(
-                                    text = "Sisa durasi lagu: ${makeTimeString(timeLeftMs)}",
+                                    text = AppLocaleManager.localized(
+                                        "Remaining song duration: ${makeTimeString(timeLeftMs)}",
+                                        "Sisa durasi lagu: ${makeTimeString(timeLeftMs)}"
+                                    ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                 )
@@ -279,7 +283,10 @@ fun SleepTimerDialog(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = "Memudarkan volume perlahan... ${(fadeMultiplier * 100).roundToInt()}%",
+                                            text = AppLocaleManager.localized(
+                                                "Gently fading volume... ${(fadeMultiplier * 100).roundToInt()}%",
+                                                "Memudarkan volume perlahan... ${(fadeMultiplier * 100).roundToInt()}%"
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -288,7 +295,10 @@ fun SleepTimerDialog(
                                 }
                             } else if (fadeOutEnabled) {
                                 Text(
-                                    text = "Volume akan memudar lembut ${fadeOutDurationSec.roundToInt()} detik sebelum berhenti",
+                                    text = AppLocaleManager.localized(
+                                        "Volume will gently fade ${fadeOutDurationSec.roundToInt()} seconds before stopping",
+                                        "Volume akan memudar lembut ${fadeOutDurationSec.roundToInt()} detik sebelum berhenti"
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                                     textAlign = TextAlign.Center
@@ -307,7 +317,7 @@ fun SleepTimerDialog(
                                         .testTag("sleep_timer_add_5m"),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Text("+5 Mnt", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(AppLocaleManager.localized("+5 Min", "+5 Mnt"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 OutlinedButton(
                                     onClick = { sleepTimer?.addTime(15) },
@@ -316,7 +326,7 @@ fun SleepTimerDialog(
                                         .testTag("sleep_timer_add_15m"),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Text("+15 Mnt", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(AppLocaleManager.localized("+15 Min", "+15 Mnt"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 Button(
                                     onClick = {
@@ -332,7 +342,7 @@ fun SleepTimerDialog(
                                         .testTag("sleep_timer_cancel_button"),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Text("Matikan", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(AppLocaleManager.localized("Turn Off", "Matikan"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -358,7 +368,7 @@ fun SleepTimerDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Durasi Waktu Tidur",
+                                text = AppLocaleManager.localized("Sleep Timer Duration", "Durasi Waktu Tidur"),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -426,7 +436,7 @@ fun SleepTimerDialog(
                                     )
                                 ) {
                                     Text(
-                                        text = "$minutes mnt",
+                                        text = AppLocaleManager.localized("$minutes min", "$minutes mnt"),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isPresetSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isPresetSelected) {
@@ -507,13 +517,16 @@ fun SleepTimerDialog(
                                 )
                                 Column {
                                     Text(
-                                        text = "Pudarkan Volume Perlahan",
+                                        text = AppLocaleManager.localized("Gently Fade Out Volume", "Pudarkan Volume Perlahan"),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Turunkan volume bertahap sebelum jeda agar transisi tidur tenang",
+                                        text = AppLocaleManager.localized(
+                                            "Gradually lower volume before pausing for a peaceful sleep transition",
+                                            "Turunkan volume bertahap sebelum jeda agar transisi tidur tenang"
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -558,13 +571,13 @@ fun SleepTimerDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Durasi Pudar (Fade-Out)",
+                                        text = AppLocaleManager.localized("Fade-Out Duration", "Durasi Pudar (Fade-Out)"),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "${fadeOutDurationSec.roundToInt()} detik",
+                                        text = AppLocaleManager.localized("${fadeOutDurationSec.roundToInt()} sec", "${fadeOutDurationSec.roundToInt()} detik"),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
@@ -615,7 +628,7 @@ fun SleepTimerDialog(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
-                                                    text = "${sec}d",
+                                                    text = AppLocaleManager.localized("${sec}s", "${sec}d"),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = if (isFadeChipSelected) FontWeight.Bold else FontWeight.Medium,
                                                     color = if (isFadeChipSelected) {
@@ -669,9 +682,9 @@ fun SleepTimerDialog(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (isTimerActive) {
-                                "Atur Ulang (${selectedMinutes.roundToInt()} mnt)"
+                                AppLocaleManager.localized("Reset (${selectedMinutes.roundToInt()} min)", "Atur Ulang (${selectedMinutes.roundToInt()} mnt)")
                             } else {
-                                "Mulai (${selectedMinutes.roundToInt()} mnt)"
+                                AppLocaleManager.localized("Start (${selectedMinutes.roundToInt()} min)", "Mulai (${selectedMinutes.roundToInt()} mnt)")
                             },
                             fontWeight = FontWeight.Bold
                         )

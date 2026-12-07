@@ -186,7 +186,7 @@ internal class LyricsCodeStyleRenderer(
     private val watermarkTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(240, 255, 255, 255)
         textSize = height * 0.032f
-        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
         textAlign = Paint.Align.LEFT
         letterSpacing = 0.015f
         setShadowLayer(8f, 0f, 3f, Color.argb(175, 0, 0, 0))
@@ -868,7 +868,7 @@ internal class LyricsCodeStyleRenderer(
             val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 textSize = badgeSize * 0.62f
-                typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 800)
                 textAlign = Paint.Align.CENTER
             }
             val fm = fallbackPaint.fontMetrics

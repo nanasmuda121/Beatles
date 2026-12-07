@@ -62,20 +62,20 @@ fun WrappedTimeOfDayScreen(
     )
 
     val timeLabels = mapOf(
-        "Morning" to "Pagi",
-        "Afternoon" to "Siang",
-        "Evening" to "Sore",
-        "Night" to "Malam"
+        "Morning" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Morning", "Pagi"),
+        "Afternoon" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Afternoon", "Siang"),
+        "Evening" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Evening", "Sore"),
+        "Night" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Night", "Malam")
     )
 
     val peakTime = listeningByTimeOfDay.maxByOrNull { it.value }?.key ?: "Night"
 
     val subtitle = when (peakTime) {
-        "Morning" -> "Anda memulai pagi dengan penuh energi lewat musik"
-        "Afternoon" -> "Siang hari adalah waktu puncak musik Anda"
-        "Evening" -> "Anda bersantai dengan irama sore hari"
-        "Night" -> "Pendengar malam — lagu larut malam adalah favorit Anda"
-        else -> "Anda punya selera mendengarkan yang unik"
+        "Morning" -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("You kick off your mornings energized with music", "Anda memulai pagi dengan penuh energi lewat musik")
+        "Afternoon" -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Afternoons are your peak music hours", "Siang hari adalah waktu puncak musik Anda")
+        "Evening" -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("You unwind with evening rhythms", "Anda bersantai dengan irama sore hari")
+        "Night" -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Night owl — late-night tracks are your favorite", "Pendengar malam — lagu larut malam adalah favorit Anda")
+        else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("You have a unique listening rhythm", "Anda punya selera mendengarkan yang unik")
     }
 
     val totalMinutes = listeningByTimeOfDay.values.sum().coerceAtLeast(1)
@@ -94,8 +94,12 @@ fun WrappedTimeOfDayScreen(
                 enter = fadeIn(tween(1000)) + slideInVertically(tween(1000))
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val timeLabel = timeLabels[peakTime] ?: peakTime
                     Text(
-                        text = "${timeEmojis[peakTime]} Pendengar ${timeLabels[peakTime] ?: peakTime}",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "${timeEmojis[peakTime]} $timeLabel Listener",
+                            "${timeEmojis[peakTime]} Pendengar $timeLabel"
+                        ),
                         fontFamily = bbh_bartle,
                         fontSize = 32.sp,
                         color = Color.White,

@@ -787,7 +787,7 @@ private fun WordLevelLyrics(
                                 glowPaint.maskFilter = BlurMaskFilter(baseGlowRadius, BlurMaskFilter.Blur.NORMAL)
                                 glowPaint.color = expressiveAccent.copy(alpha = glowAlpha).toArgb()
                                 glowPaint.textSize = lyricStyle.fontSize.toPx()
-                                glowPaint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                                glowPaint.typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveLyricsTypeface(weight = 700)
                                 canvas.nativeCanvas.drawText(letterLayouts[i].layoutInput.text.text, 0f, letterLayouts[i].firstBaseline, glowPaint)
                             }
                         }

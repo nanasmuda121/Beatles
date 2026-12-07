@@ -36,7 +36,7 @@ fun SubtitleSelectorDialog(
             .padding(16.dp)
     ) {
         Text(
-            text = "Pilih Teks Subtitel",
+            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Select Subtitles", "Pilih Teks Subtitel"),
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(bottom = 16.dp)
         )
@@ -62,7 +62,7 @@ fun SubtitleSelectorDialog(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Nonaktif",
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Off", "Nonaktif"),
                 style = MaterialTheme.typography.bodyLarge
             )
         }

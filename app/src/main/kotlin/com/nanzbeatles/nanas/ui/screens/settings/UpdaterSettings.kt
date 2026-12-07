@@ -44,6 +44,7 @@ import com.nanzbeatles.nanas.ui.component.Material3SettingsGroup
 import com.nanzbeatles.nanas.ui.component.Material3SettingsItem
 import com.nanzbeatles.nanas.ui.component.UpdateAvailableDialog
 import com.nanzbeatles.nanas.ui.utils.backToMain
+import com.nanzbeatles.nanas.utils.AppLocaleManager.localized
 import com.nanzbeatles.nanas.utils.UpdateInfo
 import com.nanzbeatles.nanas.utils.Updater
 import com.nanzbeatles.nanas.utils.rememberPreference
@@ -81,7 +82,7 @@ fun UpdaterScreen(
                     }
                 }
                 .onFailure {
-                    checkError = it.message ?: "Gagal memeriksa pembaruan"
+                    checkError = it.message ?: localized("Failed to check for updates", "Gagal memeriksa pembaruan")
                 }
             isChecking = false
         }
@@ -131,11 +132,16 @@ fun UpdaterScreen(
 
         // Current Version Info
         Material3SettingsGroup(
-            title = "Versi Saat Ini",
+            title = localized("Current Version", "Versi Saat Ini"),
             items = listOf(
                 Material3SettingsItem(
                     title = {
-                        Text("Versi: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                        Text(
+                            localized(
+                                "Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                "Versi: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+                            )
+                        )
                     },
                     description = {
                         val arch = BuildConfig.ARCHITECTURE
@@ -154,11 +160,18 @@ fun UpdaterScreen(
 
         // Auto Update Settings
         Material3SettingsGroup(
-            title = "Pengaturan Pembaruan",
+            title = localized("Update Settings", "Pengaturan Pembaruan"),
             items = listOf(
                 Material3SettingsItem(
                     title = { Text(stringResource(R.string.check_for_updates)) },
-                    description = { Text("Periksa versi terbaru secara otomatis saat aplikasi dibuka") },
+                    description = {
+                        Text(
+                            localized(
+                                "Automatically check for the latest version when the app opens",
+                                "Periksa versi terbaru secara otomatis saat aplikasi dibuka"
+                            )
+                        )
+                    },
                     icon = painterResource(R.drawable.update),
                     trailingContent = {
                         Switch(
@@ -175,25 +188,33 @@ fun UpdaterScreen(
 
         // Manual Check
         Material3SettingsGroup(
-            title = "Periksa Pembaruan",
+            title = localized("Check for Updates", "Periksa Pembaruan"),
             items = buildList {
                 add(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.refresh),
                         title = {
                             when {
-                                isChecking -> Text("Memeriksa pembaruan...")
+                                isChecking -> Text(localized("Checking for updates...", "Memeriksa pembaruan..."))
                                 updateAvailable && checkedUpdateInfo != null ->
-                                    Text("Versi terbaru ${checkedUpdateInfo!!.versionName}")
-                                hasCheckedOnce -> Text("Aplikasi sudah versi terbaru")
-                                else -> Text("Periksa Pembaruan")
+                                    Text(
+                                        localized(
+                                            "Latest version ${checkedUpdateInfo!!.versionName}",
+                                            "Versi terbaru ${checkedUpdateInfo!!.versionName}"
+                                        )
+                                    )
+                                hasCheckedOnce -> Text(localized("App is up to date", "Aplikasi sudah versi terbaru"))
+                                else -> Text(localized("Check for Updates", "Periksa Pembaruan"))
                             }
                         },
                         description = if (updateAvailable && checkedUpdateInfo != null) {
                             {
                                 Text(
                                     checkedUpdateInfo!!.changelog.ifBlank {
-                                        "Ketuk untuk melihat detail pembaruan"
+                                        localized(
+                                            "Tap to view update details",
+                                            "Ketuk untuk melihat detail pembaruan"
+                                        )
                                     }
                                 )
                             }
@@ -209,7 +230,7 @@ fun UpdaterScreen(
                             } else if (updateAvailable) {
                                 Icon(
                                     painter = painterResource(R.drawable.download),
-                                    contentDescription = "Pembaruan tersedia",
+                                    contentDescription = localized("Update available", "Pembaruan tersedia"),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -230,7 +251,7 @@ fun UpdaterScreen(
                     add(
                         Material3SettingsItem(
                             icon = painterResource(R.drawable.refresh),
-                            title = { Text("Periksa Ulang") },
+                            title = { Text(localized("Check Again", "Periksa Ulang")) },
                             onClick = { if (!isChecking) performManualCheck() }
                         )
                     )

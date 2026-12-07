@@ -607,7 +607,12 @@ fun HomeStreakCard(
                                 color = primaryTextColor
                             )
                         ) {
-                            append(" hari berturut-turut")
+                            append(
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    if (animatedStreakCount == 1) " day streak" else " days streak",
+                                    " hari berturut-turut"
+                                )
+                            )
                         }
                     },
                     maxLines = 1,
@@ -710,7 +715,17 @@ fun StreakDetailModalDialog(
                 val ok = StreakManager.exportStreakToUri(context, uri)
                 Toast.makeText(
                     context,
-                    if (ok) "Data Streak berhasil dicadangkan ke file!" else "Gagal mencadangkan streak",
+                    if (ok) {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Streak data backed up to file!",
+                            "Data Streak berhasil dicadangkan ke file!"
+                        )
+                    } else {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Failed to back up streak",
+                            "Gagal mencadangkan streak"
+                        )
+                    },
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -725,7 +740,17 @@ fun StreakDetailModalDialog(
                 val ok = StreakManager.importStreakFromUri(context, uri)
                 Toast.makeText(
                     context,
-                    if (ok) "Data Streak berhasil dipulihkan dari file!" else "File cadangan streak tidak valid",
+                    if (ok) {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Streak data restored from file!",
+                            "Data Streak berhasil dipulihkan dari file!"
+                        )
+                    } else {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Invalid streak backup file",
+                            "File cadangan streak tidak valid"
+                        )
+                    },
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -799,7 +824,10 @@ fun StreakDetailModalDialog(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         Text(
-                            text = "$animatedCount hari berturut-turut",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                if (animatedCount == 1) "$animatedCount day streak" else "$animatedCount days streak",
+                                "$animatedCount hari berturut-turut"
+                            ),
                             fontSize = 24.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = titleColor
@@ -840,17 +868,27 @@ fun StreakDetailModalDialog(
                             ) {
                                 Text(
                                     text = if (nextTier != null) {
-                                        "Menuju ${nextTier.badgeLabel} (Level ${nextTier.minLevel})"
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Next: ${nextTier.badgeLabel} (Level ${nextTier.minLevel})",
+                                            "Menuju ${nextTier.badgeLabel} (Level ${nextTier.minLevel})"
+                                        )
                                     } else {
-                                        "Warna Api Tertinggi Tercapai (Level 201+)"
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Highest Flame Color Reached (Level 201+)",
+                                            "Warna Api Tertinggi Tercapai (Level 201+)"
+                                        )
                                     },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = subColor
                                 )
+                                val remDays = if (nextTier != null) (nextTier.minLevel - state.currentStreak).coerceAtLeast(0) else 0
                                 Text(
                                     text = if (nextTier != null) {
-                                        "${(nextTier.minLevel - state.currentStreak).coerceAtLeast(0)} hari lagi"
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "$remDays days left",
+                                            "$remDays hari lagi"
+                                        )
                                     } else {
                                         "MAX"
                                     },
@@ -880,14 +918,21 @@ fun StreakDetailModalDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StreakStatBox(
-                        label = "Hari Ini",
-                        value = if (state.listenedToday) "Selesai ✓" else "Belum",
+                        label = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Today", "Hari Ini"),
+                        value = if (state.listenedToday) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Done ✓", "Selesai ✓")
+                        } else {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Not yet", "Belum")
+                        },
                         valueColor = if (state.listenedToday) Color(0xFF16A34A) else Color(0xFFD97706),
                         modifier = Modifier.weight(1f)
                     )
                     StreakStatBox(
-                        label = "Rekor Terbaik",
-                        value = "${state.longestStreak} Hari",
+                        label = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Best Record", "Rekor Terbaik"),
+                        value = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "${state.longestStreak} Days",
+                            "${state.longestStreak} Hari"
+                        ),
                         valueColor = titleColor,
                         modifier = Modifier.weight(1f)
                     )
@@ -911,13 +956,19 @@ fun StreakDetailModalDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Level Evolusi Warna Api",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Flame Color Evolution Levels",
+                            "Level Evolusi Warna Api"
+                        ),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = titleColor
                     )
                     Text(
-                        text = "Warna api berevolusi otomatis seiring bertambahnya hari mendengarkan musik",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Flame color evolves automatically as your daily listening streak grows",
+                            "Warna api berevolusi otomatis seiring bertambahnya hari mendengarkan musik"
+                        ),
                         fontSize = 11.sp,
                         color = mutedColor
                     )
@@ -971,8 +1022,8 @@ fun StreakDetailModalDialog(
                             ) {
                                 Text(
                                     text = when {
-                                        isCurrentActive -> "Aktif ✓"
-                                        isUnlocked -> "Terbuka"
+                                        isCurrentActive -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active ✓", "Aktif ✓")
+                                        isUnlocked -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Unlocked", "Terbuka")
                                         else -> "Lv.${itemTier.minLevel}"
                                     },
                                     fontSize = 11.sp,
@@ -999,7 +1050,7 @@ fun StreakDetailModalDialog(
                         onClick = {
                             val stamp = LocalDateTime.now()
                                 .format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmm"))
-                            exportStreakLauncher.launch("Streak_${state.currentStreak}hari_$stamp.streak.json")
+                            exportStreakLauncher.launch("Streak_${state.currentStreak}d_$stamp.streak.json")
                         },
                         modifier = Modifier.weight(1f),
                         border = BorderStroke(1.dp, animatedGlow.copy(alpha = 0.5f))
@@ -1011,7 +1062,7 @@ fun StreakDetailModalDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Simpan File", color = titleColor, fontSize = 12.sp)
+                        Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Save File", "Simpan File"), color = titleColor, fontSize = 12.sp)
                     }
 
                     OutlinedButton(
@@ -1028,7 +1079,7 @@ fun StreakDetailModalDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Pulihkan File", color = titleColor, fontSize = 12.sp)
+                        Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Restore File", "Pulihkan File"), color = titleColor, fontSize = 12.sp)
                     }
                 }
 
@@ -1043,7 +1094,7 @@ fun StreakDetailModalDialog(
                     ),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Text("Tutup", fontWeight = FontWeight.Bold)
+                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"), fontWeight = FontWeight.Bold)
                 }
             }
         }

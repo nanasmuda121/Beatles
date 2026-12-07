@@ -49,19 +49,19 @@ fun WrappedDiscoveryScoreScreen(
     }
 
     val verdict = when {
-        discoveryScore >= 20 -> "Penjelajah Musik Luar Biasa"
-        discoveryScore >= 10 -> "Pendengar Petualang"
-        discoveryScore >= 5 -> "Penjelajah Penasaran"
-        discoveryScore >= 1 -> "Mulai Mencoba Hal Baru"
-        else -> "Setia pada Favorit Anda"
+        discoveryScore >= 20 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Extraordinary Music Explorer", "Penjelajah Musik Luar Biasa")
+        discoveryScore >= 10 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Adventurous Listener", "Pendengar Petualang")
+        discoveryScore >= 5 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Curious Explorer", "Penjelajah Penasaran")
+        discoveryScore >= 1 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Branching Out", "Mulai Mencoba Hal Baru")
+        else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Loyal to Your Favorites", "Setia pada Favorit Anda")
     }
 
     val subtitle = when {
-        discoveryScore >= 20 -> "Anda selalu mencari musik baru!"
-        discoveryScore >= 10 -> "Anda suka menemukan suara-suara baru"
-        discoveryScore >= 5 -> "Perpaduan sehat antara yang baru dan yang sudah dikenal"
-        discoveryScore >= 1 -> "Anda menemukan beberapa artis baru bulan ini"
-        else -> "Anda tahu apa yang Anda sukai dan tetap setia"
+        discoveryScore >= 20 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("You're always on the hunt for new music!", "Anda selalu mencari musik baru!")
+        discoveryScore >= 10 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("You love discovering fresh new sounds", "Anda suka menemukan suara-suara baru")
+        discoveryScore >= 5 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("A healthy mix of new and familiar tunes", "Perpaduan sehat antara yang baru dan yang sudah dikenal")
+        discoveryScore >= 1 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("You discovered a few new artists this month", "Anda menemukan beberapa artis baru bulan ini")
+        else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("You know what you love and stick with it", "Anda tahu apa yang Anda sukai dan tetap setia")
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -74,7 +74,7 @@ fun WrappedDiscoveryScoreScreen(
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "Skor Penemuan",
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Discovery Score", "Skor Penemuan"),
                 style = MaterialTheme.typography.headlineSmall.copy(
                     color = Color.White,
                     textAlign = TextAlign.Center
@@ -94,7 +94,7 @@ fun WrappedDiscoveryScoreScreen(
             )
 
             Text(
-                text = "artis baru ditemukan",
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("new artists discovered", "artis baru ditemukan"),
                 style = MaterialTheme.typography.bodyLarge.copy(
                     color = Color.White.copy(alpha = 0.7f)
                 )
@@ -124,7 +124,10 @@ fun WrappedDiscoveryScoreScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "Dari total $uniqueArtistCount artis yang didengarkan",
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "Out of $uniqueArtistCount total artists listened to",
+                    "Dari total $uniqueArtistCount artis yang didengarkan"
+                ),
                 style = MaterialTheme.typography.bodyMedium.copy(
                     color = Color.White.copy(alpha = 0.6f),
                     textAlign = TextAlign.Center

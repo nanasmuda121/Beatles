@@ -64,12 +64,12 @@ fun WrappedComparisonScreen(
 
     val changeText = if (monthOverMonthChange >= 0) "+${String.format("%.0f", monthOverMonthChange)}%" else "${String.format("%.0f", monthOverMonthChange)}%"
     val verdict = when {
-        monthOverMonthChange >= 50 -> "Lonjakan mendengarkan yang luar biasa!"
-        monthOverMonthChange >= 20 -> "Anda mendengarkan lebih banyak bulan ini"
-        monthOverMonthChange >= 5 -> "Pertumbuhan stabil"
-        monthOverMonthChange >= -5 -> "Konsisten dengan bulan lalu"
-        monthOverMonthChange >= -20 -> "Sedikit lebih sedikit mendengarkan bulan ini"
-        else -> "Bulan yang lebih tenang untuk musik"
+        monthOverMonthChange >= 50 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Incredible listening surge!", "Lonjakan mendengarkan yang luar biasa!")
+        monthOverMonthChange >= 20 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("You listened to much more this month", "Anda mendengarkan lebih banyak bulan ini")
+        monthOverMonthChange >= 5 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Steady growth", "Pertumbuhan stabil")
+        monthOverMonthChange >= -5 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Consistent with last month", "Konsisten dengan bulan lalu")
+        monthOverMonthChange >= -20 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Slightly less listening this month", "Sedikit lebih sedikit mendengarkan bulan ini")
+        else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("A quieter month for music", "Bulan yang lebih tenang untuk musik")
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -87,7 +87,10 @@ fun WrappedComparisonScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "${WrappedConstants.displayMonthYear} vs Bulan Lalu",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "${WrappedConstants.displayMonthYear} vs Last Month",
+                            "${WrappedConstants.displayMonthYear} vs Bulan Lalu"
+                        ),
                         style = MaterialTheme.typography.headlineSmall.copy(
                             color = Color.White,
                             textAlign = TextAlign.Center
@@ -121,17 +124,17 @@ fun WrappedComparisonScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ComparisonStatCard(
-                        label = "Menit Didengarkan",
+                        label = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Minutes Listened", "Menit Didengarkan"),
                         current = "${currentMinutes}m",
                         previous = "${previousMonthMinutes}m"
                     )
                     ComparisonStatCard(
-                        label = "Lagu Unik",
+                        label = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Unique Songs", "Lagu Unik"),
                         current = "$currentUniqueSongs",
                         previous = "$previousMonthUniqueSongs"
                     )
                     ComparisonStatCard(
-                        label = "Artis Unik",
+                        label = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Unique Artists", "Artis Unik"),
                         current = "$currentUniqueArtists",
                         previous = "$previousMonthUniqueArtists"
                     )
@@ -158,7 +161,11 @@ private fun ComparisonStatCard(
     ) {
         Column {
             Text(text = label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Text(text = "Bulan lalu: $previous", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            Text(
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Last month: $previous", "Bulan lalu: $previous"),
+                color = Color.White.copy(alpha = 0.6f),
+                fontSize = 12.sp
+            )
         }
         Text(text = current, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     }

@@ -79,7 +79,10 @@ fun WrappedMinutesScreen(
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
             ) {
                 Text(
-                    text = "✦ TOTAL WAKTU DENGAR ✦",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "✦ TOTAL LISTENING TIME ✦",
+                        "✦ TOTAL WAKTU DENGAR ✦"
+                    ),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.4.sp
@@ -90,7 +93,10 @@ fun WrappedMinutesScreen(
             }
             Spacer(modifier = Modifier.height(20.dp))
             Text(
-                text = range?.first ?: "Terima kasih telah mendengarkan",
+                text = range?.first ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "Thanks for listening",
+                    "Terima kasih telah mendengarkan"
+                ),
                 modifier = Modifier.padding(horizontal = 24.dp),
                 style = MaterialTheme.typography.headlineSmall.copy(
                     color = Color.White,
@@ -100,6 +106,7 @@ fun WrappedMinutesScreen(
             )
             Spacer(modifier = Modifier.height(28.dp))
 
+            val minUnit = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("minutes", "menit")
             BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 val baseStyle = MaterialTheme.typography.displayLarge.copy(
                     color = Color.White,
@@ -107,8 +114,8 @@ fun WrappedMinutesScreen(
                     textAlign = TextAlign.Center,
                     fontFamily = bbh_bartle
                 )
-                val textStyle = remember(totalMinutes, maxWidth) {
-                    val finalText = "${totalMinutes} menit"
+                val textStyle = remember(totalMinutes, maxWidth, minUnit) {
+                    val finalText = "$totalMinutes $minUnit"
                     var style = baseStyle.copy(fontSize = 96.sp)
                     var textWidth = textMeasurer.measure(finalText, style).size.width
                     while (textWidth > constraints.maxWidth) {
@@ -119,7 +126,7 @@ fun WrappedMinutesScreen(
                 }
 
                 Text(
-                    text = "${animatedMinutes.value.toLong()} menit",
+                    text = "${animatedMinutes.value.toLong()} $minUnit",
                     style = textStyle,
                     maxLines = 1,
                     modifier = Modifier.fillMaxWidth()
@@ -128,7 +135,10 @@ fun WrappedMinutesScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = range?.second ?: "Cukup banyak waktu mendengarkan!",
+                text = range?.second ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "That's a lot of listening time!",
+                    "Cukup banyak waktu mendengarkan!"
+                ),
                 modifier = Modifier.padding(horizontal = 24.dp),
                 style = MaterialTheme.typography.bodyLarge.copy(
                     color = Color.White.copy(alpha = 0.8f),
@@ -151,13 +161,13 @@ fun WrappedMinutesScreen(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "$totalHours Jam",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("$totalHours Hours", "$totalHours Jam"),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                         Text(
-                            text = "Setara Waktu",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Time Equivalent", "Setara Waktu"),
                             color = Color.White.copy(alpha = 0.65f),
                             fontSize = 12.sp
                         )
@@ -173,13 +183,13 @@ fun WrappedMinutesScreen(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "~$approxSongs Putaran",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("~$approxSongs Plays", "~$approxSongs Putaran"),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                         Text(
-                            text = "Estimasi Lagu",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Estimated Songs", "Estimasi Lagu"),
                             color = Color.White.copy(alpha = 0.65f),
                             fontSize = 12.sp
                         )

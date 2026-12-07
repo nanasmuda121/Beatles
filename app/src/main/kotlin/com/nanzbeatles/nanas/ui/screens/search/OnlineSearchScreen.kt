@@ -125,18 +125,34 @@ fun OnlineSearchScreen(
             .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
             .testTag("online_search_history_list")
     ) {
+        if (query.isEmpty() && viewState.history.isEmpty() && viewState.suggestions.isEmpty() && viewState.items.isEmpty()) {
+            item(key = "online_search_empty_state") {
+                com.nanzbeatles.nanas.ui.theme.MinimalEmptyState(
+                    iconRes = R.drawable.search,
+                    title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Explore Music",
+                        "Jelajahi Musik"
+                    ),
+                    message = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Search for songs, artists, albums, or playlists from YouTube Music.",
+                        "Cari lagu, artis, album, atau playlist dari YouTube Music."
+                    )
+                )
+            }
+        }
+
         if (viewState.history.isNotEmpty()) {
             item(key = "search_history_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                        .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Riwayat Pencarian",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Search History", "Riwayat Pencarian"),
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -145,7 +161,7 @@ fun OnlineSearchScreen(
                         modifier = Modifier.testTag("clear_search_history_button")
                     ) {
                         Text(
-                            text = "Hapus Semua",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Clear All", "Hapus Semua"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
@@ -385,18 +401,21 @@ fun SuggestionItem(
         modifier = modifier
             .fillMaxWidth()
             .height(SuggestionItemHeight)
-            .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface)
+            .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.background)
             .clickable(onClick = onClick)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)),
     ) {
         Icon(
             painterResource(if (online) R.drawable.search else R.drawable.history),
             contentDescription = null,
-            modifier = Modifier.padding(horizontal = 16.dp).alpha(0.5f)
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp)
         )
 
         Text(
             text = query,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -405,22 +424,22 @@ fun SuggestionItem(
         if (!online) {
             IconButton(
                 onClick = onDelete,
-                modifier = Modifier.alpha(0.5f),
+                modifier = Modifier.alpha(0.65f),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.close),
-                    contentDescription = null,
+                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Remove from history", "Hapus dari riwayat"),
                 )
             }
         }
 
         IconButton(
             onClick = onFillTextField,
-            modifier = Modifier.alpha(0.5f),
+            modifier = Modifier.alpha(0.65f),
         ) {
             Icon(
                 painter = painterResource(R.drawable.arrow_top_left),
-                contentDescription = null,
+                contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Fill search query", "Isi kolom pencarian"),
             )
         }
     }

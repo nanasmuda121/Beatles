@@ -197,9 +197,9 @@ private fun SearchBarInputField(
                     }
                 }
                 .semantics {
-                    contentDescription = "Cari"
+                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Search", "Cari")
                     if (active) {
-                        stateDescription = "Saran tersedia"
+                        stateDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Suggestions available", "Saran tersedia")
                     }
                 }
                 .onKeyEvent {

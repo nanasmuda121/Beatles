@@ -1088,8 +1088,9 @@ private fun PosterCardVerticalGlassmorphism(
                                 .border(dp(0.003f), Color.White.copy(alpha = 0.55f), RoundedCornerShape(dp(0.018f))),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Image(
-                                painter = painterResource(R.drawable.app_logo),
+                            com.nanzbeatles.nanas.ui.component.BeatlesLogo(
+                                tint = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.logoColor,
+                                backgroundForContrast = Color(0xFF141820),
                                 contentDescription = null,
                                 modifier = Modifier.size(dp(0.046f)),
                             )
@@ -2086,8 +2087,9 @@ private fun BoxScope.WatermarkMode2(cw: Float, ch: Float) {
                 .border(with(density) { (cw * 0.002f).toDp() }, Color.White.copy(alpha = 0.22f), badgeShape),
             contentAlignment = Alignment.Center,
         ) {
-            Image(
-                painter = painterResource(R.drawable.app_logo),
+            com.nanzbeatles.nanas.ui.component.BeatlesLogo(
+                tint = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.logoColor,
+                backgroundForContrast = Color(0xFF0A1622),
                 contentDescription = null,
                 modifier = Modifier.size(badgeDp * 0.72f),
             )

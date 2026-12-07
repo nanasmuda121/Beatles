@@ -141,18 +141,34 @@ fun LocalSearchScreen(
                 .only(WindowInsetsSides.Bottom)
                 .asPaddingValues(),
         ) {
+            if (query.isEmpty() && history.isEmpty()) {
+                item(key = "local_search_empty_state") {
+                    com.nanzbeatles.nanas.ui.theme.MinimalEmptyState(
+                        iconRes = R.drawable.library_music,
+                        title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Search Your Library",
+                            "Cari di Pustaka Anda"
+                        ),
+                        message = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Find your saved songs, albums, artists, and playlists.",
+                            "Temukan lagu, album, artis, dan playlist yang tersimpan."
+                        )
+                    )
+                }
+            }
+
             if (query.isEmpty() && history.isNotEmpty()) {
                 item(key = "local_search_history_header") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Riwayat Pencarian",
-                            style = MaterialTheme.typography.labelLarge,
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Search History", "Riwayat Pencarian"),
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -160,7 +176,7 @@ fun LocalSearchScreen(
                             onClick = { viewModel.clearAllHistory() }
                         ) {
                             Text(
-                                text = "Hapus Semua",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Clear All", "Hapus Semua"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary

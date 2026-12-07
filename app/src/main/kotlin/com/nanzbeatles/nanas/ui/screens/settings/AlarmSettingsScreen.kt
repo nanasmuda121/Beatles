@@ -88,6 +88,7 @@ import com.nanzbeatles.nanas.constants.AlarmVolumeKey
 import com.nanzbeatles.nanas.constants.SongSortType
 import com.nanzbeatles.nanas.db.entities.Song
 import com.nanzbeatles.nanas.ui.utils.backToMain
+import com.nanzbeatles.nanas.utils.AppLocaleManager.localized
 import com.nanzbeatles.nanas.utils.rememberPreference
 import com.nanzbeatles.nanas.viewmodels.CachePlaylistViewModel
 import com.nanzbeatles.nanas.ui.component.IconButton as MIconButton
@@ -179,8 +180,8 @@ fun AlarmSettingsScreen(
                 Text(
                     text = if (alarmEnabled) {
                         val target = AlarmScheduler.computeNextTrigger(alarmHour, alarmMinute)
-                        "Berdering " + relativeTime(target)
-                    } else "Ketuk untuk atur waktu",
+                        localized("Rings ", "Berdering ") + relativeTime(target)
+                    } else localized("Tap to set time", "Ketuk untuk atur waktu"),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.height(16.dp))
@@ -188,7 +189,7 @@ fun AlarmSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Aktifkan alarm", style = MaterialTheme.typography.titleMedium)
+                    Text(localized("Enable alarm", "Aktifkan alarm"), style = MaterialTheme.typography.titleMedium)
                     Switch(
                         checked = alarmEnabled,
                         onCheckedChange = { enabled ->
@@ -226,7 +227,7 @@ fun AlarmSettingsScreen(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Bangun dengan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                Text(localized("Wake up with", "Bangun dengan"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -251,8 +252,8 @@ fun AlarmSettingsScreen(
                     Icon(painterResource(R.drawable.queue_music), null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (selectedSongIds.isEmpty()) "Pilih lagu"
-                        else "${selectedSongIds.size} lagu dipilih",
+                        if (selectedSongIds.isEmpty()) localized("Choose songs", "Pilih lagu")
+                        else localized("${selectedSongIds.size} songs selected", "${selectedSongIds.size} lagu dipilih"),
                     )
                 }
             }
@@ -269,11 +270,11 @@ fun AlarmSettingsScreen(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Perilaku", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                ToggleRow(label = "Ulangi setiap hari", checked = repeatDaily, onCheckedChange = onRepeatDailyChange)
-                ToggleRow(label = "Acak lagu", checked = shuffle, onCheckedChange = onShuffleChange)
-                ToggleRow(label = "Getar", checked = vibrate, onCheckedChange = onVibrateChange)
-                ToggleRow(label = "Volume memudar masuk (fade-in)", checked = fadeIn, onCheckedChange = onFadeInChange)
+                Text(localized("Behavior", "Perilaku"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                ToggleRow(label = localized("Repeat daily", "Ulangi setiap hari"), checked = repeatDaily, onCheckedChange = onRepeatDailyChange)
+                ToggleRow(label = localized("Shuffle songs", "Acak lagu"), checked = shuffle, onCheckedChange = onShuffleChange)
+                ToggleRow(label = localized("Vibrate", "Getar"), checked = vibrate, onCheckedChange = onVibrateChange)
+                ToggleRow(label = localized("Fade-in volume", "Volume memudar masuk (fade-in)"), checked = fadeIn, onCheckedChange = onFadeInChange)
             }
         }
 
@@ -289,9 +290,15 @@ fun AlarmSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Volume", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                Text("Volume alarm: ${(volume * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    localized("Alarm volume: ${(volume * 100).toInt()}%", "Volume alarm: ${(volume * 100).toInt()}%"),
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 Slider(value = volume, onValueChange = onVolumeChange, valueRange = 0.1f..1f)
-                Text("Durasi tunda: $snoozeMinutes mnt", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    localized("Snooze duration: $snoozeMinutes min", "Durasi tunda: $snoozeMinutes mnt"),
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 Slider(
                     value = snoozeMinutes.toFloat(),
                     onValueChange = { onSnoozeMinutesChange(it.toInt()) },
@@ -311,7 +318,7 @@ fun AlarmSettingsScreen(
         )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
-            title = { Text("Waktu alarm") },
+            title = { Text(localized("Alarm time", "Waktu alarm")) },
             text = {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     TimePicker(state = pickerState)
@@ -328,10 +335,10 @@ fun AlarmSettingsScreen(
                             AlarmScheduler.computeNextTrigger(pickerState.hour, pickerState.minute),
                         )
                     }
-                }) { Text("Atur") }
+                }) { Text(localized("Set", "Atur")) }
             },
             dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("Batal") }
+                TextButton(onClick = { showTimePicker = false }) { Text(localized("Cancel", "Batal")) }
             },
         )
     }
@@ -402,14 +409,14 @@ private fun AlarmSongPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pilih lagu (${selected.size})") },
+        title = { Text(localized("Choose songs (${selected.size})", "Pilih lagu (${selected.size})")) },
         text = {
             if (songs.isEmpty()) {
                 Text(
                     when (source) {
-                        AlarmSource.DOWNLOADS -> "Tidak ada lagu yang diunduh."
-                        AlarmSource.CACHED -> "Tidak ada lagu di cache."
-                        AlarmSource.PLAYLIST -> "Tidak ada lagu di daftar putar Anda."
+                        AlarmSource.DOWNLOADS -> localized("No downloaded songs.", "Tidak ada lagu yang diunduh.")
+                        AlarmSource.CACHED -> localized("No cached songs.", "Tidak ada lagu di cache.")
+                        AlarmSource.PLAYLIST -> localized("No songs in your playlist.", "Tidak ada lagu di daftar putar Anda.")
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -432,10 +439,10 @@ private fun AlarmSongPickerDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(selected.toList()) }) { Text("Selesai") }
+            Button(onClick = { onConfirm(selected.toList()) }) { Text(localized("Done", "Selesai")) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(onClick = onDismiss) { Text(localized("Cancel", "Batal")) }
         },
     )
 }
@@ -483,11 +490,11 @@ private fun relativeTime(targetMillis: Long): String {
     val hours = totalMin / 60
     val minutes = totalMin % 60
     return when {
-        hours == 0L && minutes <= 1L -> "sebentar lagi"
-        hours == 0L -> "dalam $minutes mnt"
-        hours < 24 && minutes == 0L -> "dalam ${hours}j"
-        hours < 24 -> "dalam ${hours}j ${minutes}m"
-        else -> "besok"
+        hours == 0L && minutes <= 1L -> localized("soon", "sebentar lagi")
+        hours == 0L -> localized("in $minutes min", "dalam $minutes mnt")
+        hours < 24 && minutes == 0L -> localized("in ${hours}h", "dalam ${hours}j")
+        hours < 24 -> localized("in ${hours}h ${minutes}m", "dalam ${hours}j ${minutes}m")
+        else -> localized("tomorrow", "besok")
     }
 }
 

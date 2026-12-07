@@ -277,11 +277,16 @@ fun OriginalLyrics(
     val instrumentalGapMs by rememberPreference(LyricsInstrumentalGapMsKey, 5000)
     val connectedLines by rememberPreference(LyricsConnectedLinesKey, true)
     val lyricsFont by rememberEnumPreference(LyricsFontKey, LyricsFont.SYSTEM_DEFAULT)
-    val lyricsFontFamily = when (lyricsFont) {
-        LyricsFont.SYSTEM_DEFAULT -> FontFamily.Default
-        LyricsFont.OUTFIT -> Outfit
-        LyricsFont.MANROPE -> Manrope
-        LyricsFont.SPACE_GROTESK -> SpaceGrotesk
+    val resolvedFonts by com.nanzbeatles.nanas.font.CustomFontManager.resolvedFontsFlow.collectAsState()
+    val lyricsFontFamily = if (resolvedFonts.isReady) {
+        resolvedFonts.lyrics.fontFamily
+    } else {
+        when (lyricsFont) {
+            LyricsFont.SYSTEM_DEFAULT -> FontFamily.Default
+            LyricsFont.OUTFIT -> Outfit
+            LyricsFont.MANROPE -> Manrope
+            LyricsFont.SPACE_GROTESK -> SpaceGrotesk
+        }
     }
     
     val openRouterApiKey by rememberPreference(OpenRouterApiKey, "")

@@ -40,9 +40,8 @@ private val EditorialCardShape = RoundedCornerShape(10.dp)
 private val EditorialPillShape = RoundedCornerShape(8.dp)
 
 /**
- * Ultra-lightweight Ambient Backdrop that adapts to Liquid Glass
- * (subtle dark obsidian or soft non-glaring pearl-slate) and Editorial.
- * Uses a single static color / subtle 2-stop gradient (zero real-time blur passes).
+ * Ultra-lightweight Ambient Backdrop that adapts to Liquid Glass, Editorial,
+ * and the active Theme seed color / AMOLED pure black mode.
  */
 @Composable
 fun GlassmorphicAmbientBackdrop(
@@ -50,42 +49,25 @@ fun GlassmorphicAmbientBackdrop(
     modifier: Modifier = Modifier,
 ) {
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
-    val isSoftLight = LocalSoftLightMode.current
+    val scheme = MaterialTheme.colorScheme
     if (isEditorial) {
-        val bgColor = when {
-            isDark -> Color(0xFF08080A)
-            isSoftLight -> Color(0xFFE5E1D8)
-            else -> Color(0xFFFBF9F5)
-        }
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(bgColor)
+                .background(scheme.background)
         )
         return
     }
 
-    val baseBrush = remember(isDark, isSoftLight) {
-        when {
-            isDark -> Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF06090F),
-                    Color(0xFF04060A)
-                )
+    val topBg = scheme.surfaceContainerLow
+    val bottomBg = scheme.background
+    val baseBrush = remember(topBg, bottomBg) {
+        Brush.verticalGradient(
+            colors = listOf(
+                topBg,
+                bottomBg,
             )
-            isSoftLight -> Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFFE1E6EE),
-                    Color(0xFFE6EAEF)
-                )
-            )
-            else -> Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFFF2F5FA),
-                    Color(0xFFF6F8FC)
-                )
-            )
-        }
+        )
     }
 
     Box(
@@ -105,21 +87,18 @@ fun Modifier.crystalLiquidGlassSurface(
     isHighlighted: Boolean = false,
     baseTint: Color? = null,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.isDarkSurfaceFast()
-    val isSoftLight = LocalSoftLightMode.current
+    val scheme = MaterialTheme.colorScheme
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    val isDark = scheme.surface.isDarkSurfaceFast()
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
 
     if (isEditorial) {
         val editorialShape = EditorialCardShape
-        val editorialBg = baseTint ?: when {
-            isDark -> if (isHighlighted) Color(0xFF1A1A20) else Color(0xFF111115)
-            isSoftLight -> if (isHighlighted) Color(0xFFD5D0C5) else Color(0xFFDDD8CE)
-            else -> if (isHighlighted) Color(0xFFEDE8DF) else Color(0xFFF5F1E9)
-        }
-        val editorialBorder = if (isDark) {
-            Color(0xFFF5F2EB).copy(alpha = if (isHighlighted) 0.38f else 0.15f)
+        val editorialBg = baseTint ?: if (isHighlighted) scheme.surfaceContainerHigh else scheme.surfaceContainer
+        val editorialBorder = if (isHighlighted) {
+            scheme.primary.copy(alpha = 0.55f)
         } else {
-            Color(0xFF1A1917).copy(alpha = if (isHighlighted) 0.35f else 0.14f)
+            scheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.40f)
         }
         return this
             .clip(editorialShape)
@@ -132,15 +111,14 @@ fun Modifier.crystalLiquidGlassSurface(
     }
 
     val resolvedBaseTint = baseTint ?: when {
-        isDark -> Color(0xFF10151F).copy(alpha = if (isHighlighted) 0.62f else 0.50f)
-        isSoftLight -> Color(0xFFEDF0F6).copy(alpha = if (isHighlighted) 0.72f else 0.60f)
-        else -> Color(0xFFF7F9FD).copy(alpha = if (isHighlighted) 0.76f else 0.65f)
+        isDark -> extendedColors.glassTint.copy(alpha = if (isHighlighted) 0.72f else 0.58f)
+        else -> extendedColors.glassTint.copy(alpha = if (isHighlighted) 0.82f else 0.70f)
     }
 
-    val subtleBorderColor = when {
-        isDark -> Color.White.copy(alpha = if (isHighlighted) 0.24f else 0.13f)
-        isSoftLight -> Color(0xFF1C222D).copy(alpha = if (isHighlighted) 0.16f else 0.09f)
-        else -> Color(0xFF1C222D).copy(alpha = if (isHighlighted) 0.14f else 0.08f)
+    val subtleBorderColor = if (isHighlighted) {
+        extendedColors.glassAccent.copy(alpha = if (isDark) 0.45f else 0.38f)
+    } else {
+        extendedColors.glassBorder
     }
 
     return this
@@ -162,24 +140,23 @@ fun Modifier.crystalLiquidGlassPill(
     shape: Shape = CircleShape,
     accentColor: Color? = null,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.isDarkSurfaceFast()
+    val scheme = MaterialTheme.colorScheme
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    val isDark = scheme.surface.isDarkSurfaceFast()
     val isSoftLight = LocalSoftLightMode.current
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
 
     if (isEditorial) {
         val editorialShape = EditorialPillShape
-        val bg = when {
-            isSelected && isDark -> Color(0xFFF5F2EB)
-            isSelected && !isDark -> Color(0xFF1A1917)
-            isDark -> Color(0xFF16161B)
-            isSoftLight -> Color(0xFFDAD5CA)
-            else -> Color(0xFFEDE9E0)
+        val bg = if (isSelected) {
+            scheme.primary
+        } else {
+            scheme.surfaceContainer
         }
-        val border = when {
-            isSelected && isDark -> Color(0xFFF5F2EB)
-            isSelected && !isDark -> Color(0xFF1A1917)
-            isDark -> Color(0xFFF5F2EB).copy(alpha = 0.20f)
-            else -> Color(0xFF1A1917).copy(alpha = 0.16f)
+        val border = if (isSelected) {
+            scheme.primary
+        } else {
+            scheme.outlineVariant.copy(alpha = 0.35f)
         }
         return this
             .clip(editorialShape)
@@ -187,21 +164,20 @@ fun Modifier.crystalLiquidGlassPill(
             .border(width = 0.8.dp, color = border, shape = editorialShape)
     }
 
-    val accent = accentColor ?: Color(0xFF1E90FF)
+    val accent = accentColor ?: extendedColors.glassAccent
 
     val pillBgColor = when {
-        isSelected && isDark -> accent.copy(alpha = 0.22f)
-        isSelected && !isDark -> accent.copy(alpha = 0.16f)
-        isDark -> Color.White.copy(alpha = 0.07f)
-        isSoftLight -> Color(0xFFF0F3F8).copy(alpha = 0.65f)
-        else -> Color.White.copy(alpha = 0.72f)
+        isSelected && isDark -> accent.copy(alpha = 0.24f)
+        isSelected && !isDark -> accent.copy(alpha = 0.18f)
+        isDark -> extendedColors.glassTint.copy(alpha = 0.48f)
+        isSoftLight -> extendedColors.glassTint.copy(alpha = 0.68f)
+        else -> extendedColors.glassTint.copy(alpha = 0.75f)
     }
 
     val borderColor = when {
-        isSelected && isDark -> accent.copy(alpha = 0.45f)
-        isSelected && !isDark -> accent.copy(alpha = 0.38f)
-        isDark -> Color.White.copy(alpha = 0.14f)
-        else -> Color(0xFF1C222D).copy(alpha = 0.10f)
+        isSelected && isDark -> accent.copy(alpha = 0.48f)
+        isSelected && !isDark -> accent.copy(alpha = 0.40f)
+        else -> extendedColors.glassBorder
     }
 
     return this
@@ -220,21 +196,18 @@ fun Modifier.frostedGlassSurface(
     isHighlighted: Boolean = false,
     baseTint: Color? = null,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.isDarkSurfaceFast()
-    val isSoftLight = LocalSoftLightMode.current
+    val scheme = MaterialTheme.colorScheme
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    val isDark = scheme.surface.isDarkSurfaceFast()
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
 
     if (isEditorial) {
         val editorialShape = EditorialCardShape
-        val bg = baseTint ?: when {
-            isDark -> if (isHighlighted) Color(0xFF1D1D22) else Color(0xFF121216)
-            isSoftLight -> if (isHighlighted) Color(0xFFD5D0C5) else Color(0xFFDDD8CE)
-            else -> if (isHighlighted) Color(0xFFEAE5DC) else Color(0xFFF3EFE7)
-        }
-        val borderColor = if (isDark) {
-            Color(0xFFF5F2EB).copy(alpha = if (isHighlighted) 0.30f else 0.14f)
+        val bg = baseTint ?: if (isHighlighted) scheme.surfaceContainerHigh else scheme.surfaceContainer
+        val borderColor = if (isHighlighted) {
+            scheme.primary.copy(alpha = 0.50f)
         } else {
-            Color(0xFF1A1917).copy(alpha = if (isHighlighted) 0.28f else 0.13f)
+            scheme.outlineVariant.copy(alpha = if (isDark) 0.32f else 0.38f)
         }
         return this
             .clip(editorialShape)
@@ -243,21 +216,23 @@ fun Modifier.frostedGlassSurface(
     }
 
     val baseColor = baseTint ?: when {
-        isDark -> if (isHighlighted) Color(0xFF161C27).copy(alpha = 0.66f) else Color(0xFF10141D).copy(alpha = 0.54f)
-        isSoftLight -> if (isHighlighted) Color(0xFFE6EBF3).copy(alpha = 0.78f) else Color(0xFFEDF0F6).copy(alpha = 0.68f)
-        else -> if (isHighlighted) Color(0xFFEBF0F9).copy(alpha = 0.82f) else Color(0xFFF5F7FC).copy(alpha = 0.72f)
+        isDark -> extendedColors.glassTint.copy(alpha = if (isHighlighted) 0.74f else 0.60f)
+        else -> extendedColors.glassTint.copy(alpha = if (isHighlighted) 0.84f else 0.72f)
     }
 
-    val borderColor = when {
-        isDark -> Color.White.copy(alpha = if (isHighlighted) 0.22f else 0.11f)
-        else -> Color(0xFF1C222D).copy(alpha = if (isHighlighted) 0.16f else 0.08f)
+    val borderColor = if (isHighlighted) {
+        extendedColors.glassAccent.copy(alpha = if (isDark) 0.42f else 0.36f)
+    } else {
+        extendedColors.glassBorder
     }
 
     return this
         .clip(shape)
         .background(baseColor, shape)
-        .border(width = if (isHighlighted) 1.dp else 0.75.dp, color = borderColor, shape = shape)
+        .border(width = if (isSelectedOrHighlighted(isHighlighted)) 1.dp else 0.75.dp, color = borderColor, shape = shape)
 }
+
+private inline fun isSelectedOrHighlighted(flag: Boolean): Boolean = flag
 
 /**
  * Lightweight Liquid Glass Pill Modifier for chips, buttons, and action badges across the app.
@@ -268,23 +243,23 @@ fun Modifier.liquidGlassPill(
     shape: Shape = CircleShape,
     accentColor: Color? = null,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.isDarkSurfaceFast()
+    val scheme = MaterialTheme.colorScheme
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    val isDark = scheme.surface.isDarkSurfaceFast()
     val isSoftLight = LocalSoftLightMode.current
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
     val effectiveShape = if (isEditorial) EditorialPillShape else shape
 
     if (isEditorial) {
-        val bg = when {
-            isSelected && isDark -> Color(0xFFF5F2EB)
-            isSelected && !isDark -> Color(0xFF1A1917)
-            isDark -> Color(0xFF141418)
-            isSoftLight -> Color(0xFFDAD5CA)
-            else -> Color(0xFFEDE9E0)
+        val bg = if (isSelected) {
+            scheme.primary
+        } else {
+            scheme.surfaceContainer
         }
-        val border = when {
-            isSelected -> Color.Transparent
-            isDark -> Color(0xFFF5F2EB).copy(alpha = 0.18f)
-            else -> Color(0xFF1A1917).copy(alpha = 0.15f)
+        val border = if (isSelected) {
+            Color.Transparent
+        } else {
+            scheme.outlineVariant.copy(alpha = 0.35f)
         }
         return this
             .clip(effectiveShape)
@@ -292,21 +267,20 @@ fun Modifier.liquidGlassPill(
             .border(width = 0.8.dp, color = border, shape = effectiveShape)
     }
 
-    val accent = accentColor ?: Color(0xFF1E90FF)
+    val accent = accentColor ?: extendedColors.glassAccent
 
     val fillColor = when {
-        isSelected && isDark -> accent.copy(alpha = 0.22f)
-        isSelected && !isDark -> accent.copy(alpha = 0.16f)
-        isDark -> Color.White.copy(alpha = 0.07f)
-        isSoftLight -> Color(0xFFEDF0F6).copy(alpha = 0.66f)
-        else -> Color.White.copy(alpha = 0.72f)
+        isSelected && isDark -> accent.copy(alpha = 0.24f)
+        isSelected && !isDark -> accent.copy(alpha = 0.18f)
+        isDark -> extendedColors.glassTint.copy(alpha = 0.48f)
+        isSoftLight -> extendedColors.glassTint.copy(alpha = 0.68f)
+        else -> extendedColors.glassTint.copy(alpha = 0.74f)
     }
 
     val borderColor = when {
-        isSelected && isDark -> accent.copy(alpha = 0.42f)
-        isSelected && !isDark -> accent.copy(alpha = 0.35f)
-        isDark -> Color.White.copy(alpha = 0.13f)
-        else -> Color(0xFF1C222D).copy(alpha = 0.09f)
+        isSelected && isDark -> accent.copy(alpha = 0.45f)
+        isSelected && !isDark -> accent.copy(alpha = 0.38f)
+        else -> extendedColors.glassBorder
     }
 
     return this
@@ -336,35 +310,36 @@ fun ModifierFrostedGlassBridge(
             .background(bg, effectiveShape)
     }
 
-    val fillBrush = remember(isDark) {
+    val accent = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.glassAccent
+    val fillBrush = remember(isDark, accent) {
         Brush.horizontalGradient(
             colors = if (isDark) {
                 listOf(
-                    Color(0xFF1E90FF).copy(alpha = 0.16f),
+                    accent.copy(alpha = 0.18f),
                     Color.White.copy(alpha = 0.08f),
-                    Color(0xFF00E5FF).copy(alpha = 0.10f)
+                    accent.copy(alpha = 0.12f)
                 )
             } else {
                 listOf(
-                    Color(0xFF1E90FF).copy(alpha = 0.12f),
+                    accent.copy(alpha = 0.14f),
                     Color.White.copy(alpha = 0.70f),
-                    Color(0xFF00E5FF).copy(alpha = 0.08f)
+                    accent.copy(alpha = 0.10f)
                 )
             }
         )
     }
-    val rimBrush = remember(isDark) {
+    val rimBrush = remember(isDark, accent) {
         Brush.linearGradient(
             colors = if (isDark) {
                 listOf(
                     Color.White.copy(alpha = 0.32f),
-                    Color(0xFF1E90FF).copy(alpha = 0.28f),
+                    accent.copy(alpha = 0.30f),
                     Color.White.copy(alpha = 0.16f)
                 )
             } else {
                 listOf(
                     Color.White.copy(alpha = 0.90f),
-                    Color(0xFF1E90FF).copy(alpha = 0.25f),
+                    accent.copy(alpha = 0.28f),
                     Color.Black.copy(alpha = 0.08f)
                 )
             }
@@ -474,11 +449,12 @@ fun editorialPillContentColor(
     isDark: Boolean = MaterialTheme.colorScheme.surface.isDarkSurfaceFast(),
 ): Color {
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
+    val scheme = MaterialTheme.colorScheme
     if (!isEditorial) return defaultColor
     return if (isSelected) {
-        if (isDark) Color(0xFF08080A) else Color(0xFFFBF9F5)
+        scheme.onPrimary
     } else {
-        if (isDark) Color(0xFFF5F2EB) else Color(0xFF111111)
+        scheme.onSurface
     }
 }
 
@@ -500,21 +476,18 @@ fun Modifier.reactBitsGlassSurface(
     isHighlighted: Boolean = false,
     baseTint: Color? = null,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.isDarkSurfaceFast()
-    val isSoftLight = LocalSoftLightMode.current
+    val scheme = MaterialTheme.colorScheme
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    val isDark = scheme.surface.isDarkSurfaceFast()
     val isEditorial = LocalAppVisualStyle.current == "EDITORIAL"
 
     if (isEditorial) {
         val editorialShape = RoundedCornerShape(cornerRadiusDp)
-        val editorialBg = baseTint ?: when {
-            isDark -> if (isHighlighted) Color(0xFF1A1A20) else Color(0xFF111115)
-            isSoftLight -> if (isHighlighted) Color(0xFFD5D0C5) else Color(0xFFDDD8CE)
-            else -> if (isHighlighted) Color(0xFFEDE8DF) else Color(0xFFF5F1E9)
-        }
-        val editorialBorder = if (isDark) {
-            Color(0xFFF5F2EB).copy(alpha = if (isHighlighted) 0.38f else 0.18f)
+        val editorialBg = baseTint ?: if (isHighlighted) scheme.surfaceContainerHigh else scheme.surfaceContainer
+        val editorialBorder = if (isHighlighted) {
+            scheme.primary.copy(alpha = 0.55f)
         } else {
-            Color(0xFF1A1917).copy(alpha = if (isHighlighted) 0.35f else 0.16f)
+            scheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.40f)
         }
         return this
             .clip(editorialShape)
@@ -524,9 +497,8 @@ fun Modifier.reactBitsGlassSurface(
 
     val shape = RoundedCornerShape(cornerRadiusDp)
     val frostColor = baseTint ?: when {
-        isDark -> Color(0xFF0F141E).copy(alpha = 0.64f + backgroundOpacity * 0.25f)
-        isSoftLight -> Color(0xFFE8EDF5).copy(alpha = 0.76f + backgroundOpacity * 0.15f)
-        else -> Color(0xFFF8FAFC).copy(alpha = 0.82f + backgroundOpacity * 0.12f)
+        isDark -> extendedColors.glassTint.copy(alpha = 0.68f + backgroundOpacity * 0.25f)
+        else -> extendedColors.glassTint.copy(alpha = 0.80f + backgroundOpacity * 0.14f)
     }
 
     return this

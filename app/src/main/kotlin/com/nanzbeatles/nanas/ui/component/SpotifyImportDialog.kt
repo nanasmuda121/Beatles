@@ -84,6 +84,7 @@ import com.nanzbeatles.innertube.models.SongItem
 import com.nanzbeatles.nanas.LocalDatabase
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.constants.LiquidGlassEffectKey
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.utils.SpotifyPlaylistImporter
 import com.nanzbeatles.nanas.utils.rememberPreference
 import kotlinx.coroutines.Job
@@ -228,7 +229,7 @@ fun SpotifyImportDialog(
 
     fun triggerFetch(targetUrl: String) {
         if (targetUrl.isBlank()) {
-            fetchError = "Masukkan link Spotify atau YouTube Music terlebih dahulu"
+            fetchError = AppLocaleManager.localized("Enter a Spotify or YouTube Music link first", "Masukkan link Spotify atau YouTube Music terlebih dahulu")
             return
         }
         isFetchingPlaylist = true
@@ -243,7 +244,7 @@ fun SpotifyImportDialog(
                 selectedTrackIndices.clear()
                 selectedTrackIndices.addAll(data.tracks.indices)
             }.onFailure { err ->
-                fetchError = err.message ?: "Gagal mengambil data playlist"
+                fetchError = err.message ?: AppLocaleManager.localized("Failed to fetch playlist data", "Gagal mengambil data playlist")
             }
         }
     }
@@ -366,13 +367,13 @@ fun SpotifyImportDialog(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Import via Link",
+                                text = AppLocaleManager.localized("Import via Link", "Import via Link"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isDark) Color.White else Color.Black
                             )
                             Text(
-                                text = "Playlist, Album, Lagu & Artis (Spotify / YT Music)",
+                                text = AppLocaleManager.localized("Playlists, Albums, Songs & Artists (Spotify / YT Music)", "Playlist, Album, Lagu & Artis (Spotify / YT Music)"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
                             )
@@ -388,7 +389,7 @@ fun SpotifyImportDialog(
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.close),
-                                    contentDescription = "Tutup",
+                                    contentDescription = AppLocaleManager.localized("Close", "Tutup"),
                                     tint = if (isDark) Color.White.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.7f),
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -419,8 +420,8 @@ fun SpotifyImportDialog(
                                             urlInput = it
                                             fetchError = null
                                         },
-                                        label = { Text("Link Spotify / YouTube Music") },
-                                        placeholder = { Text("https://open.spotify.com/... atau music.youtube.com/...") },
+                                        label = { Text(AppLocaleManager.localized("Spotify / YouTube Music Link", "Link Spotify / YouTube Music")) },
+                                        placeholder = { Text(AppLocaleManager.localized("https://open.spotify.com/... or music.youtube.com/...", "https://open.spotify.com/... atau music.youtube.com/...")) },
                                         singleLine = true,
                                         enabled = !isFetchingPlaylist,
                                         shape = RoundedCornerShape(16.dp),
@@ -434,7 +435,7 @@ fun SpotifyImportDialog(
                                                 IconButton(onClick = { urlInput = "" }) {
                                                     Icon(
                                                         painter = painterResource(R.drawable.close),
-                                                        contentDescription = "Hapus",
+                                                        contentDescription = AppLocaleManager.localized("Clear", "Hapus"),
                                                         modifier = Modifier.size(18.dp)
                                                     )
                                                 }
@@ -467,7 +468,7 @@ fun SpotifyImportDialog(
                                                     } else {
                                                         Toast.makeText(
                                                             context,
-                                                            "Clipboard kosong",
+                                                            AppLocaleManager.localized("Clipboard is empty", "Clipboard kosong"),
                                                             Toast.LENGTH_SHORT
                                                         ).show()
                                                     }
@@ -486,7 +487,7 @@ fun SpotifyImportDialog(
                                                 )
                                                 Spacer(Modifier.width(6.dp))
                                                 Text(
-                                                    text = "Tempel dari Clipboard",
+                                                    text = AppLocaleManager.localized("Paste from Clipboard", "Tempel dari Clipboard"),
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = activeAccent
@@ -534,7 +535,7 @@ fun SpotifyImportDialog(
                                                 .weight(1f)
                                                 .height(48.dp)
                                         ) {
-                                            Text("Batal", fontWeight = FontWeight.SemiBold)
+                                            Text(AppLocaleManager.localized("Cancel", "Batal"), fontWeight = FontWeight.SemiBold)
                                         }
 
                                         Button(
@@ -557,9 +558,9 @@ fun SpotifyImportDialog(
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Spacer(Modifier.width(8.dp))
-                                                Text("Memuat...", fontWeight = FontWeight.Bold)
+                                                Text(AppLocaleManager.localized("Loading...", "Memuat..."), fontWeight = FontWeight.Bold)
                                             } else {
-                                                Text("Cari Playlist", fontWeight = FontWeight.Bold)
+                                                Text(AppLocaleManager.localized("Find Playlist", "Cari Playlist"), fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -639,7 +640,10 @@ fun SpotifyImportDialog(
                                                     color = previewAccent.copy(alpha = 0.18f)
                                                 ) {
                                                     Text(
-                                                        text = "${data.type.label} • ${data.tracks.size} Lagu ditemukan",
+                                                        text = AppLocaleManager.localized(
+                                                            "${data.type.label} • ${data.tracks.size} Songs found",
+                                                            "${data.type.label} • ${data.tracks.size} Lagu ditemukan"
+                                                        ),
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = previewAccent,
@@ -654,7 +658,7 @@ fun SpotifyImportDialog(
                                                     fetchError = null
                                                 }
                                             ) {
-                                                Text("Ganti", fontSize = 12.sp, color = previewAccent)
+                                                Text(AppLocaleManager.localized("Change", "Ganti"), fontSize = 12.sp, color = previewAccent)
                                             }
                                         }
                                     }
@@ -684,7 +688,7 @@ fun SpotifyImportDialog(
                                                         } else {
                                                             Toast.makeText(
                                                                 context,
-                                                                "Gagal menemukan lagu yang cocok untuk diputar",
+                                                                AppLocaleManager.localized("Failed to find matching song to play", "Gagal menemukan lagu yang cocok untuk diputar"),
                                                                 Toast.LENGTH_SHORT
                                                             ).show()
                                                         }
@@ -697,7 +701,7 @@ fun SpotifyImportDialog(
                                                         } else {
                                                             Toast.makeText(
                                                                 context,
-                                                                "Halaman artis tidak ditemukan, silakan import daftar lagunya di bawah",
+                                                                AppLocaleManager.localized("Artist page not found, please import the songs below", "Halaman artis tidak ditemukan, silakan import daftar lagunya di bawah"),
                                                                 Toast.LENGTH_SHORT
                                                             ).show()
                                                         }
@@ -721,7 +725,7 @@ fun SpotifyImportDialog(
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Spacer(Modifier.width(8.dp))
-                                                Text("Membuka...", fontWeight = FontWeight.Bold)
+                                                Text(AppLocaleManager.localized("Opening...", "Membuka..."), fontWeight = FontWeight.Bold)
                                             } else {
                                                 Icon(
                                                     painter = painterResource(
@@ -734,9 +738,9 @@ fun SpotifyImportDialog(
                                                 Spacer(Modifier.width(8.dp))
                                                 Text(
                                                     text = if (showPlayTrackQuickButton) {
-                                                        "Putar Lagu Sekarang"
+                                                        AppLocaleManager.localized("Play Song Now", "Putar Lagu Sekarang")
                                                     } else {
-                                                        "Buka Halaman Artis (${data.name})"
+                                                        AppLocaleManager.localized("Open Artist Page (${data.name})", "Buka Halaman Artis (${data.name})")
                                                     },
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -750,7 +754,7 @@ fun SpotifyImportDialog(
                                     OutlinedTextField(
                                         value = customPlaylistName,
                                         onValueChange = { customPlaylistName = it },
-                                        label = { Text("Nama Playlist di Pustaka") },
+                                        label = { Text(AppLocaleManager.localized("Playlist Name in Library", "Nama Playlist di Pustaka")) },
                                         singleLine = true,
                                         shape = RoundedCornerShape(14.dp),
                                         colors = OutlinedTextFieldDefaults.colors(
@@ -771,7 +775,10 @@ fun SpotifyImportDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Daftar Lagu (${selectedTrackIndices.size}/${data.tracks.size} dipilih)",
+                                            text = AppLocaleManager.localized(
+                                                "Track List (${selectedTrackIndices.size}/${data.tracks.size} selected)",
+                                                "Daftar Lagu (${selectedTrackIndices.size}/${data.tracks.size} dipilih)"
+                                            ),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155)
@@ -788,7 +795,11 @@ fun SpotifyImportDialog(
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
                                             Text(
-                                                text = if (allSelected) "Hapus Pilihan" else "Pilih Semua",
+                                                text = if (allSelected) {
+                                                    AppLocaleManager.localized("Deselect All", "Hapus Pilihan")
+                                                } else {
+                                                    AppLocaleManager.localized("Select All", "Pilih Semua")
+                                                },
                                                 fontSize = 12.sp,
                                                 color = previewAccent,
                                                 fontWeight = FontWeight.SemiBold
@@ -858,7 +869,7 @@ fun SpotifyImportDialog(
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                         Text(
-                                                            text = track.artist.ifBlank { "Artis tidak diketahui" },
+                                                            text = track.artist.ifBlank { AppLocaleManager.localized("Unknown artist", "Artis tidak diketahui") },
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B),
                                                             maxLines = 1,
@@ -892,7 +903,7 @@ fun SpotifyImportDialog(
                                                 .weight(1f)
                                                 .height(48.dp)
                                         ) {
-                                            Text("Batal", fontWeight = FontWeight.SemiBold)
+                                            Text(AppLocaleManager.localized("Cancel", "Batal"), fontWeight = FontWeight.SemiBold)
                                         }
 
                                         Button(
@@ -908,7 +919,7 @@ fun SpotifyImportDialog(
                                                     totalCount = chosenTracks.size,
                                                     matchedCount = 0,
                                                     failedCount = 0,
-                                                    currentTrackTitle = "Menyiapkan import lagu..."
+                                                    currentTrackTitle = AppLocaleManager.localized("Preparing song import...", "Menyiapkan import lagu...")
                                                 )
 
                                                 activeJob = scope.launch {
@@ -925,7 +936,7 @@ fun SpotifyImportDialog(
                                                     res.onSuccess { summary ->
                                                         importSummary = summary
                                                     }.onFailure { err ->
-                                                        fetchError = err.message ?: "Gagal mengimport lagu"
+                                                        fetchError = err.message ?: AppLocaleManager.localized("Failed to import songs", "Gagal mengimport lagu")
                                                         playlistData = null
                                                     }
                                                 }
@@ -942,7 +953,10 @@ fun SpotifyImportDialog(
                                                 .testTag("spotify_start_import_button")
                                         ) {
                                             Text(
-                                                text = "Import ${selectedTrackIndices.size} Lagu",
+                                                text = AppLocaleManager.localized(
+                                                    "Import ${selectedTrackIndices.size} Songs",
+                                                    "Import ${selectedTrackIndices.size} Lagu"
+                                                ),
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
@@ -973,7 +987,7 @@ fun SpotifyImportDialog(
                                     Spacer(Modifier.height(18.dp))
 
                                     Text(
-                                        text = "Mengimport Lagu ke Pustaka...",
+                                        text = AppLocaleManager.localized("Importing Songs to Library...", "Mengimport Lagu ke Pustaka..."),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -981,7 +995,7 @@ fun SpotifyImportDialog(
                                     Spacer(Modifier.height(6.dp))
 
                                     Text(
-                                        text = prog?.currentTrackTitle ?: "Memproses...",
+                                        text = prog?.currentTrackTitle ?: AppLocaleManager.localized("Processing...", "Memproses..."),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B),
                                         maxLines = 1,
@@ -1009,12 +1023,18 @@ fun SpotifyImportDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "${prog?.processedCount ?: 0} / ${prog?.totalCount ?: 0} lagu",
+                                            text = AppLocaleManager.localized(
+                                                "${prog?.processedCount ?: 0} / ${prog?.totalCount ?: 0} songs",
+                                                "${prog?.processedCount ?: 0} / ${prog?.totalCount ?: 0} lagu"
+                                            ),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            text = "Berhasil: ${prog?.matchedCount ?: 0}",
+                                            text = AppLocaleManager.localized(
+                                                "Matched: ${prog?.matchedCount ?: 0}",
+                                                "Berhasil: ${prog?.matchedCount ?: 0}"
+                                            ),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = activeAccent,
                                             fontWeight = FontWeight.Bold
@@ -1050,7 +1070,7 @@ fun SpotifyImportDialog(
                                     Spacer(Modifier.height(14.dp))
 
                                     Text(
-                                        text = "Playlist Berhasil Diimport!",
+                                        text = AppLocaleManager.localized("Playlist Imported Successfully!", "Playlist Berhasil Diimport!"),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1058,7 +1078,10 @@ fun SpotifyImportDialog(
                                     Spacer(Modifier.height(6.dp))
 
                                     Text(
-                                        text = "\"${summary.playlistName}\"\n${summary.matchedCount} dari ${summary.totalRequested} lagu berhasil ditambahkan ke Pustaka.",
+                                        text = AppLocaleManager.localized(
+                                            "\"${summary.playlistName}\"\n${summary.matchedCount} of ${summary.totalRequested} songs added to Library.",
+                                            "\"${summary.playlistName}\"\n${summary.matchedCount} dari ${summary.totalRequested} lagu berhasil ditambahkan ke Pustaka."
+                                        ),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569),
                                         textAlign = TextAlign.Center
@@ -1067,7 +1090,10 @@ fun SpotifyImportDialog(
                                     if (summary.failedTracks.isNotEmpty()) {
                                         Spacer(Modifier.height(10.dp))
                                         Text(
-                                            text = "${summary.failedTracks.size} lagu tidak ditemukan kecocokannya.",
+                                            text = AppLocaleManager.localized(
+                                                "${summary.failedTracks.size} songs could not be matched.",
+                                                "${summary.failedTracks.size} lagu tidak ditemukan kecocokannya."
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
                                         )
@@ -1086,7 +1112,7 @@ fun SpotifyImportDialog(
                                                 .weight(1f)
                                                 .height(48.dp)
                                         ) {
-                                            Text("Tutup", fontWeight = FontWeight.SemiBold)
+                                            Text(AppLocaleManager.localized("Close", "Tutup"), fontWeight = FontWeight.SemiBold)
                                         }
 
                                         if (onPlaylistImported != null && summary.matchedCount > 0) {
@@ -1105,7 +1131,7 @@ fun SpotifyImportDialog(
                                                     .height(48.dp)
                                                     .testTag("spotify_open_playlist_button")
                                             ) {
-                                                Text("Buka Playlist", fontWeight = FontWeight.Bold)
+                                                Text(AppLocaleManager.localized("Open Playlist", "Buka Playlist"), fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }

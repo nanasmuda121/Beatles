@@ -16,7 +16,20 @@ val EnableDynamicIconKey = booleanPreferencesKey("enableDynamicIcon")
 val EnableHighRefreshRateKey = booleanPreferencesKey("enableHighRefreshRate")
 val DynamicThemeKey = booleanPreferencesKey("dynamicTheme")
 val SelectedThemeColorKey = intPreferencesKey("selectedThemeColor")
+val UseMaterialYouKey = booleanPreferencesKey("useMaterialYouDynamicColor")
+val ThemePaletteStyleKey = stringPreferencesKey("themePaletteStyle")
+val LogoColorModeKey = stringPreferencesKey("logoColorMode")
+val CustomLogoColorKey = intPreferencesKey("customLogoColor")
+val CustomAppIconUriKey = stringPreferencesKey("customAppIconUri")
+val DeveloperPhotoUriKey = stringPreferencesKey("developerPhotoUri")
+val SyncHomeLauncherIconKey = booleanPreferencesKey("syncHomeLauncherIcon")
+val ActiveLauncherIconAliasKey = stringPreferencesKey("activeLauncherIconAlias")
 val SelectedFontKey = stringPreferencesKey("selectedFont")
+val UiFontIdKey = stringPreferencesKey("uiFontId")
+val DisplayFontIdKey = stringPreferencesKey("displayFontId")
+val LyricsFontIdKey = stringPreferencesKey("lyricsFontId")
+val ExporterFontIdKey = stringPreferencesKey("exporterFontId")
+val PendingFontRestoreRefsKey = stringPreferencesKey("pendingFontRestoreRefs")
 val FontScaleKey = floatPreferencesKey("fontScale")
 val FontBoldnessKey = floatPreferencesKey("fontBoldness")
 val DarkModeKey = stringPreferencesKey("darkMode")
@@ -26,6 +39,26 @@ val AppVisualStyleKey = stringPreferencesKey("appVisualStyle")
 enum class AppVisualStyle(val title: String, val subtitle: String) {
     LIQUID_GLASS("Liquid Glass", "Glass Ringan & Bening"),
     EDITORIAL("Editorial", "Tipografi Majalah & Garis Tegas"),
+}
+
+enum class ThemePaletteStyle(
+    val titleEn: String,
+    val titleId: String,
+    val subtitleEn: String,
+    val subtitleId: String,
+) {
+    VIBRANT("Vibrant", "Vibrant", "Rich & saturated accents", "Aksen kaya & menonjol"),
+    TONAL("Tonal", "Tonal", "Soft & balanced Material 3 tones", "Nada lembut & seimbang"),
+    MONOCHROME("Monochrome", "Monokrom", "Clean neutral grayscale palette", "Palet abu-abu netral & bersih"),
+}
+
+enum class LogoColorMode(
+    val titleEn: String,
+    val titleId: String,
+) {
+    FOLLOW_THEME("Follow Theme", "Ikuti Tema"),
+    CUSTOM("Custom Color", "Warna Kustom"),
+    CUSTOM_IMAGE("Custom Image", "Gambar Kustom"),
 }
 
 val PureBlackKey = booleanPreferencesKey("pureBlack")

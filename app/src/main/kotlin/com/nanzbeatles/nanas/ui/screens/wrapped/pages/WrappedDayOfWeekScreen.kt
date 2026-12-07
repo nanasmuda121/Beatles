@@ -55,7 +55,11 @@ fun WrappedDayOfWeekScreen(
         }
     }
 
-    val dayNames = listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+    val dayNames = if (com.nanzbeatles.nanas.utils.AppLocaleManager.isIndonesianActive()) {
+        listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+    } else {
+        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    }
     val maxMinutes = listeningByDayOfWeek.values.maxOrNull()?.coerceAtLeast(1) ?: 1
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -72,7 +76,7 @@ fun WrappedDayOfWeekScreen(
                 enter = fadeIn(tween(1000)) + slideInVertically(tween(1000))
             ) {
                 Text(
-                    text = "Pekan Musik Anda",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Your Music Week", "Pekan Musik Anda"),
                     fontFamily = bbh_bartle,
                     fontSize = 36.sp,
                     color = Color.White,

@@ -55,4 +55,16 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Dynamic Launcher Icon Preset Backgrounds -->
+    <color name="ic_launcher_bg_gold">#FFF59E0B</color>
+    <color name="ic_launcher_bg_blue">#FF1E90FF</color>
+    <color name="ic_launcher_bg_emerald">#FF10B981</color>
+    <color name="ic_launcher_bg_rose">#FFF43F5E</color>
+    <color name="ic_launcher_bg_violet">#FF8B5CF6</color>
+    <color name="ic_launcher_bg_cyan">#FF06B6D4</color>
+    <color name="ic_launcher_bg_orange">#FFFB923C</color>
+    <color name="ic_launcher_bg_crimson">#FFEF4444</color>
+    <color name="ic_launcher_bg_pink">#FFEC4899</color>
+    <color name="ic_launcher_bg_light">#FFF8FAFC</color>
 </resources>

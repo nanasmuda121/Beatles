@@ -76,6 +76,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -151,13 +152,14 @@ fun LockScreenPlayerContent(
         }
     }
 
-    val indonesianLocale = remember { Locale("id", "ID") }
-    val dateText = remember(nowMillis / 60_000L) {
-        val raw = SimpleDateFormat("EEEE d MMMM", indonesianLocale).format(Date(nowMillis))
-        raw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(indonesianLocale) else it.toString() }
+    val activeLocale = remember { Locale.getDefault() }
+    val dateText = remember(nowMillis / 60_000L, activeLocale) {
+        val raw = SimpleDateFormat("EEEE d MMMM", activeLocale).format(Date(nowMillis))
+        raw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(activeLocale) else it.toString() }
     }
-    val clockText = remember(nowMillis / 1000L) {
-        SimpleDateFormat("HH.mm", indonesianLocale).format(Date(nowMillis))
+    val clockText = remember(nowMillis / 1000L, activeLocale) {
+        val pattern = if (activeLocale.language.lowercase(Locale.ROOT) in setOf("id", "in")) "HH.mm" else "HH:mm"
+        SimpleDateFormat(pattern, activeLocale).format(Date(nowMillis))
     }
 
     // Real-time playback position (60ms cadence for silky karaoke sweep)
@@ -236,14 +238,19 @@ fun LockScreenPlayerContent(
     }
 
     // Extract blurred album artwork + ambient color tone
+    val defaultLockAmbient = lerp(
+        Color(0xFF181A22),
+        androidx.compose.material3.MaterialTheme.colorScheme.primary,
+        0.28f
+    )
     var blurredBackdrop by remember { mutableStateOf<ImageBitmap?>(null) }
-    var targetAmbientColor by remember { mutableStateOf(Color(0xFF4A251B)) }
+    var targetAmbientColor by remember { mutableStateOf(defaultLockAmbient) }
 
-    LaunchedEffect(mediaMetadata?.thumbnailUrl) {
+    LaunchedEffect(mediaMetadata?.thumbnailUrl, defaultLockAmbient) {
         val url = mediaMetadata?.thumbnailUrl
         if (url.isNullOrBlank()) {
             blurredBackdrop = null
-            targetAmbientColor = Color(0xFF28201E)
+            targetAmbientColor = defaultLockAmbient
             return@LaunchedEffect
         }
         withContext(Dispatchers.IO) {
@@ -476,11 +483,10 @@ fun LockScreenPlayerContent(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.music_note),
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.55f),
-                                        modifier = Modifier.size(56.dp)
+                                    com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge(
+                                        size = 64.dp,
+                                        containerColor = Color(0xFF12151C),
+                                        logoTint = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.logoColor,
                                     )
                                     Text(
                                         text = "Putar lagu untuk melihat lirik di layar kunci",
@@ -575,6 +581,8 @@ private fun LockScreenKaraokeLyricsList(
     onSeekToLine: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val resolvedFonts by com.nanzbeatles.nanas.font.CustomFontManager.resolvedFontsFlow.collectAsState()
+    val lyricsFontFamily = resolvedFonts.lyrics.fontFamily
     val listState = rememberLazyListState()
 
     LaunchedEffect(currentLineIndex) {
@@ -602,6 +610,7 @@ private fun LockScreenKaraokeLyricsList(
                     entry = entry,
                     nextLineTimeMs = nextEntryTime,
                     positionMs = positionMs,
+                    fontFamily = lyricsFontFamily,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onSeekToLine(entry.time) }
@@ -616,6 +625,7 @@ private fun LockScreenKaraokeLyricsList(
                 Text(
                     text = entry.text,
                     style = TextStyle(
+                        fontFamily = lyricsFontFamily,
                         fontSize = 27.sp,
                         lineHeight = 35.sp,
                         fontWeight = FontWeight.Bold,
@@ -640,13 +650,14 @@ private fun KaraokeActiveLineText(
     entry: LyricsEntry,
     nextLineTimeMs: Long,
     positionMs: Long,
+    fontFamily: FontFamily = FontFamily.Default,
     modifier: Modifier = Modifier,
 ) {
-    val activeBright = Color.White
+    val activeBright = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.lyricsActiveHighlight
     val activeMuted = Color.White.copy(alpha = 0.40f)
     val words = entry.words
 
-    val annotated = remember(entry, positionMs, nextLineTimeMs) {
+    val annotated = remember(entry, positionMs, nextLineTimeMs, activeBright) {
         if (!words.isNullOrEmpty()) {
             buildAnnotatedString {
                 words.forEachIndexed { idx, w ->
@@ -709,6 +720,7 @@ private fun KaraokeActiveLineText(
     Text(
         text = annotated,
         style = TextStyle(
+            fontFamily = fontFamily,
             fontSize = 30.sp,
             lineHeight = 38.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -789,11 +801,10 @@ private fun LockScreenGlassPlayerCard(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    Icon(
-                        painter = painterResource(R.drawable.music_note),
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.72f),
-                        modifier = Modifier.size(26.dp)
+                    com.nanzbeatles.nanas.ui.component.BeatlesLogo(
+                        tint = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.logoColor,
+                        backgroundForContrast = Color(0xFF141820),
+                        modifier = Modifier.size(28.dp)
                     )
                 }
             }
@@ -841,15 +852,21 @@ private fun LockScreenGlassPlayerCard(
             ) {
                 Text(
                     text = formatLockScreenTime(positionMs),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.78f)
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontFeatureSettings = "tnum",
+                    )
                 )
                 Text(
                     text = if (durationMs > 0L) "-${formatLockScreenTime(remainingMs)}" else "-0:00",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.78f)
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontFeatureSettings = "tnum",
+                    )
                 )
             }
         }

@@ -433,7 +433,7 @@ fun LyricVideoCreationDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "Buat Video Lirik",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Create Lyric Video", "Buat Video Lirik"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -487,11 +487,11 @@ fun LyricVideoCreationDialog(
                         if (!isGenerating) {
                             IconButton(
                                 onClick = onDismiss,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.close),
-                                    contentDescription = "Tutup",
+                                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -530,14 +530,17 @@ fun LyricVideoCreationDialog(
                             Spacer(Modifier.height(12.dp))
 
                             Text(
-                                text = "Video Lirik Siap!",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Lyric Video Ready!", "Video Lirik Siap!"),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Resolusi 720p HD • ${(effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)} detik",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "720p HD Resolution • ${(effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)} sec",
+                                    "Resolusi 720p HD • ${(effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)} detik"
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -624,7 +627,11 @@ fun LyricVideoCreationDialog(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = if (isSavedToGallery) "Tersimpan" else "Simpan Galeri",
+                                        text = if (isSavedToGallery) {
+                                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Saved", "Tersimpan")
+                                        } else {
+                                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Save Gallery", "Simpan Galeri")
+                                        },
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -689,8 +696,8 @@ fun LyricVideoCreationDialog(
                                     Text(
                                         text = when {
                                             isUploadingTempLink -> "Upload Link..."
-                                            isTempLinkCopied -> "Link Disalin"
-                                            else -> "Salin Link"
+                                            isTempLinkCopied -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Link Copied", "Link Disalin")
+                                            else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Copy Link", "Salin Link")
                                         },
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -905,19 +912,22 @@ fun LyricVideoCreationDialog(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(46.dp),
+                                        .height(48.dp),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
-                                    Text("Edit Ulang")
+                                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Edit Again", "Edit Ulang"))
                                 }
                                 Button(
                                     onClick = onDismiss,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(46.dp),
+                                        .height(48.dp),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
-                                    Text("Selesai", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Done", "Selesai"),
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
@@ -1127,7 +1137,7 @@ fun LyricVideoCreationDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Gaya Tampilan",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Display Style", "Gaya Tampilan"),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -1910,10 +1920,13 @@ fun LyricVideoCreationDialog(
                                 onClick = onDismiss,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(46.dp),
+                                    .height(48.dp),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
-                                Text("Batal", fontWeight = FontWeight.Medium)
+                                Text(
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Cancel", "Batal"),
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
 
                             val renderDurationSec = (effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)
@@ -1998,7 +2011,7 @@ fun LyricVideoCreationDialog(
                                 },
                                 modifier = Modifier
                                     .weight(1.6f)
-                                    .height(46.dp),
+                                    .height(48.dp),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Icon(
@@ -2008,7 +2021,10 @@ fun LyricVideoCreationDialog(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "Mulai Render (${renderDurationSec}d)",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Start Render (${renderDurationSec}s)",
+                                        "Mulai Render (${renderDurationSec}d)"
+                                    ),
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1
                                 )
@@ -2621,7 +2637,7 @@ private fun WaveSettingsWithDummyPreviewCard(
                         val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                             color = android.graphics.Color.argb(185, 255, 255, 255)
                             textSize = h * 0.115f
-                            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                            typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 500)
                         }
                         native.drawText("ILUSTRASI KURVA", graphLeft, h * 0.18f, labelPaint)
 
@@ -2667,7 +2683,7 @@ private fun WaveSettingsWithDummyPreviewCard(
                         val dummyLyricPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                             color = android.graphics.Color.WHITE
                             textSize = h * 0.145f
-                            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+                            typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 800)
                             setShadowLayer(8f, 0f, 0f, android.graphics.Color.argb(140, 255, 255, 255))
                         }
                         native.drawText("Lirik", -panelW * 0.34f, -2f, dummyLyricPaint)
@@ -2710,7 +2726,7 @@ private fun WaveSettingsWithDummyPreviewCard(
                             color = android.graphics.Color.WHITE
                             textSize = h * 0.085f
                             textAlign = android.graphics.Paint.Align.CENTER
-                            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+                            typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
                         }
                         native.drawText("@BeatlesMusic", caseCx, dummyCaseRect.top - 4f, miniTagPaint)
 

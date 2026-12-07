@@ -51,11 +51,9 @@ fun NavigationTitle(
     onClick: (() -> Unit)? = null,
     onPlayAllClick: (() -> Unit)? = null,
 ) {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val titleColor = if (isDark) Color.White else Color(0xFF0A0C10)
-    val labelColor = if (isDark) Color(0xFF9EA2AE) else Color(0xFF5A6070)
-    val pillBg = if (isDark) Color(0xFF17181D) else Color(0xFFECEEF3)
-    val pillBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+    val titleColor = MaterialTheme.colorScheme.onBackground
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val pillBg = MaterialTheme.colorScheme.surfaceContainerHigh
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -66,19 +64,20 @@ fun NavigationTitle(
             .clickable(enabled = onClick != null) {
                 onClick?.invoke()
             }
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
     ) {
         thumbnail?.invoke()
 
         Column(
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.weight(1f)
         ) {
             label?.let { labelText ->
                 Text(
                     text = labelText,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
                     color = labelColor,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -86,8 +85,8 @@ fun NavigationTitle(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
                 ),
                 color = titleColor,
                 overflow = TextOverflow.Ellipsis,
@@ -96,7 +95,7 @@ fun NavigationTitle(
         }
 
         onPlayAllClick?.let { playAllClick ->
-            val pillShape = RoundedCornerShape(12.dp)
+            val pillShape = RoundedCornerShape(50)
             OutlinedButton(
                 onClick = playAllClick,
                 shape = pillShape,
@@ -105,14 +104,12 @@ fun NavigationTitle(
                     containerColor = pillBg,
                     contentColor = titleColor
                 ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier
-                    .height(30.dp)
-                    .border(1.dp, pillBorder, pillShape)
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.height(34.dp)
             ) {
                 Text(
                     text = stringResource(R.string.play_all),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = titleColor
                 )
@@ -122,15 +119,14 @@ fun NavigationTitle(
         if (onClick != null) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
-                    .background(pillBg, CircleShape)
-                    .border(1.dp, pillBorder, CircleShape),
+                    .background(pillBg, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(R.drawable.arrow_forward),
-                    contentDescription = null,
+                    contentDescription = title,
                     tint = titleColor,
                     modifier = Modifier.size(16.dp)
                 )

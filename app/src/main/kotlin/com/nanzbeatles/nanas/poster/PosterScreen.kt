@@ -165,12 +165,12 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private fun stepTitle(step: PosterStep) = when (step) {
-    PosterStep.MODE -> "Buat Poster"
-    PosterStep.SONGS -> "Pilih lagu daftar putar"
-    PosterStep.PHOTOS -> "Pilih foto"
-    PosterStep.CUTOUT -> "Hapus background"
+    PosterStep.MODE -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Create Poster", "Buat Poster")
+    PosterStep.SONGS -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Select Playlist Songs", "Pilih lagu daftar putar")
+    PosterStep.PHOTOS -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Select Photos", "Pilih foto")
+    PosterStep.CUTOUT -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Remove Background", "Hapus background")
     PosterStep.BACKGROUND -> "Background"
-    PosterStep.EDITOR -> "Edit poster"
+    PosterStep.EDITOR -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Edit Poster", "Edit poster")
 }
 
 @Composable
@@ -179,6 +179,9 @@ fun PosterScreen(
     viewModel: PosterViewModel = hiltViewModel(),
 ) {
     val vm = viewModel
+    val activeLocaleTag = com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag
+    @Suppress("UNUSED_VARIABLE")
+    val localeObserver = activeLocaleTag
     LaunchedEffect(Unit) {
         vm.loadPlaylistSongsIfNeeded()
     }
@@ -191,7 +194,10 @@ fun PosterScreen(
             title = { Text(stepTitle(vm.step)) },
             navigationIcon = {
                 IconButton(onClick = { if (!vm.back()) navController.navigateUp() }) {
-                    Icon(painterResource(R.drawable.arrow_back), contentDescription = "Kembali")
+                    Icon(
+                        painterResource(R.drawable.arrow_back),
+                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back", "Kembali")
+                    )
                 }
             },
             actions = {
@@ -203,7 +209,10 @@ fun PosterScreen(
                         Icon(Icons.Rounded.Redo, contentDescription = "Redo")
                     }
                     IconButton(onClick = { vm.resetLayout() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Reset tata letak")
+                        Icon(
+                            Icons.Rounded.RestartAlt,
+                            contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Reset layout", "Reset tata letak")
+                        )
                     }
                 }
             },
@@ -242,35 +251,63 @@ private fun ModeStep(vm: PosterViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            "Buat poster dari daftar putar \"${vm.playlistName}\" dalam format Foto, Foto Live, atau Video (.MP4 + lagu).",
+            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Create a poster from playlist \"${vm.playlistName}\" in Photo, Live Photo, or Video (.MP4 + audio) format.",
+                "Buat poster dari daftar putar \"${vm.playlistName}\" dalam format Foto, Foto Live, atau Video (.MP4 + lagu)."
+            ),
             style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Card(
             onClick = { vm.selectMode(PosterMode.COLLAGE, output = PosterOutputFormat.PHOTO) },
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Mode 1: Kartu + Kolase (Foto)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    "3 kartu pemutar musik bergaya zig-zag, foto kamu (background dihapus presisi) menimpa kartu, " +
-                        "di atas kolase 3 foto buram. Semua elemen bebas diatur.",
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Mode 1: Cards + Collage (Photo)",
+                        "Mode 1: Kartu + Kolase (Foto)"
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "3 zig-zag music cards with your cutout photo layered over a blurred 3-photo collage. Fully customizable.",
+                        "3 kartu pemutar musik bergaya zig-zag, foto kamu (background dihapus presisi) menimpa kartu, di atas kolase 3 foto buram. Semua elemen bebas diatur."
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
         Card(
             onClick = { vm.selectMode(PosterMode.PHOTO3D, output = PosterOutputFormat.PHOTO) },
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Mode 2: Poster Foto (PNG)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Text(
-                    "Poster gambar statis resolusi penuh dengan kartu Glassmorphism transparan atau Akrilik 3D. " +
-                        "Mendukung pemisahan karakter & background serta bebas ganti rasio.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Mode 2: Photo Poster (PNG)",
+                        "Mode 2: Poster Foto (PNG)"
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "Pilih Tema Kartu:",
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Full-resolution static poster with Glassmorphism or 3D Acrylic cards, subject-background separation, and flexible aspect ratios.",
+                        "Poster gambar statis resolusi penuh dengan kartu Glassmorphism transparan atau Akrilik 3D. Mendukung pemisahan karakter & background serta bebas ganti rasio."
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Card Theme:", "Pilih Tema Kartu:"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
@@ -298,16 +335,28 @@ private fun ModeStep(vm: PosterViewModel) {
         Card(
             onClick = { vm.selectMode(PosterMode.PHOTO3D, output = PosterOutputFormat.FOTO_LIVE) },
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Mode 2: Foto Live (Motion Photo .JPG)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Text(
-                    "Motion Photo (.JPG • 3,2 detik • 30fps) dengan efek gelombang melayang halus, flip 3D, " +
-                        "zoom halus background foto, serta tampilan kaca transparan & kilau bintang khusus di kartu.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Mode 2: Live Photo (Motion Photo .JPG)",
+                        "Mode 2: Foto Live (Motion Photo .JPG)"
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "Pilih Mode Animasi:",
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Motion Photo (.JPG • 3.2s • 30fps) with floating wave motion, 3D flip, subtle background zoom, and glass sparkle effects.",
+                        "Motion Photo (.JPG • 3,2 detik • 30fps) dengan efek gelombang melayang halus, flip 3D, zoom halus background foto, serta tampilan kaca transparan & kilau bintang khusus di kartu."
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Animation Mode:", "Pilih Mode Animasi:"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
@@ -332,7 +381,7 @@ private fun ModeStep(vm: PosterViewModel) {
                     }
                 }
                 Text(
-                    "Pilih Tema Kartu:",
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Card Theme:", "Pilih Tema Kartu:"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
@@ -368,6 +417,8 @@ private fun ModeStep(vm: PosterViewModel) {
                 )
             },
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -375,15 +426,25 @@ private fun ModeStep(vm: PosterViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Rounded.Videocam, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("Mode 2: Poster Video (MP4 + Lagu)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Mode 2: Video Poster (MP4 + Song)",
+                            "Mode 2: Poster Video (MP4 + Lagu)"
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
                 Text(
-                    "Render video .MP4 HD/Full HD (30fps) dengan kartu kaca transparan bergelombang halus, " +
-                        "animasi zoom sangat pelan pada foto, serta bebas pilih lagu pengiring, durasi & pratinjau lirik.",
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Render HD/Full HD .MP4 video (30fps) with floating glass cards, slow photo zoom, custom song soundtrack, duration & lyrics preview.",
+                        "Render video .MP4 HD/Full HD (30fps) dengan kartu kaca transparan bergelombang halus, animasi zoom sangat pelan pada foto, serta bebas pilih lagu pengiring, durasi & pratinjau lirik."
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "Pilih Mode Animasi Video:",
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Video Animation Mode:", "Pilih Mode Animasi Video:"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
@@ -408,7 +469,7 @@ private fun ModeStep(vm: PosterViewModel) {
                     }
                 }
                 Text(
-                    "Pilih Tema Kartu Video:",
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Video Card Theme:", "Pilih Tema Kartu Video:"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,

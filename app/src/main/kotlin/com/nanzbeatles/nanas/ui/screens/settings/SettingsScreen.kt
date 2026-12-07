@@ -93,6 +93,12 @@ import com.nanzbeatles.nanas.utils.Updater
 import com.nanzbeatles.nanas.utils.rememberPreference
 import com.nanzbeatles.nanas.viewmodels.AccountSettingsViewModel
 import com.nanzbeatles.nanas.viewmodels.HomeViewModel
+import androidx.compose.ui.platform.testTag
+import com.nanzbeatles.nanas.constants.AppLanguageKey
+import com.nanzbeatles.nanas.constants.SYSTEM_DEFAULT
+import com.nanzbeatles.nanas.ui.component.AppLanguageDialog
+import com.nanzbeatles.nanas.ui.component.appLanguageDisplayName
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.innertube.YouTube
 import com.nanzbeatles.innertube.utils.parseCookieString
 
@@ -140,41 +146,24 @@ fun SettingsScreen(
 
     var showTokenEditor by rememberSaveable { mutableStateOf(false) }
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
-    var showSpotifyLogoutDialog by rememberSaveable { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
     val contentScrollState = rememberScrollState()
 
-    val syncUtils = com.nanzbeatles.nanas.LocalSyncUtils.current
-    val providerVisualState = com.nanzbeatles.nanas.spotify.LocalProviderVisualState.current
-    val (spotifyName, _) = rememberPreference(com.nanzbeatles.nanas.constants.SpotifyAccountNameKey, "")
-    val (spotifyEmail, _) = rememberPreference(com.nanzbeatles.nanas.constants.SpotifyAccountEmailKey, "")
-    val (spotifyImage, _) = rememberPreference(com.nanzbeatles.nanas.constants.SpotifyAccountImageKey, "")
-    val isSpotifyLoggedIn = providerVisualState.isSpotifyLoggedIn
+    val (appLanguage, onAppLanguageChange) = rememberPreference(AppLanguageKey, SYSTEM_DEFAULT)
+    var showAppLanguageDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(selectedTab) {
         contentScrollState.scrollTo(0)
     }
 
-    if (showSpotifyLogoutDialog) {
-        AlertDialog(
-            onDismissRequest = { showSpotifyLogoutDialog = false },
-            title = { Text("Keluar dari Spotify") },
-            text = { Text("Apakah Anda yakin ingin keluar dari akun Spotify? Playlist dan favorit dari YouTube Music tetap aman.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSpotifyLogoutDialog = false
-                        accountSettingsViewModel.logoutSpotifyAndClearSyncedContent()
-                        Toast.makeText(context, "Berhasil keluar dari Spotify", Toast.LENGTH_SHORT).show()
-                    }
-                ) {
-                    Text(stringResource(R.string.action_logout), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSpotifyLogoutDialog = false }) {
-                    Text(stringResource(android.R.string.cancel))
-                }
+    if (showAppLanguageDialog) {
+        AppLanguageDialog(
+            currentLanguage = appLanguage,
+            onDismiss = { showAppLanguageDialog = false },
+            onSelect = { selected ->
+                showAppLanguageDialog = false
+                onAppLanguageChange(selected)
+                AppLocaleManager.setLanguageAndApply(context, selected, recreateActivity = true)
             }
         )
     }
@@ -183,7 +172,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
             title = { Text(stringResource(R.string.action_logout)) },
-            text = { Text("Apakah Anda yakin ingin keluar dari akun YouTube Music?") },
+            text = { Text(stringResource(R.string.settings_ytm_logout_msg)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -323,15 +312,13 @@ fun SettingsScreen(
                     GeneralSettingsContent(
                         navController = navController,
                         context = context,
+                        appLanguage = appLanguage,
+                        onShowAppLanguageDialog = { showAppLanguageDialog = true },
                         isLoggedIn = isLoggedIn,
                         accountName = accountName,
                         accountImageUrl = accountImageUrl,
                         accountEmail = accountEmail,
                         accountChannelHandle = accountChannelHandle,
-                        isSpotifyLoggedIn = isSpotifyLoggedIn,
-                        spotifyName = spotifyName,
-                        spotifyEmail = spotifyEmail,
-                        spotifyImageUrl = spotifyImage.takeIf { it.isNotBlank() },
                         useLoginForBrowse = useLoginForBrowse,
                         onUseLoginForBrowseChange = onUseLoginForBrowseChange,
                         ytmSync = ytmSync,
@@ -340,11 +327,6 @@ fun SettingsScreen(
                         onNewReleaseNotificationsChange = onNewReleaseNotificationsChange,
                         onShowTokenEditor = { showTokenEditor = true },
                         onShowLogoutDialog = { showLogoutDialog = true },
-                        onShowSpotifyLogoutDialog = { showSpotifyLogoutDialog = true },
-                        onTriggerSyncNow = {
-                            syncUtils.performFullSync()
-                            Toast.makeText(context, "Menyinkronkan pustaka provider...", Toast.LENGTH_SHORT).show()
-                        },
                     )
                 }
 
@@ -374,15 +356,13 @@ fun SettingsScreen(
                     GeneralSettingsContent(
                         navController = navController,
                         context = context,
+                        appLanguage = appLanguage,
+                        onShowAppLanguageDialog = { showAppLanguageDialog = true },
                         isLoggedIn = isLoggedIn,
                         accountName = accountName,
                         accountImageUrl = accountImageUrl,
                         accountEmail = accountEmail,
                         accountChannelHandle = accountChannelHandle,
-                        isSpotifyLoggedIn = isSpotifyLoggedIn,
-                        spotifyName = spotifyName,
-                        spotifyEmail = spotifyEmail,
-                        spotifyImageUrl = spotifyImage.takeIf { it.isNotBlank() },
                         useLoginForBrowse = useLoginForBrowse,
                         onUseLoginForBrowseChange = onUseLoginForBrowseChange,
                         ytmSync = ytmSync,
@@ -391,11 +371,6 @@ fun SettingsScreen(
                         onNewReleaseNotificationsChange = onNewReleaseNotificationsChange,
                         onShowTokenEditor = { showTokenEditor = true },
                         onShowLogoutDialog = { showLogoutDialog = true },
-                        onShowSpotifyLogoutDialog = { showSpotifyLogoutDialog = true },
-                        onTriggerSyncNow = {
-                            syncUtils.performFullSync()
-                            Toast.makeText(context, "Menyinkronkan pustaka provider...", Toast.LENGTH_SHORT).show()
-                        },
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -431,15 +406,13 @@ fun SettingsScreen(
 private fun GeneralSettingsContent(
     navController: NavController,
     context: android.content.Context,
+    appLanguage: String,
+    onShowAppLanguageDialog: () -> Unit,
     isLoggedIn: Boolean,
     accountName: String,
     accountImageUrl: String?,
     accountEmail: String,
     accountChannelHandle: String,
-    isSpotifyLoggedIn: Boolean,
-    spotifyName: String,
-    spotifyEmail: String,
-    spotifyImageUrl: String?,
     useLoginForBrowse: Boolean,
     onUseLoginForBrowseChange: (Boolean) -> Unit,
     ytmSync: Boolean,
@@ -448,25 +421,143 @@ private fun GeneralSettingsContent(
     onNewReleaseNotificationsChange: (Boolean) -> Unit,
     onShowTokenEditor: () -> Unit,
     onShowLogoutDialog: () -> Unit,
-    onShowSpotifyLogoutDialog: () -> Unit,
-    onTriggerSyncNow: () -> Unit,
 ) {
+    // 0A. Theme & Logo Color Customization Quick Card (Visible immediately on Settings opening)
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .testTag("theme_and_logo_quick_setting")
+            .clickable { navController.navigate("settings/appearance/theme") },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge(
+                size = 44.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = AppLocaleManager.localized(
+                        "Theme & Logo Color Customization",
+                        "Kostumisasi Warna Tema & Logo"
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = AppLocaleManager.localized(
+                        "Pick theme seed color, custom Beatles logo color, HSV/Hex & auto WCAG contrast",
+                        "Pilih warna dasar tema, warna logo Beatles terpisah, HSV/Hex & kontras teks otomatis"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            Button(
+                onClick = { navController.navigate("settings/appearance/theme") },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = AppLocaleManager.localized("Customize", "Atur Warna"),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // 0B. App Language Quick Card
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .testTag("app_language_setting")
+            .clickable { onShowAppLanguageDialog() },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.language),
+                    contentDescription = stringResource(R.string.app_language),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.app_language),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = appLanguageDisplayName(appLanguage),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            OutlinedButton(
+                onClick = onShowAppLanguageDialog,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.select),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
     // 1. YouTube Music Account Card
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable {
                 if (isLoggedIn) navController.navigate("account")
                 else navController.navigate("login")
             },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isLoggedIn && isSpotifyLoggedIn) {
-                com.nanzbeatles.nanas.ui.component.YtMusicBrandRed.copy(alpha = 0.12f)
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-            }
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
         )
     ) {
         Row(
@@ -479,13 +570,13 @@ private fun GeneralSettingsContent(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(com.nanzbeatles.nanas.ui.component.YtMusicBrandRed.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
@@ -494,16 +585,16 @@ private fun GeneralSettingsContent(
                         painter = painterResource(if (isLoggedIn) R.drawable.account else R.drawable.login),
                         contentDescription = null,
                         tint = com.nanzbeatles.nanas.ui.component.YtMusicBrandRed,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isLoggedIn) accountName.ifEmpty { "YouTube Music" } else "Masuk YouTube Music",
+                    text = if (isLoggedIn) accountName.ifEmpty { "YouTube Music" } else stringResource(R.string.settings_login_ytm),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -511,8 +602,8 @@ private fun GeneralSettingsContent(
                 val subtitle = when {
                     isLoggedIn && accountEmail.isNotEmpty() -> "YouTube Music • $accountEmail"
                     isLoggedIn && accountChannelHandle.isNotEmpty() -> "YouTube Music • $accountChannelHandle"
-                    isLoggedIn -> "Terhubung ke YouTube Music"
-                    else -> "Masuk untuk sinkronisasi playlist & favorit"
+                    isLoggedIn -> stringResource(R.string.settings_connected_ytm)
+                    else -> stringResource(R.string.settings_login_ytm_desc)
                 }
                 Text(
                     text = subtitle,
@@ -539,130 +630,7 @@ private fun GeneralSettingsContent(
         }
     }
 
-    Spacer(modifier = Modifier.height(10.dp))
-
-    // 2. Spotify Account Card
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable {
-                if (!isSpotifyLoggedIn) navController.navigate("spotify_login")
-                else onTriggerSyncNow()
-            },
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSpotifyLoggedIn) {
-                com.nanzbeatles.nanas.ui.component.SpotifyBrandGreen.copy(alpha = 0.14f)
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-            }
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isSpotifyLoggedIn && spotifyImageUrl != null) {
-                AsyncImage(
-                    model = spotifyImageUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(com.nanzbeatles.nanas.ui.component.SpotifyBrandGreen.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    com.nanzbeatles.nanas.ui.component.SpotifyLogoIcon(
-                        tint = com.nanzbeatles.nanas.ui.component.SpotifyBrandGreen,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            Spacer(Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isSpotifyLoggedIn) spotifyName.ifEmpty { "Akun Spotify" } else "Masuk Spotify",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                val spSub = when {
-                    isSpotifyLoggedIn && spotifyEmail.isNotEmpty() -> "Spotify • $spotifyEmail"
-                    isSpotifyLoggedIn -> "Terhubung ke Spotify • Ketuk untuk sinkronkan"
-                    else -> "Gabungkan playlist, artis & lagu favorit Spotify"
-                }
-                Text(
-                    text = spSub,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (isSpotifyLoggedIn) {
-                OutlinedButton(
-                    onClick = onShowSpotifyLogoutDialog,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(stringResource(R.string.action_logout))
-                }
-            } else {
-                Button(
-                    onClick = { navController.navigate("spotify_login") },
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = com.nanzbeatles.nanas.ui.component.SpotifyBrandGreen,
-                        contentColor = androidx.compose.ui.graphics.Color.Black,
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(stringResource(R.string.login), fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-
-    if (isLoggedIn && isSpotifyLoggedIn) {
-        Spacer(modifier = Modifier.height(8.dp))
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .clickable { onTriggerSyncNow() },
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-            )
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.cached),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "Mode Dual Provider aktif • Gradient hijau (Spotify) & merah (YT Music). Ketuk untuk sinkronkan sekarang.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-    }
-
-    Spacer(modifier = Modifier.height(10.dp))
+    Spacer(modifier = Modifier.height(12.dp))
 
     var showDynamicIslandDialog by rememberSaveable { mutableStateOf(false) }
     val (dynamicIslandEnabled, _) = rememberPreference(
@@ -684,9 +652,9 @@ private fun GeneralSettingsContent(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable { showDynamicIslandDialog = true },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (dynamicIslandEnabled) {
                 androidx.compose.ui.graphics.Color(0xFF1DB954).copy(alpha = 0.16f)
@@ -714,7 +682,7 @@ private fun GeneralSettingsContent(
                 )
             }
 
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -724,15 +692,15 @@ private fun GeneralSettingsContent(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 val modeName = when (dynamicIslandMode) {
-                    com.nanzbeatles.nanas.constants.DynamicIslandMode.BOLA -> "Bola"
-                    com.nanzbeatles.nanas.constants.DynamicIslandMode.KECIL -> "Kecil"
-                    com.nanzbeatles.nanas.constants.DynamicIslandMode.SEDANG -> "Sedang"
+                    com.nanzbeatles.nanas.constants.DynamicIslandMode.BOLA -> stringResource(R.string.settings_dynamic_island_mode_ball)
+                    com.nanzbeatles.nanas.constants.DynamicIslandMode.KECIL -> stringResource(R.string.settings_dynamic_island_mode_small)
+                    com.nanzbeatles.nanas.constants.DynamicIslandMode.SEDANG -> stringResource(R.string.settings_dynamic_island_mode_medium)
                 }
                 Text(
                     text = if (dynamicIslandEnabled) {
-                        "Aktif • Mode $modeName & Kostumisasi Warna"
+                        stringResource(R.string.settings_dynamic_island_active_desc, modeName)
                     } else {
-                        "Nonaktif • Ketuk untuk aktifkan & atur tampilan"
+                        stringResource(R.string.settings_dynamic_island_inactive_desc)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -746,7 +714,7 @@ private fun GeneralSettingsContent(
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(
-                    text = if (dynamicIslandEnabled) "Atur" else "Aktifkan",
+                    text = if (dynamicIslandEnabled) stringResource(R.string.settings_action_configure) else stringResource(R.string.enable),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -754,7 +722,7 @@ private fun GeneralSettingsContent(
         }
     }
 
-    Spacer(modifier = Modifier.height(12.dp))
+    Spacer(modifier = Modifier.height(16.dp))
 
     // Account Options
     Material3SettingsGroup(
@@ -848,13 +816,13 @@ private fun GeneralSettingsContent(
             Material3SettingsItem(
                 icon = painterResource(R.drawable.discord),
                 title = { Text(stringResource(R.string.discord_integration)) },
-                description = { Text("Tampilkan aktivitas lagu di profil Discord") },
+                description = { Text(stringResource(R.string.settings_discord_desc)) },
                 onClick = { navController.navigate("settings/integrations/discord") }
             ),
             Material3SettingsItem(
                 icon = painterResource(R.drawable.music_note),
                 title = { Text(stringResource(R.string.lastfm_integration)) },
-                description = { Text("Scrobble otomatis lagu yang Anda dengarkan") },
+                description = { Text(stringResource(R.string.settings_lastfm_desc)) },
                 onClick = { navController.navigate("settings/integrations/lastfm") }
             ),
             Material3SettingsItem(
@@ -866,8 +834,35 @@ private fun GeneralSettingsContent(
             Material3SettingsItem(
                 icon = painterResource(R.drawable.integration),
                 title = { Text(stringResource(R.string.integrations)) },
-                description = { Text("Kelola semua koneksi dan integrasi pihak ketiga") },
+                description = { Text(stringResource(R.string.settings_integrations_manage_desc)) },
                 onClick = { navController.navigate("settings/integrations") }
+            )
+        )
+    )
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    // About Developer quick entry
+    Material3SettingsGroup(
+        title = AppLocaleManager.localized("About", "Tentang"),
+        items = listOf(
+            Material3SettingsItem(
+                icon = painterResource(R.drawable.info),
+                title = {
+                    Text(
+                        text = AppLocaleManager.localized("About Developer", "Tentang Developer"),
+                        modifier = Modifier.testTag("settings_general_about_developer")
+                    )
+                },
+                description = {
+                    Text(
+                        AppLocaleManager.localized(
+                            "NanasMuda • Portfolio & Buy Me A Coffee",
+                            "NanasMuda • Portofolio & Buy Me A Coffee"
+                        )
+                    )
+                },
+                onClick = { navController.navigate("settings/about") }
             )
         )
     )
@@ -913,14 +908,41 @@ private fun AppearanceSettingsContent(
         title = stringResource(R.string.settings_section_ui),
         items = listOf(
             Material3SettingsItem(
+                icon = painterResource(R.drawable.palette),
+                title = {
+                    Text(
+                        AppLocaleManager.localized(
+                            "Appearance & Colors (Theme & Logo)",
+                            "Tampilan & Warna (Tema & Logo)"
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                description = {
+                    Text(
+                        AppLocaleManager.localized(
+                            "Customize theme seed color, custom Beatles logo color, HSV/Hex & auto WCAG contrast",
+                            "Atur warna dasar tema, warna logo Beatles terpisah, HSV/Hex & kontras teks otomatis"
+                        )
+                    )
+                },
+                trailingContent = {
+                    com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge(
+                        size = 32.dp,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    )
+                },
+                onClick = { navController.navigate("settings/appearance/theme") }
+            ),
+            Material3SettingsItem(
                 icon = painterResource(R.drawable.slow_motion_video),
                 title = { Text("CanvasArt") },
                 description = {
                     Text(
                         if (canvasArtEnabled) {
-                            "Aktif • Video animasi latar otomatis saat memutar lagu"
+                            stringResource(R.string.settings_canvas_art_active_desc)
                         } else {
-                            "Nonaktif • Tampilkan video animasi latar di layar pemutar"
+                            stringResource(R.string.settings_canvas_art_inactive_desc)
                         }
                     )
                 },
@@ -937,15 +959,15 @@ private fun AppearanceSettingsContent(
                 title = { Text("Dynamic Island") },
                 description = {
                     val modeLabel = when (dynamicIslandMode) {
-                        com.nanzbeatles.nanas.constants.DynamicIslandMode.BOLA -> "Bola"
-                        com.nanzbeatles.nanas.constants.DynamicIslandMode.KECIL -> "Kecil"
-                        com.nanzbeatles.nanas.constants.DynamicIslandMode.SEDANG -> "Sedang"
+                        com.nanzbeatles.nanas.constants.DynamicIslandMode.BOLA -> stringResource(R.string.settings_dynamic_island_mode_ball)
+                        com.nanzbeatles.nanas.constants.DynamicIslandMode.KECIL -> stringResource(R.string.settings_dynamic_island_mode_small)
+                        com.nanzbeatles.nanas.constants.DynamicIslandMode.SEDANG -> stringResource(R.string.settings_dynamic_island_mode_medium)
                     }
                     Text(
                         if (dynamicIslandEnabled) {
-                            "Aktif • Mode $modeLabel & Kostumisasi Warna"
+                            stringResource(R.string.settings_dynamic_island_active_desc, modeLabel)
                         } else {
-                            "Nonaktif (Ketuk untuk mengaktifkan Mode Bola / Kecil / Sedang & Kostumisasi Warna)"
+                            stringResource(R.string.settings_dynamic_island_inactive_full_desc)
                         }
                     )
                 },
@@ -953,13 +975,13 @@ private fun AppearanceSettingsContent(
             ),
             Material3SettingsItem(
                 icon = painterResource(R.drawable.lock),
-                title = { Text("Pemutar Layar Kunci") },
+                title = { Text(stringResource(R.string.settings_lockscreen_player)) },
                 description = {
                     Text(
                         if (lockScreenEnabled) {
-                            "Aktif • Jam, lirik karaoke & kontrol pemutar di layar kunci"
+                            stringResource(R.string.settings_lockscreen_active_desc)
                         } else {
-                            "Nonaktif • Tampilkan jam, lirik berjalan & kontrol musik saat layar terkunci"
+                            stringResource(R.string.settings_lockscreen_inactive_desc)
                         }
                     )
                 },
@@ -968,15 +990,9 @@ private fun AppearanceSettingsContent(
             Material3SettingsItem(
                 icon = painterResource(R.drawable.palette),
                 title = { Text(stringResource(R.string.appearance)) },
-                description = { Text("Tema, tata letak, gaya visual, dan pemutar mini") },
+                description = { Text(stringResource(R.string.settings_appearance_desc)) },
                 onClick = { navController.navigate("settings/appearance") }
             ),
-            Material3SettingsItem(
-                icon = painterResource(R.drawable.palette),
-                title = { Text(stringResource(R.string.theme)) },
-                description = { Text(stringResource(R.string.theme_desc)) },
-                onClick = { navController.navigate("settings/appearance/theme") }
-            )
         )
     )
 }
@@ -1007,7 +1023,7 @@ private fun PlayerContentSettingsContent(
             Material3SettingsItem(
                 icon = painterResource(R.drawable.play),
                 title = { Text(stringResource(R.string.player_and_audio)) },
-                description = { Text("Crossfade, kualitas audio, normalisasi volume, dan kontrol pemutar") },
+                description = { Text(stringResource(R.string.settings_player_desc)) },
                 onClick = { navController.navigate("settings/player") }
             ),
             Material3SettingsItem(
@@ -1016,7 +1032,11 @@ private fun PlayerContentSettingsContent(
                 description = {
                     Text(
                         if (crossfadeEnabled) {
-                            "Aktif (${crossfadeDuration.toInt()} detik) • ${stringResource(R.string.crossfade_desc)}"
+                            stringResource(
+                                R.string.settings_crossfade_active_prefix,
+                                crossfadeDuration.toInt(),
+                                stringResource(R.string.crossfade_desc)
+                            )
                         } else {
                             stringResource(R.string.crossfade_desc)
                         }
@@ -1027,13 +1047,13 @@ private fun PlayerContentSettingsContent(
             Material3SettingsItem(
                 icon = painterResource(R.drawable.language),
                 title = { Text(stringResource(R.string.content)) },
-                description = { Text("Bahasa konten, lokasi, dan prioritas penyedia lirik") },
+                description = { Text(stringResource(R.string.settings_content_desc)) },
                 onClick = { navController.navigate("settings/content") }
             ),
             Material3SettingsItem(
                 icon = painterResource(R.drawable.translate),
                 title = { Text(stringResource(R.string.ai_lyrics_translation)) },
-                description = { Text("Terjemahan lirik otomatis multibahasa menggunakan AI") },
+                description = { Text(stringResource(R.string.settings_ai_lyrics_desc)) },
                 onClick = { navController.navigate("settings/ai") }
             )
         )
@@ -1050,19 +1070,19 @@ private fun PrivacyStorageSettingsContent(
             Material3SettingsItem(
                 icon = painterResource(R.drawable.security),
                 title = { Text(stringResource(R.string.privacy)) },
-                description = { Text("Riwayat pemutaran, pencarian, dan analitik") },
+                description = { Text(stringResource(R.string.settings_privacy_desc)) },
                 onClick = { navController.navigate("settings/privacy") }
             ),
             Material3SettingsItem(
                 icon = painterResource(R.drawable.storage),
                 title = { Text(stringResource(R.string.storage)) },
-                description = { Text("Penyimpanan cache audio, gambar, dan unduhan") },
+                description = { Text(stringResource(R.string.settings_storage_desc)) },
                 onClick = { navController.navigate("settings/storage") }
             ),
             Material3SettingsItem(
                 icon = painterResource(R.drawable.restore),
                 title = { Text(stringResource(R.string.backup_restore)) },
-                description = { Text("Cadangkan dan pulihkan data, pengaturan, atau daftar putar") },
+                description = { Text(stringResource(R.string.settings_backup_restore_desc)) },
                 onClick = { navController.navigate("settings/backup_restore") }
             )
         )
@@ -1086,7 +1106,7 @@ private fun SystemSettingsContent(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.link),
                         title = { Text(stringResource(R.string.default_links)) },
-                        description = { Text("Buka tautan YouTube Music secara otomatis di aplikasi") },
+                        description = { Text(stringResource(R.string.settings_default_links_desc)) },
                         onClick = {
                             try {
                                 val intent = Intent(
@@ -1110,7 +1130,7 @@ private fun SystemSettingsContent(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.update),
                     title = { Text(stringResource(R.string.updater)) },
-                    description = { Text("Periksa pembaruan versi terbaru aplikasi") },
+                    description = { Text(stringResource(R.string.settings_updater_desc)) },
                     onClick = { navController.navigate("settings/updater") }
                 )
             )
@@ -1144,9 +1164,29 @@ private fun SystemSettingsContent(
             add(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.whatsapp),
-                    title = { Text("Join Channels WhatsApp") },
-                    description = { Text("Gabung saluran WhatsApp resmi Beatles") },
+                    title = { Text(stringResource(R.string.settings_whatsapp_channel_title)) },
+                    description = { Text(stringResource(R.string.settings_whatsapp_channel_desc)) },
                     onClick = { uriHandler.openUri("https://whatsapp.com/channel/0029VbCsS2r2phHIV3O0nO1a") }
+                )
+            )
+            add(
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.info),
+                    title = {
+                        Text(
+                            text = AppLocaleManager.localized("About Developer", "Tentang Developer"),
+                            modifier = Modifier.testTag("settings_system_about_developer")
+                        )
+                    },
+                    description = {
+                        Text(
+                            AppLocaleManager.localized(
+                                "NanasMuda • Beatles Music",
+                                "NanasMuda • Beatles Music"
+                            )
+                        )
+                    },
+                    onClick = { navController.navigate("settings/about") }
                 )
             )
         }

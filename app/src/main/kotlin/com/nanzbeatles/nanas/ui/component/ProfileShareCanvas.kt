@@ -83,6 +83,7 @@ import com.nanzbeatles.nanas.streak.MusicJourneyState
 import com.nanzbeatles.nanas.streak.StreakState
 import com.nanzbeatles.nanas.streak.StreakTier
 import com.nanzbeatles.nanas.streak.TopSongStatItem
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -143,7 +144,8 @@ fun ProfileShareCanvasDialog(
                 withContext(Dispatchers.Main) {
                     Toast.makeText(
                         context,
-                        if (ok) "Gambar statistik berhasil disimpan!" else "Gagal menyimpan gambar",
+                        if (ok) AppLocaleManager.localized("Stats image saved!", "Gambar statistik berhasil disimpan!")
+                        else AppLocaleManager.localized("Failed to save image", "Gagal menyimpan gambar"),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -182,7 +184,7 @@ fun ProfileShareCanvasDialog(
                             .padding(end = 12.dp)
                     ) {
                         Text(
-                            text = "Bagikan Canvas Statistik Musik",
+                            text = AppLocaleManager.localized("Share Music Stats Canvas", "Bagikan Canvas Statistik Musik"),
                             fontSize = 17.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White,
@@ -190,7 +192,7 @@ fun ProfileShareCanvasDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Pratinjau gambar resolusi tinggi siap dibagikan",
+                            text = AppLocaleManager.localized("High-resolution image preview ready to share", "Pratinjau gambar resolusi tinggi siap dibagikan"),
                             fontSize = 11.5.sp,
                             color = Color(0xFF9EA4B0),
                             maxLines = 1,
@@ -208,7 +210,7 @@ fun ProfileShareCanvasDialog(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.close),
-                            contentDescription = "Tutup",
+                            contentDescription = AppLocaleManager.localized("Close", "Tutup"),
                             tint = Color(0xFFCBD5E1),
                             modifier = Modifier.size(16.dp)
                         )
@@ -239,7 +241,7 @@ fun ProfileShareCanvasDialog(
                                 modifier = Modifier.size(34.dp)
                             )
                             Text(
-                                text = "Merender Canvas Statistik...",
+                                text = AppLocaleManager.localized("Rendering Stats Canvas...", "Merender Canvas Statistik..."),
                                 color = Color(0xFFCBD5E1),
                                 fontSize = 12.5.sp
                             )
@@ -247,7 +249,7 @@ fun ProfileShareCanvasDialog(
                     } else {
                         Image(
                             bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Canvas Statistik Profil",
+                            contentDescription = AppLocaleManager.localized("Profile Stats Canvas", "Canvas Statistik Profil"),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -282,7 +284,7 @@ fun ProfileShareCanvasDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Simpan PNG",
+                            text = AppLocaleManager.localized("Save PNG", "Simpan PNG"),
                             color = Color.White,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold
@@ -314,7 +316,7 @@ fun ProfileShareCanvasDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Bagikan Gambar",
+                            text = AppLocaleManager.localized("Share Image", "Bagikan Gambar"),
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -330,7 +332,7 @@ object ProfileShareCanvasRenderer {
     private const val CANVAS_H = 2040
 
     private fun fmtInt(v: Int): String =
-        NumberFormat.getIntegerInstance(Locale("id", "ID")).format(v)
+        NumberFormat.getIntegerInstance(Locale.getDefault()).format(v)
 
     suspend fun shareBitmapImage(
         context: Context,
@@ -353,27 +355,47 @@ object ProfileShareCanvasRenderer {
 
             val levelSpec = data.journeyState.levelSpec
             val caption = buildString {
-                appendLine("🎵 Statistik Perjalanan Musikku — ${data.displayName} (${data.displayHandle})")
+                appendLine(
+                    AppLocaleManager.localized(
+                        "🎵 My Music Journey Stats — ${data.displayName} (${data.displayHandle})",
+                        "🎵 Statistik Perjalanan Musikku — ${data.displayName} (${data.displayHandle})"
+                    )
+                )
                 appendLine("🏆 Level ${levelSpec.level}: ${levelSpec.title} (${fmtInt(data.journeyState.xp)} / ${fmtInt(data.journeyState.xpTargetForCurrentBanner)} XP)")
-                append("🔥 Streak: ${data.streakState.currentStreak} Hari • 🎧 Total: ${fmtInt(data.journeyState.totalHours)} Jam (${fmtInt(data.journeyState.totalSongsPlayed)} Lagu)")
+                append(
+                    AppLocaleManager.localized(
+                        "🔥 Streak: ${data.streakState.currentStreak} Days • 🎧 Total: ${fmtInt(data.journeyState.totalHours)} Hours (${fmtInt(data.journeyState.totalSongsPlayed)} Songs)",
+                        "🔥 Streak: ${data.streakState.currentStreak} Hari • 🎧 Total: ${fmtInt(data.journeyState.totalHours)} Jam (${fmtInt(data.journeyState.totalSongsPlayed)} Lagu)"
+                    )
+                )
             }
 
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, contentUri)
                 putExtra(Intent.EXTRA_TEXT, caption)
-                clipData = ClipData.newRawUri("Statistik Profil Musik", contentUri)
+                clipData = ClipData.newRawUri(
+                    AppLocaleManager.localized("Music Profile Stats", "Statistik Profil Musik"),
+                    contentUri
+                )
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
             withContext(Dispatchers.Main) {
                 context.startActivity(
-                    Intent.createChooser(sendIntent, "Bagikan Gambar Statistik Profil")
+                    Intent.createChooser(
+                        sendIntent,
+                        AppLocaleManager.localized("Share Profile Stats Image", "Bagikan Gambar Statistik Profil")
+                    )
                 )
             }
         }.onFailure {
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Gagal membagikan gambar: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    AppLocaleManager.localized("Failed to share image: ${it.localizedMessage}", "Gagal membagikan gambar: ${it.localizedMessage}"),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
@@ -437,10 +459,10 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = boldTypeface
         textPaint.color = AndroidColor.WHITE
         textPaint.textSize = 44f
-        canvas.drawText("Profil", padX + 74f, curY + 47f, textPaint)
+        canvas.drawText(AppLocaleManager.localized("Profile", "Profil"), padX + 74f, curY + 47f, textPaint)
 
         // Date & Brand Pill on Top Right
-        val dateStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy • HH:mm", Locale("id", "ID")))
+        val dateStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy • HH:mm", Locale.getDefault()))
         textPaint.typeface = mediumTypeface
         textPaint.textSize = 23f
         val dateW = textPaint.measureText(dateStr)
@@ -580,11 +602,18 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = regularTypeface
         textPaint.textSize = 26f
         textPaint.color = AndroidColor.parseColor("#98A0B0")
-        val bioText = ellipsizeText(data.bio.ifBlank { "Belum ada bio" }, textPaint, bannerRect.right - infoX - 36f)
+        val rawBio = data.bio.trim()
+        val displayBio = if (rawBio.isBlank() || rawBio == "Belum ada bio" || rawBio == "No bio yet") {
+            AppLocaleManager.localized("No bio yet", "Belum ada bio")
+        } else rawBio
+        val bioText = ellipsizeText(displayBio, textPaint, bannerRect.right - infoX - 36f)
         canvas.drawText(bioText, infoX, handleY + 40f, textPaint)
 
         // Small badge pill at bottom of identity column showing Level & Streak quick status
-        val quickBadgeText = "Lv.${data.journeyState.levelSpec.level} ${data.journeyState.levelSpec.title}  •  🔥 ${data.streakState.currentStreak} Hari"
+        val quickBadgeText = AppLocaleManager.localized(
+            "Lv.${data.journeyState.levelSpec.level} ${data.journeyState.levelSpec.title}  •  🔥 ${data.streakState.currentStreak} Days",
+            "Lv.${data.journeyState.levelSpec.level} ${data.journeyState.levelSpec.title}  •  🔥 ${data.streakState.currentStreak} Hari"
+        )
         textPaint.typeface = boldTypeface
         textPaint.textSize = 21f
         val qbW = textPaint.measureText(quickBadgeText) + 32f
@@ -652,7 +681,15 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = mediumTypeface
         textPaint.textSize = 26f
         textPaint.color = AndroidColor.parseColor("#CBD5E1")
-        canvas.drawText("Level ${levelSpec.level}  •  Gelar Pendengar", lvTextX, levelRect.top + 54f, textPaint)
+        canvas.drawText(
+            AppLocaleManager.localized(
+                "Level ${levelSpec.level}  •  Listener Title",
+                "Level ${levelSpec.level}  •  Gelar Pendengar"
+            ),
+            lvTextX,
+            levelRect.top + 54f,
+            textPaint
+        )
 
         textPaint.typeface = boldTypeface
         textPaint.textSize = 42f
@@ -665,7 +702,10 @@ object ProfileShareCanvasRenderer {
         val xpTarget = data.journeyState.xpTargetForCurrentBanner.coerceAtLeast(1)
         val xpRemaining = (xpTarget - data.journeyState.xp).coerceAtLeast(0)
         val subDetail = if (levelSpec.level < 10) {
-            "${levelSpec.subtitle} (Kurang ${fmtInt(xpRemaining)} XP ke level berikutnya)"
+            AppLocaleManager.localized(
+                "${levelSpec.subtitle} (${fmtInt(xpRemaining)} XP left to next level)",
+                "${levelSpec.subtitle} (Kurang ${fmtInt(xpRemaining)} XP ke level berikutnya)"
+            )
         } else {
             levelSpec.subtitle
         }
@@ -745,7 +785,12 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = boldTypeface
         textPaint.textSize = 36f
         textPaint.color = AndroidColor.WHITE
-        canvas.drawText("$streakDays Hari", c1Rect.left + 106f, c1Rect.top + 102f, textPaint)
+        canvas.drawText(
+            AppLocaleManager.localized("$streakDays Days", "$streakDays Hari"),
+            c1Rect.left + 106f,
+            c1Rect.top + 102f,
+            textPaint
+        )
 
         textPaint.typeface = boldTypeface
         textPaint.textSize = 21f
@@ -760,7 +805,12 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = regularTypeface
         textPaint.textSize = 20f
         textPaint.color = AndroidColor.parseColor("#989EA9")
-        canvas.drawText("Rekor Terlama: $longestStreak Hari", c1Rect.left + 24f, c1Rect.top + 190f, textPaint)
+        canvas.drawText(
+            AppLocaleManager.localized("Longest Record: $longestStreak Days", "Rekor Terlama: $longestStreak Hari"),
+            c1Rect.left + 24f,
+            c1Rect.top + 190f,
+            textPaint
+        )
 
         // Card 4B: Rekor Harian
         val c2Left = c1Rect.right + colGap
@@ -771,7 +821,7 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = mediumTypeface
         textPaint.textSize = 23f
         textPaint.color = AndroidColor.parseColor("#B0B6C2")
-        canvas.drawText("Rekor Harian", c2Rect.left + 98f, c2Rect.top + 60f, textPaint)
+        canvas.drawText(AppLocaleManager.localized("Daily Record", "Rekor Harian"), c2Rect.left + 98f, c2Rect.top + 60f, textPaint)
 
         textPaint.typeface = boldTypeface
         textPaint.textSize = 34f
@@ -798,7 +848,12 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = regularTypeface
         textPaint.textSize = 20f
         textPaint.color = AndroidColor.parseColor("#989EA9")
-        canvas.drawText("Hari ini: $todayMins Menit", c2Rect.left + 24f, c2Rect.top + 190f, textPaint)
+        canvas.drawText(
+            AppLocaleManager.localized("Today: $todayMins Minutes", "Hari ini: $todayMins Menit"),
+            c2Rect.left + 24f,
+            c2Rect.top + 190f,
+            textPaint
+        )
 
         // Card 4C: Rekor Bulanan
         val c3Left = c2Rect.right + colGap
@@ -809,7 +864,7 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = mediumTypeface
         textPaint.textSize = 23f
         textPaint.color = AndroidColor.parseColor("#B0B6C2")
-        canvas.drawText("Rekor Bulanan", c3Rect.left + 98f, c3Rect.top + 60f, textPaint)
+        canvas.drawText(AppLocaleManager.localized("Monthly Record", "Rekor Bulanan"), c3Rect.left + 98f, c3Rect.top + 60f, textPaint)
 
         textPaint.typeface = boldTypeface
         textPaint.textSize = 34f
@@ -822,7 +877,7 @@ object ProfileShareCanvasRenderer {
         )
 
         val bestMonthTitle = data.journeyState.monthlyHistory.maxByOrNull { it.listeningSeconds }?.displayTitle
-            ?: "Bulan Terbaik"
+            ?: AppLocaleManager.localized("Best Month", "Bulan Terbaik")
         textPaint.typeface = boldTypeface
         textPaint.textSize = 21f
         textPaint.color = AndroidColor.parseColor("#E2E8F0")
@@ -837,7 +892,10 @@ object ProfileShareCanvasRenderer {
         textPaint.textSize = 20f
         textPaint.color = AndroidColor.parseColor("#989EA9")
         canvas.drawText(
-            "Total: ${data.journeyState.monthlyHistory.size} Bulan tercatat",
+            AppLocaleManager.localized(
+                "Total: ${data.journeyState.monthlyHistory.size} Months recorded",
+                "Total: ${data.journeyState.monthlyHistory.size} Bulan tercatat"
+            ),
             c3Rect.left + 24f,
             c3Rect.top + 190f,
             textPaint
@@ -856,14 +914,23 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = boldTypeface
         textPaint.textSize = 32f
         textPaint.color = AndroidColor.WHITE
-        canvas.drawText("Ringkasan & Pola Mendengarkan", summaryRect.left + 84f, summaryRect.top + 62f, textPaint)
+        canvas.drawText(
+            AppLocaleManager.localized("Listening Summary & Pattern", "Ringkasan & Pola Mendengarkan"),
+            summaryRect.left + 84f,
+            summaryRect.top + 62f,
+            textPaint
+        )
 
         // Left big stat: Jam / Menit
         val totalSec = data.journeyState.totalListeningSeconds
         val totalHrs = (totalSec / 3600L).toInt()
         val totalMins = ((totalSec % 3600L) / 60L).toInt()
         val primaryDurationNum = if (totalHrs == 0 && totalSec > 0L) fmtInt(totalMins.coerceAtLeast(1)) else fmtInt(totalHrs)
-        val primaryDurationUnit = if (totalHrs == 0 && totalSec > 0L) "Menit" else "Jam"
+        val primaryDurationUnit = if (totalHrs == 0 && totalSec > 0L) {
+            AppLocaleManager.localized("Minutes", "Menit")
+        } else {
+            AppLocaleManager.localized("Hours", "Jam")
+        }
 
         textPaint.typeface = boldTypeface
         textPaint.textSize = 72f
@@ -879,9 +946,12 @@ object ProfileShareCanvasRenderer {
         textPaint.textSize = 23f
         textPaint.color = AndroidColor.parseColor("#9EA4B0")
         val subDurationText = if (totalHrs > 0) {
-            "Total Waktu Mendengarkan (${fmtInt(totalHrs)}j ${totalMins}m)"
+            AppLocaleManager.localized(
+                "Total Listening Time (${fmtInt(totalHrs)}h ${totalMins}m)",
+                "Total Waktu Mendengarkan (${fmtInt(totalHrs)}j ${totalMins}m)"
+            )
         } else {
-            "Total Waktu Mendengarkan"
+            AppLocaleManager.localized("Total Listening Time", "Total Waktu Mendengarkan")
         }
         canvas.drawText(subDurationText, summaryRect.left + 38f, numY + 38f, textPaint)
 
@@ -899,7 +969,7 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = regularTypeface
         textPaint.textSize = 23f
         textPaint.color = AndroidColor.parseColor("#9EA4B0")
-        canvas.drawText("Total Lagu Diputar", divX + 38f, numY + 38f, textPaint)
+        canvas.drawText(AppLocaleManager.localized("Total Songs Played", "Total Lagu Diputar"), divX + 38f, numY + 38f, textPaint)
 
         // Waveform across middle of card
         drawDenseWaveform(
@@ -912,7 +982,11 @@ object ProfileShareCanvasRenderer {
         )
 
         // 7-Day Weekly Pattern Mini Bar Graph (Sen .. Min) at bottom of Summary Card
-        val dayLabels = arrayOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+        val dayLabels = if (AppLocaleManager.isIndonesianActive()) {
+            arrayOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+        } else {
+            arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        }
         val maxDaySec = (data.journeyState.weekdaySeconds.maxOrNull() ?: 0L).coerceAtLeast(1L)
         val chartTop = summaryRect.top + 314f
         val chartBottom = summaryRect.bottom - 28f
@@ -948,8 +1022,9 @@ object ProfileShareCanvasRenderer {
             val dlW = textPaint.measureText(dayLabels[i])
             canvas.drawText(dayLabels[i], slotCx - dlW / 2f, chartBottom - 18f, textPaint)
 
+            val hourUnit = AppLocaleManager.localized("h", "j")
             val durLabel = when {
-                sec >= 3600L -> String.format(Locale.US, "%.1fj", sec / 3600.0)
+                sec >= 3600L -> String.format(Locale.US, "%.1f$hourUnit", sec / 3600.0)
                 sec > 0L -> "${(sec / 60L).coerceAtLeast(1L)}m"
                 else -> "0m"
             }
@@ -980,7 +1055,12 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = boldTypeface
         textPaint.textSize = 32f
         textPaint.color = AndroidColor.WHITE
-        canvas.drawText("Lagu Paling Sering Didengar", topSongsRect.left + 84f, topSongsRect.top + 62f, textPaint)
+        canvas.drawText(
+            AppLocaleManager.localized("Most Listened Songs", "Lagu Paling Sering Didengar"),
+            topSongsRect.left + 84f,
+            topSongsRect.top + 62f,
+            textPaint
+        )
 
         val songsToDisplay = data.topSongs.take(4)
         if (songsToDisplay.isEmpty()) {
@@ -1004,13 +1084,21 @@ object ProfileShareCanvasRenderer {
             textPaint.typeface = boldTypeface
             textPaint.textSize = 34f
             textPaint.color = AndroidColor.WHITE
-            canvas.drawText("Belum Ada Lagu Diputar", emptyRect.left + 176f, emptyRect.centerY() - 10f, textPaint)
+            canvas.drawText(
+                AppLocaleManager.localized("No Songs Played Yet", "Belum Ada Lagu Diputar"),
+                emptyRect.left + 176f,
+                emptyRect.centerY() - 10f,
+                textPaint
+            )
 
             textPaint.typeface = regularTypeface
             textPaint.textSize = 24f
             textPaint.color = AndroidColor.parseColor("#9EA4B0")
             canvas.drawText(
-                "Putar musik untuk mulai mencatat lagu favoritmu • 0x diputar",
+                AppLocaleManager.localized(
+                    "Play music to start recording your favorite songs • 0 plays",
+                    "Putar musik untuk mulai mencatat lagu favoritmu • 0x diputar"
+                ),
                 emptyRect.left + 176f,
                 emptyRect.centerY() + 34f,
                 textPaint
@@ -1067,7 +1155,7 @@ object ProfileShareCanvasRenderer {
                     textPaint
                 )
 
-                val playBadge = "${song.playCount}x diputar"
+                val playBadge = AppLocaleManager.localized("${song.playCount} plays", "${song.playCount}x diputar")
                 textPaint.typeface = boldTypeface
                 textPaint.textSize = 23f
                 textPaint.color = AndroidColor.WHITE
@@ -1096,7 +1184,12 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = regularTypeface
         textPaint.textSize = 22f
         textPaint.color = AndroidColor.parseColor("#A0A6B4")
-        canvas.drawText("Pencapaian Perjalanan Musik", achTextX, achRect.top + 50f, textPaint)
+        canvas.drawText(
+            AppLocaleManager.localized("Music Journey Achievement", "Pencapaian Perjalanan Musik"),
+            achTextX,
+            achRect.top + 50f,
+            textPaint
+        )
 
         textPaint.typeface = boldTypeface
         textPaint.textSize = 33f
@@ -1111,7 +1204,12 @@ object ProfileShareCanvasRenderer {
         textPaint.typeface = regularTypeface
         textPaint.textSize = 22f
         textPaint.color = AndroidColor.parseColor("#9096A4")
-        canvas.drawText("@BeatlesMusic • Statistik Perjalanan Musik Resmi", achTextX, achRect.top + 128f, textPaint)
+        canvas.drawText(
+            AppLocaleManager.localized("@BeatlesMusic • Official Music Journey Stats", "@BeatlesMusic • Statistik Perjalanan Musik Resmi"),
+            achTextX,
+            achRect.top + 128f,
+            textPaint
+        )
 
         drawRisingBarsIcon(canvas, achRect.right - 108f, achRect.centerY() - 40f, 76f)
 

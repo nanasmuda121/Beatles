@@ -402,7 +402,7 @@ fun PlayerMenu(
                             onClick = {
                                 com.nanzbeatles.nanas.utils.ShareLinks.copyText(
                                     context,
-                                    "Tautan Lagu",
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Song Link", "Tautan Lagu"),
                                     com.nanzbeatles.nanas.utils.ShareLinks.playUrl(mediaMetadata.id)
                                 )
                                 onDismiss()
@@ -429,7 +429,14 @@ fun PlayerMenu(
                         add(
                             Material3MenuItemData(
                                 title = { Text(text = "Spotify Dynamic Island") },
-                                description = { Text(text = "Aktifkan Mode Kecil / Sedang & Kostumisasi Warna") },
+                                description = {
+                                    Text(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Enable Compact / Medium Mode & Color Customization",
+                                            "Aktifkan Mode Kecil / Sedang & Kostumisasi Warna"
+                                        )
+                                    )
+                                },
                                 icon = {
                                     Icon(
                                         painter = painterResource(R.drawable.equalizer),
@@ -447,7 +454,14 @@ fun PlayerMenu(
                             add(
                                 Material3MenuItemData(
                                     title = { Text(text = stringResource(R.string.queue)) },
-                                    description = { Text(text = "Lihat dan atur daftar antrean lagu") },
+                                    description = {
+                                        Text(
+                                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                "View and manage the song queue",
+                                                "Lihat dan atur daftar antrean lagu"
+                                            )
+                                        )
+                                    },
                                     icon = {
                                         Icon(
                                             painter = painterResource(R.drawable.queue_music),
@@ -472,10 +486,22 @@ fun PlayerMenu(
                                     description = {
                                         Text(
                                             text = when {
-                                                isFadingOut -> "Sedang memudarkan volume perlahan..."
-                                                sleepTimerEnabled && fadeEnabled -> "Timer aktif • Pudar volume halus (${fadeSec}d)"
-                                                sleepTimerEnabled -> "Timer tidur sedang aktif"
-                                                else -> "Atur waktu berhenti otomatis dengan pudar volume halus"
+                                                isFadingOut -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                    "Gradually fading out volume...",
+                                                    "Sedang memudarkan volume perlahan..."
+                                                )
+                                                sleepTimerEnabled && fadeEnabled -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                    "Timer active • Smooth fade-out (${fadeSec}s)",
+                                                    "Timer aktif • Pudar volume halus (${fadeSec}d)"
+                                                )
+                                                sleepTimerEnabled -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                    "Sleep timer is active",
+                                                    "Timer tidur sedang aktif"
+                                                )
+                                                else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                    "Set automatic stop timer with smooth volume fade-out",
+                                                    "Atur waktu berhenti otomatis dengan pudar volume halus"
+                                                )
                                             }
                                         )
                                     },
@@ -861,7 +887,11 @@ fun PlayerMenu(
                                 description = {
                                     Text(
                                         text = if (crossfadeEnabled) {
-                                            "Aktif (${crossfadeDuration.toInt()} detik) • ${stringResource(R.string.crossfade_desc)}"
+                                            val prefix = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                "Active (${crossfadeDuration.toInt()}s)",
+                                                "Aktif (${crossfadeDuration.toInt()} detik)"
+                                            )
+                                            "$prefix • ${stringResource(R.string.crossfade_desc)}"
                                         } else {
                                             stringResource(R.string.crossfade_desc)
                                         }
@@ -882,14 +912,18 @@ fun PlayerMenu(
                         )
                         add(
                             Material3MenuItemData(
-                                title = { Text(text = "Gaya suara") },
+                                title = { Text(text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Audio Style", "Gaya suara")) },
                                 description = {
                                     val currentStyle by playerConnection.audioStyleMode.collectAsState()
+                                    val stylesDesc = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Sped up, slowed + reverb, super slowed, lo-fi, 8D, and more",
+                                        "Sped up, slowed + reverb, super slowed, lo-fi, 8D, dan lainnya"
+                                    )
                                     Text(
                                         text = if (currentStyle == com.nanzbeatles.nanas.constants.AudioStyleMode.NORMAL) {
-                                            "Sped up, slowed + reverb, super slowed, lo-fi, 8D, dan lainnya"
+                                            stylesDesc
                                         } else {
-                                            "${currentStyle.label} • Sped up, slowed + reverb, super slowed, lo-fi, 8D, dan lainnya"
+                                            "${currentStyle.label} • $stylesDesc"
                                         }
                                     )
                                 },
@@ -913,9 +947,14 @@ fun PlayerMenu(
                         )
                         add(
                             Material3MenuItemData(
-                                title = { Text(text = "Lanjutan") },
+                                title = { Text(text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Advanced", "Lanjutan")) },
                                 description = {
-                                    Text(text = "Sesuaikan tempo dan nada lagu")
+                                    Text(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Adjust song tempo and pitch",
+                                            "Sesuaikan tempo dan nada lagu"
+                                        )
+                                    )
                                 },
                                 icon = {
                                     Icon(
@@ -932,7 +971,14 @@ fun PlayerMenu(
                         add(
                             Material3MenuItemData(
                                 title = { Text(text = "Dynamic Island") },
-                                description = { Text(text = "Aktifkan Mode Kecil / Sedang & Kostumisasi Warna") },
+                                description = {
+                                    Text(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Enable Compact / Medium Mode & Color Customization",
+                                            "Aktifkan Mode Kecil / Sedang & Kostumisasi Warna"
+                                        )
+                                    )
+                                },
                                 icon = {
                                     Icon(
                                         painter = painterResource(R.drawable.palette),

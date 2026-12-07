@@ -91,7 +91,10 @@ fun WrappedShareCardScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Ringkasan ${WrappedConstants.displayMonthYear}",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "${WrappedConstants.displayMonthYear} Recap",
+                            "Ringkasan ${WrappedConstants.displayMonthYear}"
+                        ),
                         style = TextStyle(
                             fontFamily = bbh_bartle,
                             fontSize = 28.sp,
@@ -101,13 +104,19 @@ fun WrappedShareCardScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "${state.totalMinutes} menit didengarkan",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "${state.totalMinutes} minutes listened",
+                            "${state.totalMinutes} menit didengarkan"
+                        ),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                     Text(
-                        text = "${state.uniqueSongCount} lagu • ${state.uniqueArtistCount} artis",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "${state.uniqueSongCount} songs • ${state.uniqueArtistCount} artists",
+                            "${state.uniqueSongCount} lagu • ${state.uniqueArtistCount} artis"
+                        ),
                         fontSize = 14.sp,
                         color = Color.White.copy(alpha = 0.8f)
                     )
@@ -117,7 +126,10 @@ fun WrappedShareCardScreen(
 
                     state.topSongs.firstOrNull()?.let { topSong ->
                         Text(
-                            text = "Lagu Teratas: ${topSong.title}",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Top Song: ${topSong.title}",
+                                "Lagu Teratas: ${topSong.title}"
+                            ),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
@@ -127,7 +139,10 @@ fun WrappedShareCardScreen(
                     state.topArtists.firstOrNull()?.let { topArtist ->
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Artis Teratas: ${topArtist.artist.name}",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Top Artist: ${topArtist.artist.name}",
+                                "Artis Teratas: ${topArtist.artist.name}"
+                            ),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
@@ -146,7 +161,7 @@ fun WrappedShareCardScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White)
                     ) {
                         Text(
-                            text = "Bagikan Kartu Ringkasan",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Share Recap Card", "Bagikan Kartu Ringkasan"),
                             color = Color.Black,
                             fontWeight = FontWeight.Bold
                         )
@@ -173,7 +188,11 @@ private fun generateShareCardBitmap(context: Context, state: WrappedState): Bitm
         textAlign = Paint.Align.CENTER
         isAntiAlias = true
     }
-    canvas.drawText("Ringkasan ${WrappedConstants.displayMonthYear}", width / 2f, 240f, titlePaint)
+    val recapTitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+        "${WrappedConstants.displayMonthYear} Recap",
+        "Ringkasan ${WrappedConstants.displayMonthYear}"
+    )
+    canvas.drawText(recapTitle, width / 2f, 240f, titlePaint)
 
     val subtitlePaint = Paint().apply {
         color = android.graphics.Color.parseColor("#B3B3B3")
@@ -201,17 +220,32 @@ private fun generateShareCardBitmap(context: Context, state: WrappedState): Bitm
 
     // Minutes
     canvas.drawText("${state.totalMinutes}", width / 2f, yPos, statValuePaint)
-    canvas.drawText("menit didengarkan", width / 2f, yPos + 50f, statLabelPaint)
+    canvas.drawText(
+        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("minutes listened", "menit didengarkan"),
+        width / 2f,
+        yPos + 50f,
+        statLabelPaint
+    )
     yPos += 200f
 
     // Songs
     canvas.drawText("${state.uniqueSongCount}", width / 2f, yPos, statValuePaint)
-    canvas.drawText("lagu unik", width / 2f, yPos + 50f, statLabelPaint)
+    canvas.drawText(
+        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("unique songs", "lagu unik"),
+        width / 2f,
+        yPos + 50f,
+        statLabelPaint
+    )
     yPos += 200f
 
     // Top Song
     state.topSongs.firstOrNull()?.let { topSong ->
-        canvas.drawText("Lagu Teratas", width / 2f, yPos, subtitlePaint)
+        canvas.drawText(
+            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Top Song", "Lagu Teratas"),
+            width / 2f,
+            yPos,
+            subtitlePaint
+        )
         yPos += 60f
         val songTitlePaint = Paint().apply {
             color = android.graphics.Color.WHITE
@@ -229,7 +263,12 @@ private fun generateShareCardBitmap(context: Context, state: WrappedState): Bitm
 
     // Top Artist
     state.topArtists.firstOrNull()?.let { topArtist ->
-        canvas.drawText("Artis Teratas", width / 2f, yPos, subtitlePaint)
+        canvas.drawText(
+            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Top Artist", "Artis Teratas"),
+            width / 2f,
+            yPos,
+            subtitlePaint
+        )
         yPos += 60f
         val artistNamePaint = Paint().apply {
             color = android.graphics.Color.WHITE
@@ -249,7 +288,12 @@ private fun generateShareCardBitmap(context: Context, state: WrappedState): Bitm
         textAlign = Paint.Align.CENTER
         isAntiAlias = true
     }
-    canvas.drawText("Dibuat dengan Beatles", width / 2f, height - 100f, footerPaint)
+    canvas.drawText(
+        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Made with Beatles", "Dibuat dengan Beatles"),
+        width / 2f,
+        height - 100f,
+        footerPaint
+    )
 
     return bitmap
 }
@@ -270,7 +314,18 @@ private fun saveAndShareBitmap(context: Context, bitmap: Bitmap) {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        putExtra(Intent.EXTRA_TEXT, "Lihat Ringkasan ${WrappedConstants.displayMonthYear} saya di Beatles!")
+        putExtra(
+            Intent.EXTRA_TEXT,
+            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Check out my ${WrappedConstants.displayMonthYear} Recap on Beatles!",
+                "Lihat Ringkasan ${WrappedConstants.displayMonthYear} saya di Beatles!"
+            )
+        )
     }
-    context.startActivity(Intent.createChooser(shareIntent, "Bagikan Ringkasan Anda"))
+    context.startActivity(
+        Intent.createChooser(
+            shareIntent,
+            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Share Your Recap", "Bagikan Ringkasan Anda")
+        )
+    )
 }

@@ -104,7 +104,7 @@ class LyricVideoRenderer(
     private val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = height * 0.042f
-        typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 800)
         textAlign = Paint.Align.CENTER
         letterSpacing = 0.04f
         setShadowLayer(10f, 0f, 2f, Color.parseColor("#B0000000"))
@@ -113,7 +113,7 @@ class LyricVideoRenderer(
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = height * 0.048f
-        typeface = Typeface.create("serif", Typeface.BOLD)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
         textAlign = Paint.Align.CENTER
         letterSpacing = 0.04f
         setShadowLayer(12f, 0f, 0f, Color.argb(160, 255, 255, 255))
@@ -157,7 +157,7 @@ class LyricVideoRenderer(
     private val lyricsActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = activeTextSize
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
         textAlign = Paint.Align.LEFT
         setShadowLayer(14f, 0f, 4f, Color.parseColor("#A0000000"))
     }
@@ -165,42 +165,42 @@ class LyricVideoRenderer(
     private val lyricsKineticCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = kineticTextSize
-        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
         textAlign = Paint.Align.LEFT
     }
 
     private val lyricsKineticBloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = kineticTextSize
-        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
         textAlign = Paint.Align.LEFT
     }
 
     private val lyricsKineticGhostPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = kineticTextSize
-        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
         textAlign = Paint.Align.LEFT
     }
 
     private val lyricsUpcomingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(105, 255, 255, 255)
         textSize = activeTextSize
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
         textAlign = Paint.Align.LEFT
     }
 
     private val lyricsNextLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(115, 255, 255, 255)
         textSize = secTextSize
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 500)
         textAlign = Paint.Align.LEFT
     }
 
     private val lyricsPrevPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(95, 255, 255, 255)
         textSize = prevTextSize
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 500)
         textAlign = Paint.Align.LEFT
     }
 
@@ -420,14 +420,14 @@ class LyricVideoRenderer(
     private val normalCardTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = height * 0.046f
-        typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 800)
         textAlign = Paint.Align.CENTER
         setShadowLayer(10f, 0f, 2f, Color.argb(150, 255, 255, 255))
     }
     private val normalCardArtistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(205, 203, 213, 225)
         textSize = height * 0.035f
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 500)
         textAlign = Paint.Align.CENTER
     }
     private val normalCardClipPath = Path()

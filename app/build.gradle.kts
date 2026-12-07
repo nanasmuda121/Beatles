@@ -31,7 +31,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
-        resourceConfigurations += listOf("in", "id")
+        resourceConfigurations += listOf("en", "in", "id")
 
         // LastFM API keys from GitHub Secrets
         val lastFmKey = localProperties.getProperty("LASTFM_API_KEY") ?: System.getenv("LASTFM_API_KEY") ?: ""
@@ -47,6 +47,10 @@ android {
         // Optional Remove.bg API key from GitHub Secrets / local.properties
         val removeBgKey = localProperties.getProperty("REMOVE_BG_API_KEY") ?: System.getenv("REMOVE_BG_API_KEY") ?: ""
         buildConfigField("String", "REMOVE_BG_API_KEY", "\"$removeBgKey\"")
+
+        // Optional Google Fonts API key from GitHub Secrets / local.properties
+        val googleFontsKey = localProperties.getProperty("GOOGLE_FONTS_API_KEY") ?: System.getenv("GOOGLE_FONTS_API_KEY") ?: ""
+        buildConfigField("String", "GOOGLE_FONTS_API_KEY", "\"$googleFontsKey\"")
 
         // Discord application ID used for OAuth2 login and Rich Presence
         buildConfigField("Long", "DISCORD_APP_ID", "1450052823617372160L")
@@ -444,4 +448,10 @@ dependencies {
     implementation("androidx.tv:tv-material:1.0.0-beta01")
     implementation("androidx.tv:tv-foundation:1.0.0-beta01")
     implementation("androidx.tvprovider:tvprovider:1.0.0")
+
+    implementation(libs.work.runtime.ktx)
+    implementation(libs.okhttp)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

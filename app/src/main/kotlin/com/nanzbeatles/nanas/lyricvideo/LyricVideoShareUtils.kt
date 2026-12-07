@@ -851,11 +851,11 @@ object LyricVideoShareUtils {
                     }
                 }
                 val appLogoDeferred = async(Dispatchers.IO) {
-                    try {
-                        ContextCompat.getDrawable(context, R.drawable.app_logo)?.toBitmap(128, 128)
-                    } catch (e: Exception) {
-                        null
-                    }
+                    com.nanzbeatles.nanas.ui.component.loadTintedBeatlesLogoBitmap(
+                        context = context,
+                        sizePx = 128,
+                        backgroundForContrast = androidx.compose.ui.graphics.Color(0xFF0A1622),
+                    )
                 }
 
                 onProgress("Menyiapkan segmen audio ($audioBadge)...", 0.05f)

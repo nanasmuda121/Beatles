@@ -121,13 +121,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private enum class PustakaTab(
-    val label: String,
+    private val enLabel: String,
+    private val idLabel: String,
     val iconRes: Int,
 ) {
-    PLAYLISTS("Playlists", R.drawable.queue_music),
-    LIKED("Disukai", R.drawable.favorite_border),
-    OFFLINE("Offline", R.drawable.offline),
-    ARTISTS("Artis", R.drawable.artist),
+    PLAYLISTS("Playlists", "Playlist", R.drawable.queue_music),
+    LIKED("Liked", "Disukai", R.drawable.favorite_border),
+    OFFLINE("Offline", "Offline", R.drawable.offline),
+    ARTISTS("Artists", "Artis", R.drawable.artist),
+    ;
+
+    val label: String
+        get() = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(enLabel, idLabel)
 }
 
 /**
@@ -210,6 +215,7 @@ fun LibraryScreen(
     val liquidGlassEnabled by rememberPreference(LiquidGlassEffectKey, defaultValue = true)
     val (ytmSync) = rememberPreference(YtmSyncKey, true)
     val hideExplicit by rememberPreference(key = HideExplicitKey, defaultValue = false)
+    val currentLanguageTag = com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag
 
     var selectedTab by rememberSaveable { mutableStateOf(PustakaTab.PLAYLISTS) }
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
@@ -300,12 +306,6 @@ fun LibraryScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             )
 
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.07f),
-                modifier = Modifier.padding(top = 6.dp)
-            )
-
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
@@ -322,7 +322,7 @@ fun LibraryScreen(
                                 contentPadding = PaddingValues(
                                     start = 16.dp,
                                     end = 16.dp,
-                                    top = 20.dp,
+                                    top = 12.dp,
                                     bottom = windowInsetsPadding.calculateBottomPadding() + 24.dp
                                 ),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -368,33 +368,40 @@ fun LibraryScreen(
                                 contentPadding = PaddingValues(
                                     start = 16.dp,
                                     end = 16.dp,
-                                    top = 20.dp,
+                                    top = 12.dp,
                                     bottom = windowInsetsPadding.calculateBottomPadding() + 24.dp
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                item(key = "create_playlist_btn") {
-                                    CreateNewPlaylistGlassButton(
-                                        onClick = { showCreatePlaylistDialog = true },
-                                        isDark = isDark,
-                                        isGlass = liquidGlassEnabled
-                                    )
-                                }
-
-                                item(key = "import_spotify_playlist_btn") {
-                                    ImportSpotifyPlaylistGlassButton(
-                                        onClick = { showSpotifyImportDialog = true },
-                                        isDark = isDark,
-                                        isGlass = liquidGlassEnabled
-                                    )
+                                item(key = "playlist_primary_actions_row") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CreateNewPlaylistGlassButton(
+                                            onClick = { showCreatePlaylistDialog = true },
+                                            isDark = isDark,
+                                            isGlass = liquidGlassEnabled,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        ImportSpotifyPlaylistGlassButton(
+                                            onClick = { showSpotifyImportDialog = true },
+                                            isDark = isDark,
+                                            isGlass = liquidGlassEnabled,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
 
                                 if (playlists.isEmpty()) {
                                     item(key = "empty_playlists_card") {
                                         FrostedEmptyStateCard(
-                                            title = "Belum Ada Playlist",
-                                            subtitle = "Buat playlist pertamamu dan kumpulkan lagu-lagu favoritmu di satu tempat.",
+                                            title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No Playlists Yet", "Belum Ada Playlist"),
+                                            subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                "Create your first playlist and collect your favorite songs in one place.",
+                                                "Buat playlist pertamamu dan kumpulkan lagu-lagu favoritmu di satu tempat."
+                                            ),
                                             isDark = isDark,
                                             isGlass = liquidGlassEnabled,
                                             iconContent = {
@@ -429,17 +436,20 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 end = 16.dp,
-                                top = 20.dp,
+                                top = 12.dp,
                                 bottom = windowInsetsPadding.calculateBottomPadding() + 24.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             if (likedSongs.isEmpty()) {
                                 item(key = "empty_liked_card") {
                                     FrostedEmptyStateCard(
-                                        title = "Belum Ada Lagu Disukai",
-                                        subtitle = "Ketuk ikon hati pada lagu favoritmu untuk menyimpannya di dalam pustaka ini.",
+                                        title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No Liked Songs Yet", "Belum Ada Lagu Disukai"),
+                                        subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Tap the heart icon on your favorite songs to save them here.",
+                                            "Ketuk ikon hati pada lagu favoritmu untuk menyimpannya di dalam pustaka ini."
+                                        ),
                                         isDark = isDark,
                                         isGlass = liquidGlassEnabled,
                                         iconContent = {
@@ -455,7 +465,10 @@ fun LibraryScreen(
                             } else {
                                 item(key = "liked_actions") {
                                     FrostedQueueActionBar(
-                                        countText = "${likedSongs.size} lagu disukai",
+                                        countText = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "${likedSongs.size} liked songs",
+                                            "${likedSongs.size} lagu disukai"
+                                        ),
                                         onPlayAll = {
                                             playerConnection?.playQueue(
                                                 ListQueue(
@@ -544,7 +557,10 @@ fun LibraryScreen(
                         ) {
                             item(key = "cached_songs_shortcut") {
                                 CreateNewPlaylistGlassButton(
-                                    text = "Buka Lagu Tersimpan di Cache",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Open Cached Songs",
+                                        "Buka Lagu Tersimpan di Cache"
+                                    ),
                                     onClick = { navController.navigate("cache_playlist/cached") },
                                     isDark = isDark,
                                     isGlass = liquidGlassEnabled
@@ -554,8 +570,11 @@ fun LibraryScreen(
                             if (downloadedSongs.isEmpty()) {
                                 item(key = "empty_offline_card") {
                                     FrostedEmptyStateCard(
-                                        title = "Belum Ada Lagu Offline",
-                                        subtitle = "Unduh lagu favoritmu agar tetap bisa didengarkan kapan saja tanpa koneksi internet.",
+                                        title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No Offline Songs Yet", "Belum Ada Lagu Offline"),
+                                        subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Download your favorite songs to listen anytime without an internet connection.",
+                                            "Unduh lagu favoritmu agar tetap bisa didengarkan kapan saja tanpa koneksi internet."
+                                        ),
                                         isDark = isDark,
                                         isGlass = liquidGlassEnabled,
                                         iconContent = {
@@ -571,7 +590,10 @@ fun LibraryScreen(
                             } else {
                                 item(key = "offline_actions") {
                                     FrostedQueueActionBar(
-                                        countText = "${downloadedSongs.size} lagu offline",
+                                        countText = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "${downloadedSongs.size} offline songs",
+                                            "${downloadedSongs.size} lagu offline"
+                                        ),
                                         onPlayAll = {
                                             playerConnection?.playQueue(
                                                 ListQueue(
@@ -660,8 +682,11 @@ fun LibraryScreen(
                             ) {
                                 item(key = "empty_artists_card") {
                                     FrostedEmptyStateCard(
-                                        title = "Belum Ada Artis",
-                                        subtitle = "Ikuti artis favoritmu untuk melihat koleksi lagu dan album mereka di satu tempat.",
+                                        title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No Artists Yet", "Belum Ada Artis"),
+                                        subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Follow your favorite artists to see their songs and albums in one place.",
+                                            "Ikuti artis favoritmu untuk melihat koleksi lagu dan album mereka di satu tempat."
+                                        ),
                                         isDark = isDark,
                                         isGlass = liquidGlassEnabled,
                                         iconContent = {
@@ -826,25 +851,28 @@ private fun CreateNewPlaylistGlassButton(
     onClick: () -> Unit,
     isDark: Boolean,
     isGlass: Boolean,
-    text: String = "+ Buat Playlist Baru",
+    text: String = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("+ New Playlist", "+ Playlist Baru"),
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(14.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(48.dp)
             .frostedGlassSurface(shape = shape, isHighlighted = true)
             .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp)
             .testTag("create_playlist_glass_button"),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = if (isDark) Color.White else Color.Black,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -857,12 +885,12 @@ private fun ImportSpotifyPlaylistGlassButton(
     modifier: Modifier = Modifier,
 ) {
     val spotifyGreen = Color(0xFF1DB954)
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(14.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(48.dp)
             .frostedGlassSurface(shape = shape, isHighlighted = true)
             .clickable(onClick = onClick)
             .testTag("import_spotify_playlist_glass_button"),
@@ -871,22 +899,22 @@ private fun ImportSpotifyPlaylistGlassButton(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier.padding(horizontal = 12.dp)
         ) {
             SpotifyLogoIcon(
                 tint = spotifyGreen,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             YouTubeMusicLogoIcon(
                 tint = Color(0xFFFF0033),
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Import Playlist (Spotify / YT Music)",
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Import Playlist", "Impor Playlist"),
                 color = if (isDark) Color.White else Color(0xFF0A0C10),
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -916,18 +944,18 @@ private fun FrostedEmptyStateCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
-                .padding(horizontal = 28.dp, vertical = 64.dp),
+                .padding(horizontal = 24.dp, vertical = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             iconContent()
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Text(
                 text = title,
                 color = if (isDark) Color.White else Color.Black,
-                fontSize = 20.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
@@ -974,14 +1002,14 @@ private fun FrostedQueueActionBar(
         )
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .liquidGlassPill(isSelected = false, shape = CircleShape)
                     .clickable(onClick = onShuffle)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -993,7 +1021,7 @@ private fun FrostedQueueActionBar(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Acak",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Shuffle", "Acak"),
                         color = if (isDark) Color.White else Color.Black,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
@@ -1009,7 +1037,7 @@ private fun FrostedQueueActionBar(
                         accentColor = Color(0xFF1E90FF)
                     )
                     .clickable(onClick = onPlayAll)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1021,7 +1049,7 @@ private fun FrostedQueueActionBar(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Putar",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Play", "Putar"),
                         color = playTextColor,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold

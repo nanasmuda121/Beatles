@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -173,6 +176,10 @@ fun AppearanceSettings(
     )
     val (fontScale, onFontScaleChange) = rememberPreference(FontScaleKey, defaultValue = 1f)
     val (fontBoldness, onFontBoldnessChange) = rememberPreference(FontBoldnessKey, defaultValue = 0f)
+    val downloadedCustomFonts by com.nanzbeatles.nanas.font.CustomFontManager.downloadedFontsFlow.collectAsState()
+    val resolvedFonts by com.nanzbeatles.nanas.font.CustomFontManager.resolvedFontsFlow.collectAsState()
+    var activeRolePickerTarget by remember { mutableStateOf<com.nanzbeatles.nanas.font.FontRole?>(null) }
+    var showApplyAllFontDialog by remember { mutableStateOf(false) }
     // Check if user has selected a custom color (not the default/dynamic color)
     val isUsingCustomColor = selectedThemeColorInt != DefaultThemeColor.toArgb()
     val coroutineScope = rememberCoroutineScope()
@@ -782,11 +789,21 @@ fun AppearanceSettings(
                 )
 
                 Slider(
-                    value = tempFontScale,
+                    value = tempFontScale.coerceIn(0.85f, 1.30f),
                     onValueChange = { tempFontScale = it },
-                    valueRange = 0.8f..1.5f,
-                    steps = 6,
+                    valueRange = 0.85f..1.30f,
+                    steps = 8,
                     modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "85%–130% app scale; combines cleanly with Android system font size.",
+                        "Skala aplikasi 85%–130%; tetap selaras dengan skala font sistem Android."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -1329,9 +1346,21 @@ fun AppearanceSettings(
                 add(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.palette),
-                        title = { Text("Tema Warna Cover / Thumbnail Musik") },
+                        title = {
+                            Text(
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Cover / Music Thumbnail Color Theme",
+                                    "Tema Warna Cover / Thumbnail Musik"
+                                )
+                            )
+                        },
                         description = {
-                            Text("Otomatis sesuaikan warna Frosted Glass & aksen aplikasi dengan warna cover lagu yang sedang diputar")
+                            Text(
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Automatically adapt Frosted Glass & app accent colors to the playing track's artwork",
+                                    "Otomatis sesuaikan warna Frosted Glass & aksen aplikasi dengan warna cover lagu yang sedang diputar"
+                                )
+                            )
                         },
                         trailingContent = {
                             Switch(
@@ -1354,8 +1383,28 @@ fun AppearanceSettings(
                 add(
                     Material3SettingsItem(
                         icon = painterResource(R.drawable.palette),
-                        title = { Text(stringResource(R.string.theme)) },
-                        description = { Text(stringResource(R.string.theme_desc)) },
+                        title = {
+                            Text(
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Appearance & Colors (Theme & Logo)",
+                                    "Tampilan & Warna (Tema & Logo)"
+                                )
+                            )
+                        },
+                        description = {
+                            Text(
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Seed theme color, Beatles logo color, WCAG auto-contrast, Material You & visual styles",
+                                    "Warna dasar tema, warna logo Beatles, kontras teks otomatis WCAG, Material You & gaya visual"
+                                )
+                            )
+                        },
+                        trailingContent = {
+                            com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge(
+                                size = 32.dp,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            )
+                        },
                         onClick = { navController.navigate("settings/appearance/theme") }
                     )
                 )
@@ -1388,15 +1437,24 @@ fun AppearanceSettings(
                     title = { Text("Spotify Dynamic Island") },
                     description = {
                         val modeLabel = when (dynamicIslandMode) {
-                            com.nanzbeatles.nanas.constants.DynamicIslandMode.BOLA -> "Bola"
-                            com.nanzbeatles.nanas.constants.DynamicIslandMode.KECIL -> "Kecil"
-                            com.nanzbeatles.nanas.constants.DynamicIslandMode.SEDANG -> "Sedang"
+                            com.nanzbeatles.nanas.constants.DynamicIslandMode.BOLA ->
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Orb", "Bola")
+                            com.nanzbeatles.nanas.constants.DynamicIslandMode.KECIL ->
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Compact", "Kecil")
+                            com.nanzbeatles.nanas.constants.DynamicIslandMode.SEDANG ->
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Medium", "Sedang")
                         }
                         Text(
                             if (dynamicIslandEnabled) {
-                                "Aktif • Mode $modeLabel • Kostumisasi Warna"
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Active • $modeLabel Mode • Color Customization",
+                                    "Aktif • Mode $modeLabel • Kostumisasi Warna"
+                                )
                             } else {
-                                "Nonaktif bawaan • Aktifkan Mode Bola / Kecil / Sedang & Kostumisasi Warna"
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Off by default • Enable Orb / Compact / Medium Mode & Color Customization",
+                                    "Nonaktif bawaan • Aktifkan Mode Bola / Kecil / Sedang & Kostumisasi Warna"
+                                )
                             }
                         )
                     },
@@ -1589,7 +1647,14 @@ fun AppearanceSettings(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.slow_motion_video),
                     title = { Text("CanvasArt") },
-                    description = { Text("Tampilkan video animasi latar otomatis dari CanvasArt di layar pemutar") },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Display automatic animated background videos from CanvasArt on the player screen",
+                                "Tampilkan video animasi latar otomatis dari CanvasArt di layar pemutar"
+                            )
+                        )
+                    },
                     trailingContent = {
                         Switch(
                             checked = canvasArtEnabled,
@@ -1920,17 +1985,8 @@ fun AppearanceSettings(
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.lyrics),
                     title = { Text(stringResource(R.string.lyrics_custom_font)) },
-                    description = {
-                        Text(
-                            when (lyricsFont) {
-                                LyricsFont.SYSTEM_DEFAULT -> stringResource(R.string.lyrics_custom_font_default)
-                                LyricsFont.OUTFIT -> "Outfit"
-                                LyricsFont.MANROPE -> "Manrope"
-                                LyricsFont.SPACE_GROTESK -> "Space Grotesk"
-                            }
-                        )
-                    },
-                    onClick = { showLyricsFontDialog = true }
+                    description = { Text(resolvedFonts.lyrics.displayName) },
+                    onClick = { activeRolePickerTarget = com.nanzbeatles.nanas.font.FontRole.LYRICS }
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.lyrics),
@@ -2232,23 +2288,130 @@ fun AppearanceSettings(
 
         Spacer(modifier = Modifier.height(27.dp))
 
+        val totalFontStorage = remember(downloadedCustomFonts) {
+            downloadedCustomFonts.sumOf { it.totalSizeBytes }
+        }
         Material3SettingsGroup(
             title = stringResource(R.string.fonts),
             items = listOf(
                 Material3SettingsItem(
-                    icon = painterResource(R.drawable.ic_font),
-                    title = { Text(stringResource(R.string.app_font)) },
+                    icon = painterResource(R.drawable.search),
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Search & download fonts",
+                                "Cari & unduh font"
+                            )
+                        )
+                    },
                     description = {
                         Text(
-                            when (selectedFont) {
-                                AppFont.DEFAULT -> stringResource(R.string.default_)
-                                AppFont.OUTFIT -> "Outfit"
-                                AppFont.MANROPE -> "Manrope"
-                                AppFont.SPACE_GROTESK -> "Space Grotesk"
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Browse 2000+ open-source fonts from Fontsource",
+                                "Jelajahi 2000+ font gratis dari Fontsource dengan pratinjau langsung"
+                            )
+                        )
+                    },
+                    onClick = { navController.navigate("settings/appearance/fonts/store") }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.downloaded),
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Downloaded & Imported Fonts",
+                                "Font terunduh & Impor"
+                            )
+                        )
+                    },
+                    description = {
+                        Text(
+                            if (downloadedCustomFonts.isEmpty()) {
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Manage offline fonts or import .ttf / .otf files",
+                                    "Kelola font tersimpan atau impor file .ttf / .otf"
+                                )
+                            } else {
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "${downloadedCustomFonts.size} font(s) • ${com.nanzbeatles.nanas.font.CustomFontManager.formatBytes(totalFontStorage)}",
+                                    "${downloadedCustomFonts.size} font • ${com.nanzbeatles.nanas.font.CustomFontManager.formatBytes(totalFontStorage)}"
+                                )
                             }
                         )
                     },
-                    onClick = { showFontSelectionDialog = true }
+                    onClick = { navController.navigate("settings/appearance/fonts/downloaded") }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.ic_font),
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "App UI / Body Font",
+                                "Font UI / Teks Aplikasi"
+                            )
+                        )
+                    },
+                    description = { Text(resolvedFonts.ui.displayName) },
+                    onClick = { activeRolePickerTarget = com.nanzbeatles.nanas.font.FontRole.APP_UI }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.ic_font),
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Display / Heading Font",
+                                "Font Judul / Display"
+                            )
+                        )
+                    },
+                    description = { Text(resolvedFonts.display.displayName) },
+                    onClick = { activeRolePickerTarget = com.nanzbeatles.nanas.font.FontRole.DISPLAY }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.lyrics),
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Lyrics & Lock Screen Font",
+                                "Font Lirik & Layar Kunci"
+                            )
+                        )
+                    },
+                    description = { Text(resolvedFonts.lyrics.displayName) },
+                    onClick = { activeRolePickerTarget = com.nanzbeatles.nanas.font.FontRole.LYRICS }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.palette),
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Poster & Lyric Video Font",
+                                "Font Poster & Video Lirik"
+                            )
+                        )
+                    },
+                    description = { Text(resolvedFonts.exporter.displayName) },
+                    onClick = { activeRolePickerTarget = com.nanzbeatles.nanas.font.FontRole.EXPORTER }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.check),
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Apply One Font to All Roles",
+                                "Terapkan ke Semua"
+                            )
+                        )
+                    },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Set UI, Display, Lyrics, and Poster font together",
+                                "Gunakan satu font yang sama untuk UI, Judul, Lirik, dan Poster"
+                            )
+                        )
+                    },
+                    onClick = { showApplyAllFontDialog = true }
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.ic_font),
@@ -2261,9 +2424,88 @@ fun AppearanceSettings(
                     title = { Text(stringResource(R.string.font_boldness)) },
                     description = { Text("${(fontBoldness * 100).toInt()}%") },
                     onClick = { showFontBoldnessDialog = true }
-                )
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.lyrics),
+                    title = { Text(stringResource(R.string.lyrics_line_spacing)) },
+                    description = { Text("${String.format("%.1f", lyricsLineSpacing)}x") },
+                    onClick = { showLyricsLineSpacingDialog = true }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.info),
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Font Licenses",
+                                "Lisensi Font"
+                            )
+                        )
+                    },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "View open-source licenses & sources for installed fonts",
+                                "Lihat lisensi & sumber untuk setiap font terpasang"
+                            )
+                        )
+                    },
+                    onClick = { navController.navigate("settings/appearance/fonts/licenses") }
+                ),
             )
         )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        androidx.compose.material3.Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = androidx.compose.material3.CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "Note: Android media notifications and home screen widgets always render using the system font and cannot use custom fonts.",
+                    "Catatan: Notifikasi media Android dan widget layar utama selalu memakai font sistem Android sehingga tidak mengikuti font kustom aplikasi."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(14.dp),
+            )
+        }
+
+        activeRolePickerTarget?.let { role ->
+            FontRoleSelectionDialog(
+                title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(role.labelEn, role.labelId),
+                currentFontId = resolvedFonts.forRole(role).selectedId,
+                downloadedFonts = downloadedCustomFonts,
+                onSelect = { chosenId ->
+                    coroutineScope.launch {
+                        com.nanzbeatles.nanas.font.CustomFontManager.applyFontToRole(context, role, chosenId)
+                        activeRolePickerTarget = null
+                    }
+                },
+                onDismiss = { activeRolePickerTarget = null },
+            )
+        }
+
+        if (showApplyAllFontDialog) {
+            FontRoleSelectionDialog(
+                title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "Apply Font to All Roles",
+                    "Terapkan ke Semua"
+                ),
+                currentFontId = resolvedFonts.ui.selectedId,
+                downloadedFonts = downloadedCustomFonts,
+                onSelect = { chosenId ->
+                    coroutineScope.launch {
+                        com.nanzbeatles.nanas.font.CustomFontManager.applyFontToAllRoles(context, chosenId)
+                        showApplyAllFontDialog = false
+                    }
+                },
+                onDismiss = { showApplyAllFontDialog = false },
+            )
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
     }
@@ -2314,3 +2556,96 @@ enum class AppFont {
     MANROPE,
     SPACE_GROTESK,
 }
+
+@Composable
+private fun FontRoleSelectionDialog(
+    title: String,
+    currentFontId: String,
+    downloadedFonts: List<com.nanzbeatles.nanas.font.DownloadedFontMetadata>,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                com.nanzbeatles.nanas.font.BuiltInFontOption.entries.forEach { preset ->
+                    val selected = currentFontId.equals(preset.prefValue, ignoreCase = true)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(preset.prefValue) }
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                preset.displayNameEn,
+                                preset.displayNameId,
+                            ),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        if (selected) {
+                            Icon(
+                                painter = painterResource(R.drawable.check),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+                if (downloadedFonts.isNotEmpty()) {
+                    androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    downloadedFonts.forEach { meta ->
+                        val selected = currentFontId.equals(meta.id, ignoreCase = true)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(meta.id) }
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = meta.family,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    text = if (meta.isImported) {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Imported", "Impor Lokal")
+                                    } else {
+                                        meta.category
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    painter = painterResource(R.drawable.check),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
+    )
+}
+

@@ -70,6 +70,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.ProvideTextStyle
@@ -1314,6 +1315,7 @@ fun BottomSheetPlayer(
                     text = makeTimeString(sliderPosition ?: effectivePosition),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     color = TextBackgroundColor.copy(alpha = 0.78f),
                     maxLines = 1,
                     modifier = Modifier.widthIn(min = 36.dp)
@@ -1331,6 +1333,7 @@ fun BottomSheetPlayer(
                     text = if (duration != C.TIME_UNSET && duration > 0L) makeTimeString(duration) else "0:00",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
+                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     color = TextBackgroundColor.copy(alpha = 0.78f),
                     maxLines = 1,
                     textAlign = TextAlign.End,
@@ -2177,7 +2180,7 @@ fun BottomSheetPlayer(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Lirik",
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Lyrics", "Lirik"),
                                         fontSize = 12.sp,
                                         fontWeight = if (isLyricsTabSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isLyricsTabSelected) selectedTabFgColor else unselectedTabFgColor
@@ -2380,9 +2383,9 @@ fun BottomSheetPlayer(
                                                         }
                                                         Text(
                                                             text = if (isSwitchingLyricsProvider) {
-                                                                "Memuat..."
+                                                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Loading...", "Memuat...")
                                                             } else {
-                                                                "Ganti Provider"
+                                                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Switch Provider", "Ganti Provider")
                                                             },
                                                             fontSize = 12.sp,
                                                             fontWeight = FontWeight.SemiBold,
@@ -2402,7 +2405,7 @@ fun BottomSheetPlayer(
                                                     ) {
                                                         Icon(
                                                             painter = painterResource(R.drawable.fullscreen),
-                                                            contentDescription = "Lirik Penuh",
+                                                            contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Full Lyrics", "Lirik Penuh"),
                                                             tint = lyricsFgColor.copy(alpha = 0.88f),
                                                             modifier = Modifier.size(17.dp)
                                                         )
@@ -2504,7 +2507,7 @@ fun BottomSheetPlayer(
                                             ) {
                                                 SplitCardIcon(tint = overlayPillFg)
                                                 Text(
-                                                    text = "Lirik",
+                                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Lyrics", "Lirik"),
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = overlayPillFg

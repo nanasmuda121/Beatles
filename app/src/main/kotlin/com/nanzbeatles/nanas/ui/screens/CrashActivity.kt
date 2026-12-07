@@ -50,7 +50,11 @@ import java.util.Date
 import java.util.Locale
 
 class CrashActivity : ComponentActivity() {
-    
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(com.nanzbeatles.nanas.utils.AppLocaleManager.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

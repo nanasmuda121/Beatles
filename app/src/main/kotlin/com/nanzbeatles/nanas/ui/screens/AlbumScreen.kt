@@ -250,31 +250,29 @@ fun AlbumScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .frostedGlassSurface(shape = RoundedCornerShape(28.dp))
-                        .padding(top = 24.dp, bottom = 24.dp),
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Album Thumbnail - Large centered with shadow
+                    // Album Thumbnail - Large centered with balanced shadow
                     Surface(
                         modifier = Modifier
                             .size(220.dp)
                             .shadow(
-                                elevation = 24.dp,
-                                shape = RoundedCornerShape(20.dp),
-                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                elevation = 16.dp,
+                                shape = RoundedCornerShape(18.dp),
+                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                             ),
-                        shape = RoundedCornerShape(20.dp)
+                        shape = RoundedCornerShape(18.dp)
                     ) {
                         AsyncImage(
                             model = albumWithSongs.album.thumbnailUrl?.toHighQualityThumbnail(),
-                            contentDescription = null,
+                            contentDescription = albumWithSongs.album.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     // Album Name
                     Text(
@@ -284,10 +282,10 @@ fun AlbumScreen(
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 24.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     // Artist Names - Below the album name
                     if (albumWithSongs.artists.isNotEmpty()) {
@@ -314,47 +312,37 @@ fun AlbumScreen(
                                     }
                                 }
                             }
-                        }, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+                        }, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp))
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
 
-                    // Metadata - Year first, then song count • duration
+                    // Unified Metadata Line: Year • Song Count • Duration
                     val totalDuration = albumWithSongs.songs.sumOf { it.song.duration.coerceAtLeast(0) }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // Year
-                        if (albumWithSongs.album.year != null) {
-                            Text(
-                                text = albumWithSongs.album.year.toString(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-                            )
-                        }
-
-                        // Song Count • Duration
-                        Text(
-                            text = buildString {
-                                append(pluralStringResource(
-                                    R.plurals.n_song,
-                                    albumWithSongs.songs.size,
-                                    albumWithSongs.songs.size
-                                ))
-                                if (totalDuration > 0) {
-                                    append(" • ")
-                                    append(makeTimeString(totalDuration * 1000L))
-                                }
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-                        )
+                    val songCountText = pluralStringResource(
+                        R.plurals.n_song,
+                        albumWithSongs.songs.size,
+                        albumWithSongs.songs.size
+                    )
+                    val metadataText = remember(albumWithSongs.album.year, songCountText, totalDuration) {
+                        buildList {
+                            albumWithSongs.album.year?.let { add(it.toString()) }
+                            add(songCountText)
+                            if (totalDuration > 0) {
+                                add(makeTimeString(totalDuration * 1000L))
+                            }
+                        }.joinToString(" • ")
                     }
+                    Text(
+                        text = metadataText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
 
-                    Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
 
-                    // Action Buttons Row
+                    // Action Buttons Row (1 primary Play + 2 secondary 48dp buttons)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -362,7 +350,7 @@ fun AlbumScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Like Button - Smaller secondary button
+                        // Like Button - Secondary 48dp button
                         Surface(
                             onClick = {
                                 database.query {
@@ -370,10 +358,8 @@ fun AlbumScreen(
                                 }
                             },
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .frostedGlassSurface(shape = CircleShape)
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
@@ -383,17 +369,17 @@ fun AlbumScreen(
                                     painter = painterResource(
                                         if (albumWithSongs.album.bookmarkedAt != null) R.drawable.favorite else R.drawable.favorite_border
                                     ),
-                                    contentDescription = null,
+                                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Favorite", "Favorit"),
                                     tint = if (albumWithSongs.album.bookmarkedAt != null)
                                         MaterialTheme.colorScheme.error
                                     else
                                         MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
 
-                        // Play Button - Larger primary circular button
+                        // Play Button - Primary 64dp circular button
                         Surface(
                             onClick = {
                                 if (albumWithSongs.songs.isNotEmpty()) {
@@ -408,7 +394,7 @@ fun AlbumScreen(
                             },
                             color = MaterialTheme.colorScheme.primary,
                             shape = CircleShape,
-                            modifier = Modifier.size(72.dp)
+                            modifier = Modifier.size(64.dp)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -418,12 +404,12 @@ fun AlbumScreen(
                                     painter = painterResource(R.drawable.play),
                                     contentDescription = stringResource(R.string.play),
                                     tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(30.dp)
                                 )
                             }
                         }
 
-                        // Menu Button - Smaller secondary button
+                        // Menu Button - Secondary 48dp button
                         Surface(
                             onClick = {
                                 menuState.show {
@@ -438,10 +424,8 @@ fun AlbumScreen(
                                 }
                             },
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .frostedGlassSurface(shape = CircleShape)
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
@@ -449,8 +433,8 @@ fun AlbumScreen(
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.more_vert),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp)
+                                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("More options", "Opsi lainnya"),
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
@@ -587,13 +571,13 @@ fun AlbumScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .frostedGlassSurface(shape = RoundedCornerShape(24.dp))
+                                .frostedGlassSurface(shape = RoundedCornerShape(22.dp))
                                 .padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = "Gagal memuat album",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Failed to load album", "Gagal memuat album"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -609,11 +593,11 @@ fun AlbumScreen(
                                 color = MaterialTheme.colorScheme.primary
                             ) {
                                 Text(
-                                    text = "Coba Lagi",
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Try Again", "Coba Lagi"),
                                     color = MaterialTheme.colorScheme.onPrimary,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
                                 )
                             }
                         }
@@ -723,7 +707,7 @@ fun AlbumScreen(
                     onClick = {
                         com.nanzbeatles.nanas.utils.ShareLinks.copyText(
                             context,
-                            "Tautan Album",
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Album Link", "Tautan Album"),
                             com.nanzbeatles.nanas.utils.ShareLinks.albumUrl(shareId)
                         )
                     }

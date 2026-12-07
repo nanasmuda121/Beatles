@@ -8,6 +8,7 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import android.widget.Toast
 import androidx.datastore.preferences.core.edit
@@ -70,6 +71,15 @@ class App : Application(), SingletonImageLoader.Factory {
     @Inject
     lateinit var database: MusicDatabase
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(com.nanzbeatles.nanas.utils.AppLocaleManager.wrapContext(base))
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.nanzbeatles.nanas.utils.AppLocaleManager.applySavedLocale(this)
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -80,16 +90,8 @@ class App : Application(), SingletonImageLoader.Factory {
         // Install crash handler first
         CrashHandler.install(this)
         
-        // Enforce 100% Bahasa Indonesia
-        val indonesianLocale = Locale("id", "ID")
-        Locale.setDefault(indonesianLocale)
-        val config = resources.configuration
-        config.setLocale(indonesianLocale)
-        @Suppress("DEPRECATION")
-        resources.updateConfiguration(config, resources.displayMetrics)
-        androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
-            androidx.core.os.LocaleListCompat.forLanguageTags("id-ID")
-        )
+        // Apply user-selected or auto-detected language (non-Indonesian defaults to English)
+        com.nanzbeatles.nanas.utils.AppLocaleManager.applySavedLocale(this)
 
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
@@ -97,6 +99,9 @@ class App : Application(), SingletonImageLoader.Factory {
 
         // Initialize Paxsenix synchronously so lyrics can be fetched immediately
         com.nanzbeatles.paxsenix.Paxsenix.init(this)
+
+        // Load installed & active custom fonts asynchronously off the main thread
+        com.nanzbeatles.nanas.font.CustomFontManager.initialize(this)
 
         // Initialize settings
         applicationScope.launch {
@@ -113,12 +118,22 @@ class App : Application(), SingletonImageLoader.Factory {
         com.nanzbeatles.nanas.utils.SessionBackupManager.applyPendingSessionRestoreIfPresent(this)
 
         val settings = dataStore.data.first()
-        val indonesianLocale = Locale("id", "ID")
-        Locale.setDefault(indonesianLocale)
+        val storedDataStoreLang = settings[AppLanguageKey]
+        if (!com.nanzbeatles.nanas.utils.AppLocaleManager.hasSavedPreference(this) && !storedDataStoreLang.isNullOrBlank()) {
+            com.nanzbeatles.nanas.utils.AppLocaleManager.savePreferenceSync(this, storedDataStoreLang)
+        }
+        val activeLangPref = com.nanzbeatles.nanas.utils.AppLocaleManager.getSavedPreference(this)
+        val effectiveLangCode = com.nanzbeatles.nanas.utils.AppLocaleManager.resolveEffectiveLanguageCode(activeLangPref)
+        val resolvedLocale = com.nanzbeatles.nanas.utils.AppLocaleManager.resolveLocale(activeLangPref)
+        Locale.setDefault(resolvedLocale)
+
+        val contentLang = settings[ContentLanguageKey]?.takeIf { it != SYSTEM_DEFAULT } ?: effectiveLangCode
+        val contentCountry = settings[ContentCountryKey]?.takeIf { it != SYSTEM_DEFAULT }
+            ?: if (effectiveLangCode == com.nanzbeatles.nanas.utils.AppLocaleManager.LANG_INDONESIAN) "ID" else "US"
 
         YouTube.locale = YouTubeLocale(
-            gl = settings[ContentCountryKey]?.takeIf { it != SYSTEM_DEFAULT } ?: "ID",
-            hl = "id"
+            gl = contentCountry,
+            hl = contentLang
         )
 
 

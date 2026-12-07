@@ -354,6 +354,18 @@ fun NavGraphBuilder.navigationBuilder(
         ThemeScreen(navController)
     }
 
+    composable("settings/appearance/fonts/store") {
+        com.nanzbeatles.nanas.ui.screens.settings.fonts.FontStoreScreen(navController)
+    }
+
+    composable("settings/appearance/fonts/downloaded") {
+        com.nanzbeatles.nanas.ui.screens.settings.fonts.DownloadedFontsScreen(navController)
+    }
+
+    composable("settings/appearance/fonts/licenses") {
+        com.nanzbeatles.nanas.ui.screens.settings.fonts.FontLicensesScreen(navController)
+    }
+
     composable("settings/content") {
         ContentSettings(navController, scrollBehavior)
     }
@@ -413,10 +425,6 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("login") {
         LoginScreen(navController)
-    }
-
-    composable("spotify_login") {
-        SpotifyLoginScreen(navController)
     }
 
     composable("wrapped") {

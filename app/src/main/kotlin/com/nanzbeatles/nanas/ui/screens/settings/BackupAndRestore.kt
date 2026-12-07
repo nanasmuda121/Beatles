@@ -37,6 +37,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -202,7 +203,10 @@ fun BackupAndRestore(
                         showRestorePassphraseDialog = true
                     },
                     onWrongPassphrase = {
-                        restorePassphraseError = "Sandi backup salah, coba lagi"
+                        restorePassphraseError = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Incorrect backup password, please try again",
+                            "Sandi backup salah, coba lagi"
+                        )
                     },
                     onSuccess = {
                         refreshLoginCounter++
@@ -217,7 +221,13 @@ fun BackupAndRestore(
                     val ok = MusicJourneyManager.exportAllStatsToUri(context, uri)
                     Toast.makeText(
                         context,
-                        if (ok) "Semua statistik berhasil dicadangkan ke file!" else "Gagal mencadangkan statistik",
+                        if (ok) com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "All statistics backed up to file!",
+                            "Semua statistik berhasil dicadangkan ke file!"
+                        ) else com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Failed to back up statistics",
+                            "Gagal mencadangkan statistik"
+                        ),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -230,7 +240,13 @@ fun BackupAndRestore(
                     val ok = MusicJourneyManager.importAllStatsFromUri(context, uri)
                     Toast.makeText(
                         context,
-                        if (ok) "Semua statistik berhasil dipulihkan dari file!" else "File statistik tidak valid",
+                        if (ok) com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "All statistics restored from file!",
+                            "Semua statistik berhasil dipulihkan dari file!"
+                        ) else com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Invalid statistics file",
+                            "File statistik tidak valid"
+                        ),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -294,6 +310,98 @@ fun BackupAndRestore(
             modifier = Modifier.padding(bottom = 12.dp)
         )
 
+        val (pendingFontRefsJson, onPendingFontRefsChange) = com.nanzbeatles.nanas.utils.rememberPreference(
+            com.nanzbeatles.nanas.constants.PendingFontRestoreRefsKey,
+            defaultValue = "",
+        )
+        val pendingFontRefs = remember(pendingFontRefsJson) {
+            if (pendingFontRefsJson.isBlank()) {
+                emptyList()
+            } else {
+                runCatching {
+                    com.nanzbeatles.nanas.font.FontsourceParser.json.decodeFromString(
+                        kotlinx.serialization.builtins.ListSerializer(
+                            com.nanzbeatles.nanas.font.FontBackupReference.serializer()
+                        ),
+                        pendingFontRefsJson,
+                    )
+                }.getOrDefault(emptyList()).filter { !it.isImported }
+            }
+        }
+        val installedCustomFonts by com.nanzbeatles.nanas.font.CustomFontManager.downloadedFontsFlow.collectAsState()
+        val missingRestoredFonts = remember(pendingFontRefs, installedCustomFonts) {
+            val installedIds = installedCustomFonts.map { it.id }.toSet()
+            pendingFontRefs.filter { it.id !in installedIds }
+        }
+
+        if (missingRestoredFonts.isNotEmpty()) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Restored Font Configuration Found",
+                            "Konfigurasi Font dari Backup Ditemukan",
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Font files are excluded from backup archives to keep them small. Re-download: ${missingRestoredFonts.joinToString { it.family }}",
+                            "File biner font tidak disertakan di backup agar ringan. Unduh ulang: ${missingRestoredFonts.joinToString { it.family }}",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                coroutineScope.launch {
+                                    val started = com.nanzbeatles.nanas.font.CustomFontManager.restoreMissingFontsFromRefs(
+                                        context = context,
+                                        refs = missingRestoredFonts,
+                                    )
+                                    onPendingFontRefsChange("")
+                                    Toast.makeText(
+                                        context,
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Re-downloading $started font(s) in background…",
+                                            "Mengunduh ulang $started font di latar belakang…",
+                                        ),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.testTag("restore_missing_fonts_button"),
+                        ) {
+                            Text(
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Re-download Fonts",
+                                    "Unduh Ulang Font",
+                                )
+                            )
+                        }
+                        TextButton(onClick = { onPendingFontRefsChange("") }) {
+                            Text(stringResource(android.R.string.cancel))
+                        }
+                    }
+                }
+            }
+        }
+
         // Login Cookies & Sessions Backup Toggle Card
         Card(
             modifier = Modifier
@@ -322,18 +430,24 @@ fun BackupAndRestore(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.person),
-                            contentDescription = "Sesi Login",
+                            contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Login Sessions", "Sesi Login"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp),
                         )
                         Column {
                             Text(
-                                text = "Sertakan Cookie & Sesi Login",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Include Login Cookies & Sessions",
+                                    "Sertakan Cookie & Sesi Login"
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "Simpan cookie YouTube Music & Spotify di file .backup agar tidak perlu login ulang setelah update aplikasi.",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Save YouTube Music & Spotify cookies in the .backup file so you won't need to sign in again after updating.",
+                                    "Simpan cookie YouTube Music & Spotify di file .backup agar tidak perlu login ulang setelah update aplikasi."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -349,9 +463,15 @@ fun BackupAndRestore(
                 val badges = activeLoginSummary.toDisplayBadges()
                 Text(
                     text = if (badges.isNotEmpty()) {
-                        "Akun aktif siap dicadangkan: ${badges.joinToString(" • ")}"
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Active accounts ready to back up: ${badges.joinToString(" • ")}",
+                            "Akun aktif siap dicadangkan: ${badges.joinToString(" • ")}"
+                        )
                     } else {
-                        "Belum ada akun aktif yang login saat ini."
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "No active accounts are signed in right now.",
+                            "Belum ada akun aktif yang login saat ini."
+                        )
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (badges.isNotEmpty()) {
@@ -370,9 +490,15 @@ fun BackupAndRestore(
                     description = {
                         Text(
                             if (includeLoginCookies) {
-                                "Termasuk database, pengaturan, cookie login YT Music & Spotify, profil, dan statistik"
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Includes database, settings, YT Music & Spotify login cookies, profile, and statistics",
+                                    "Termasuk database, pengaturan, cookie login YT Music & Spotify, profil, dan statistik"
+                                )
                             } else {
-                                "Termasuk database, pengaturan, profil, dan statistik (tanpa cookie login)"
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Includes database, settings, profile, and statistics (without login cookies)",
+                                    "Termasuk database, pengaturan, profil, dan statistik (tanpa cookie login)"
+                                )
                             }
                         )
                     },
@@ -390,7 +516,12 @@ fun BackupAndRestore(
                 Material3SettingsItem(
                     title = { Text(stringResource(R.string.action_restore)) },
                     description = {
-                        Text("Pulihkan database, pengaturan, cookie login YT Music & Spotify, profil, dan statistik dari file .backup")
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Restore database, settings, YT Music & Spotify login cookies, profile, and statistics from a .backup file",
+                                "Pulihkan database, pengaturan, cookie login YT Music & Spotify, profil, dan statistik dari file .backup"
+                            )
+                        )
                     },
                     icon = painterResource(R.drawable.restore),
                     onClick = {
@@ -398,16 +529,31 @@ fun BackupAndRestore(
                     },
                 ),
                 Material3SettingsItem(
-                    title = { Text("Cadangkan Cookie Login Saja (.auth)") },
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Back Up Login Cookies Only (.auth)",
+                                "Cadangkan Cookie Login Saja (.auth)"
+                            )
+                        )
+                    },
                     description = {
-                        Text("Ekspor khusus sesi login YouTube Music & Spotify ke file ringan untuk pindah/update cepat")
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Export only YouTube Music & Spotify login sessions to a lightweight file for fast device migration",
+                                "Ekspor khusus sesi login YouTube Music & Spotify ke file ringan untuk pindah/update cepat"
+                            )
+                        )
                     },
                     icon = painterResource(R.drawable.person),
                     onClick = {
                         if (!activeLoginSummary.hasAnyLogin) {
                             Toast.makeText(
                                 context,
-                                "Belum ada akun YouTube Music atau Spotify yang login",
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "No YouTube Music or Spotify account is signed in",
+                                    "Belum ada akun YouTube Music atau Spotify yang login"
+                                ),
                                 Toast.LENGTH_SHORT
                             ).show()
                         } else {
@@ -418,9 +564,21 @@ fun BackupAndRestore(
                     },
                 ),
                 Material3SettingsItem(
-                    title = { Text("Pulihkan Cookie Login (.auth / .backup)") },
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Restore Login Cookies (.auth / .backup)",
+                                "Pulihkan Cookie Login (.auth / .backup)"
+                            )
+                        )
+                    },
                     description = {
-                        Text("Langsung login kembali ke YouTube Music & Spotify dari file cadangan tanpa menimpa database")
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Sign back into YouTube Music & Spotify from a backup file without overwriting your database",
+                                "Langsung login kembali ke YouTube Music & Spotify dari file cadangan tanpa menimpa database"
+                            )
+                        )
                     },
                     icon = painterResource(R.drawable.restore),
                     onClick = {
@@ -428,19 +586,47 @@ fun BackupAndRestore(
                     },
                 ),
                 Material3SettingsItem(
-                    title = { Text("Cadangkan Semua Statistik (.json)") },
-                    description = { Text("Simpan Streak, Level XP, Rekor Harian/Bulanan, Ringkasan, & Top Lagu ke file") },
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Back Up All Statistics (.json)",
+                                "Cadangkan Semua Statistik (.json)"
+                            )
+                        )
+                    },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Save Streak, XP Level, Daily/Monthly Records, Summary, & Top Songs to a file",
+                                "Simpan Streak, Level XP, Rekor Harian/Bulanan, Ringkasan, & Top Lagu ke file"
+                            )
+                        )
+                    },
                     icon = painterResource(R.drawable.backup),
                     onClick = {
                         val formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmm")
                         exportStatsLauncher.launch(
-                            "Statistik_Musik_${LocalDateTime.now().format(formatter)}.json"
+                            "Music_Stats_${LocalDateTime.now().format(formatter)}.json"
                         )
                     },
                 ),
                 Material3SettingsItem(
-                    title = { Text("Pulihkan Semua Statistik (.json / .backup)") },
-                    description = { Text("Muat kembali seluruh statistik perjalanan musik dari file cadangan") },
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Restore All Statistics (.json / .backup)",
+                                "Pulihkan Semua Statistik (.json / .backup)"
+                            )
+                        )
+                    },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Reload all music journey statistics from a backup file",
+                                "Muat kembali seluruh statistik perjalanan musik dari file cadangan"
+                            )
+                        )
+                    },
                     icon = painterResource(R.drawable.restore),
                     onClick = {
                         importStatsLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
@@ -475,7 +661,7 @@ fun BackupAndRestore(
             ) {
                 Icon(
                     painterResource(R.drawable.arrow_back),
-                    contentDescription = "Kembali",
+                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back", "Kembali"),
                 )
             }
         }
@@ -485,19 +671,22 @@ fun BackupAndRestore(
     if (showBackupPassphraseDialog) {
         AlertDialog(
             onDismissRequest = { showBackupPassphraseDialog = false },
-            title = { Text("Cadangkan Cookie Login") },
+            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back Up Login Cookies", "Cadangkan Cookie Login")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "File backup ini akan menyimpan cookie login akun Anda agar tidak perlu login ulang setelah update aplikasi. Simpan di tempat pribadi dan jangan bagikan ke orang lain.",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "This backup file will store your account login cookies so you won't need to sign in again after updating. Keep it private and do not share it.",
+                            "File backup ini akan menyimpan cookie login akun Anda agar tidak perlu login ulang setelah update aplikasi. Simpan di tempat pribadi dan jangan bagikan ke orang lain."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = backupPassphraseInput,
                         onValueChange = { backupPassphraseInput = it },
-                        label = { Text("Sandi / PIN Backup (Opsional)") },
-                        placeholder = { Text("Kosongkan untuk backup cepat") },
+                        label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Backup Password / PIN (Optional)", "Sandi / PIN Backup (Opsional)")) },
+                        placeholder = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Leave blank for quick backup", "Kosongkan untuk backup cepat")) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier
@@ -505,7 +694,10 @@ fun BackupAndRestore(
                             .testTag("backup_passphrase_input"),
                     )
                     Text(
-                        text = "Jika diisi, cookie login akan dienkripsi menggunakan AES-256 dan hanya bisa dipulihkan dengan sandi tersebut.",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "If set, login cookies will be encrypted using AES-256 and can only be restored with this password.",
+                            "Jika diisi, cookie login akan dienkripsi menggunakan AES-256 dan hanya bisa dipulihkan dengan sandi tersebut."
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -521,12 +713,12 @@ fun BackupAndRestore(
                     },
                     modifier = Modifier.testTag("confirm_backup_with_cookies_button"),
                 ) {
-                    Text("Pilih Lokasi File")
+                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Choose File Location", "Pilih Lokasi File"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showBackupPassphraseDialog = false }) {
-                    Text("Batal")
+                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Cancel", "Batal"))
                 }
             },
         )
@@ -540,11 +732,14 @@ fun BackupAndRestore(
                 pendingRestoreUri = null
                 restorePassphraseError = null
             },
-            title = { Text("Masukkan Sandi Backup") },
+            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Enter Backup Password", "Masukkan Sandi Backup")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Cookie login di dalam file backup ini dilindungi sandi. Masukkan sandi yang Anda buat saat mencadangkan.",
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Login cookies in this backup file are password-protected. Enter the password you created during backup.",
+                            "Cookie login di dalam file backup ini dilindungi sandi. Masukkan sandi yang Anda buat saat mencadangkan."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -554,7 +749,7 @@ fun BackupAndRestore(
                             restorePassphraseInput = it
                             restorePassphraseError = null
                         },
-                        label = { Text("Sandi / PIN Backup") },
+                        label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Backup Password / PIN", "Sandi / PIN Backup")) },
                         singleLine = true,
                         isError = restorePassphraseError != null,
                         supportingText = restorePassphraseError?.let { err -> { Text(err) } },
@@ -571,7 +766,10 @@ fun BackupAndRestore(
                         val uri = pendingRestoreUri ?: return@Button
                         val pass = restorePassphraseInput
                         if (pass.isBlank()) {
-                            restorePassphraseError = "Sandi tidak boleh kosong"
+                            restorePassphraseError = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Password cannot be empty",
+                                "Sandi tidak boleh kosong"
+                            )
                             return@Button
                         }
                         when (pendingRestoreMode) {
@@ -581,7 +779,10 @@ fun BackupAndRestore(
                                     uri = uri,
                                     passphrase = pass,
                                     onWrongPassphrase = {
-                                        restorePassphraseError = "Sandi backup salah, coba lagi"
+                                        restorePassphraseError = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Incorrect backup password, please try again",
+                                            "Sandi backup salah, coba lagi"
+                                        )
                                     },
                                 )
                             }
@@ -591,7 +792,10 @@ fun BackupAndRestore(
                                     uri = uri,
                                     passphrase = pass,
                                     onWrongPassphrase = {
-                                        restorePassphraseError = "Sandi backup salah, coba lagi"
+                                        restorePassphraseError = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Incorrect backup password, please try again",
+                                            "Sandi backup salah, coba lagi"
+                                        )
                                     },
                                     onSuccess = {
                                         showRestorePassphraseDialog = false
@@ -606,7 +810,7 @@ fun BackupAndRestore(
                     },
                     modifier = Modifier.testTag("confirm_restore_passphrase_button"),
                 ) {
-                    Text("Pulihkan")
+                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Restore", "Pulihkan"))
                 }
             },
             dismissButton = {
@@ -617,7 +821,7 @@ fun BackupAndRestore(
                         restorePassphraseError = null
                     }
                 ) {
-                    Text("Batal")
+                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Cancel", "Batal"))
                 }
             },
         )

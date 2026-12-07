@@ -209,14 +209,14 @@ object ComposeToImage {
             TextPaint().apply {
                 color = mainTextColor
                 textSize = 20f * scale
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
                 isAntiAlias = true
             }
         val artistPaint =
             TextPaint().apply {
                 color = secondaryTxtColor
                 textSize = 16f * scale
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 400)
                 isAntiAlias = true
             }
 
@@ -247,7 +247,7 @@ object ComposeToImage {
         val lyricsPaint =
             TextPaint().apply {
                 color = mainTextColor
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
                 isAntiAlias = true
                 letterSpacing = 0.005f * scale
             }
@@ -315,7 +315,7 @@ object ComposeToImage {
             TextPaint().apply {
                 color = secondaryTxtColor
                 textSize = 14f * scale
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 500)
                 isAntiAlias = true
                 letterSpacing = 0.01f
             }
@@ -354,7 +354,7 @@ object ComposeToImage {
         val appNamePaint = TextPaint().apply {
             color = secondaryTxtColor
             textSize = cardSize * 0.030f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 500)
             isAntiAlias = true
             letterSpacing = 0.01f
         }

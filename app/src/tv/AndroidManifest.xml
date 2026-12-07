@@ -53,5 +53,45 @@
         <activity-alias
             android:name="${applicationId}.MainActivityStatic"
             tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasGold"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasBlue"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasEmerald"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasRose"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasViolet"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasCyan"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasOrange"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasCrimson"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasPink"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="${applicationId}.MainActivityAliasLight"
+            tools:node="remove" />
     </application>
 </manifest>

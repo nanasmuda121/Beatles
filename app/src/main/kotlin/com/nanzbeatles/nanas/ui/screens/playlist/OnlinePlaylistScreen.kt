@@ -203,14 +203,14 @@ fun OnlinePlaylistScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = error ?: "Gagal memuat daftar putar",
+                                text = error ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Failed to load playlist", "Gagal memuat daftar putar"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 textAlign = TextAlign.Center,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             androidx.compose.material3.Button(onClick = { viewModel.retry() }) {
-                                Text("Coba Lagi")
+                                Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Try Again", "Coba Lagi"))
                             }
                         }
                     }
@@ -451,28 +451,28 @@ private fun OnlinePlaylistHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 20.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(
             modifier = Modifier
-                .size(240.dp)
+                .size(220.dp)
                 .shadow(
-                    elevation = 24.dp,
-                    shape = RoundedCornerShape(3.dp),
-                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                    elevation = 16.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                 ),
-            shape = RoundedCornerShape(3.dp)
+            shape = RoundedCornerShape(18.dp)
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current).data(playlist.thumbnail).build(),
-                contentDescription = null,
+                contentDescription = playlist.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Text(
             text = playlist.title,
@@ -481,10 +481,10 @@ private fun OnlinePlaylistHeader(
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 32.dp)
+            modifier = Modifier.padding(horizontal = 16.dp)
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         // Metadata - Song Count • Duration
         val totalDuration = songs.sumOf { it.duration ?: 0 }
@@ -497,10 +497,10 @@ private fun OnlinePlaylistHeader(
                 }
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
         Row(
             modifier = Modifier
@@ -509,7 +509,7 @@ private fun OnlinePlaylistHeader(
             horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Like Button - Smaller secondary button
+            // Like Button - Secondary 48dp button
             Surface(
                 onClick = {
                     if (dbPlaylist != null) {
@@ -550,7 +550,7 @@ private fun OnlinePlaylistHeader(
                     }
                 },
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(
@@ -561,17 +561,17 @@ private fun OnlinePlaylistHeader(
                         painter = painterResource(
                             if (dbPlaylist?.playlist?.bookmarkedAt != null) R.drawable.favorite else R.drawable.favorite_border
                         ),
-                        contentDescription = null,
+                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Favorite", "Favorit"),
                         tint = if (dbPlaylist?.playlist?.bookmarkedAt != null)
                             MaterialTheme.colorScheme.error
                         else
                             MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            // Play Button - Larger primary circular button
+            // Play Button - Primary 64dp circular button
             Surface(
                 onClick = {
                     if (songs.isNotEmpty()) {
@@ -587,7 +587,7 @@ private fun OnlinePlaylistHeader(
                 },
                 color = MaterialTheme.colorScheme.primary,
                 shape = CircleShape,
-                modifier = Modifier.size(72.dp)
+                modifier = Modifier.size(64.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -597,12 +597,12 @@ private fun OnlinePlaylistHeader(
                         painter = painterResource(R.drawable.play),
                         contentDescription = stringResource(R.string.play),
                         tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     )
                 }
             }
 
-            // Menu Button - Smaller secondary button
+            // Menu Button - Secondary 48dp button
             Surface(
                 onClick = {
                     menuState.show {
@@ -615,7 +615,7 @@ private fun OnlinePlaylistHeader(
                     }
                 },
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(
@@ -624,8 +624,8 @@ private fun OnlinePlaylistHeader(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.more_vert),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp)
+                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("More options", "Opsi lainnya"),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }

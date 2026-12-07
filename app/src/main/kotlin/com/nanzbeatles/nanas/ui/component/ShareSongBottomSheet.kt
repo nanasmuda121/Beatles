@@ -266,13 +266,13 @@ fun ShareSongBottomSheet(
                                 Spacer(Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Buat Video Lirik",
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Create Lyric Video", "Buat Video Lirik"),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                     Text(
-                                        text = "Ekspor video Canvas piringan berputar & audio",
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Export spinning vinyl Canvas video & audio", "Ekspor video Canvas piringan berputar & audio"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                     )
@@ -289,7 +289,7 @@ fun ShareSongBottomSheet(
                         Spacer(Modifier.height(20.dp))
 
                         Text(
-                            "Bagikan ke",
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Share to", "Bagikan ke"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,

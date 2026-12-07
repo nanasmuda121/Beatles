@@ -110,12 +110,15 @@ fun LockScreenSettingsDialog(
                     )
                     Column {
                         Text(
-                            text = "Pemutar Layar Kunci",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Lock Screen Player", "Pemutar Layar Kunci"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Tampilkan jam, lirik karaoke, dan kontrol musik saat layar terkunci",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Show clock, karaoke lyrics, and music controls while locked",
+                                "Tampilkan jam, lirik karaoke, dan kontrol musik saat layar terkunci"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -136,12 +139,15 @@ fun LockScreenSettingsDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "Aktifkan di Layar Kunci",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Enable on Lock Screen", "Aktifkan di Layar Kunci"),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Otomatis muncul saat lagu diputar dan layar terkunci",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Automatically appears when music plays on the lock screen",
+                                "Otomatis muncul saat lagu diputar dan layar terkunci"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -166,12 +172,15 @@ fun LockScreenSettingsDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "Lirik Karaoke Sinkron",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Synced Karaoke Lyrics", "Lirik Karaoke Sinkron"),
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Tampilkan lirik berjalan besar di tengah layar kunci",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Display large live lyrics in the center of the lock screen",
+                                "Tampilkan lirik berjalan besar di tengah layar kunci"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -195,14 +204,23 @@ fun LockScreenSettingsDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val infoText = when {
-                            isXiaomi ->
+                            isXiaomi -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "On Xiaomi/HyperOS, enable \"Show on Lock Screen\" under Other Permissions (no overlay permission needed).",
                                 "Di Xiaomi/HyperOS, aktifkan izin \"Tampilkan di layar kunci\" di halaman Izin Lainnya (tidak perlu izin tampil di atas aplikasi lain)."
+                            )
                             isAndroid14Plus && (!canUseFullScreenIntent || !notificationsEnabled) ->
-                                "Di Android standar / emulator tidak ada menu \"Tampilkan di layar kunci\" seperti Xiaomi. Cukup aktifkan \"Notifikasi layar penuh\" di bawah agar tampil otomatis saat layar dikunci."
-                            isAndroid14Plus ->
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Standard Android / emulators don't have Xiaomi's \"Show on Lock Screen\" menu. Just enable \"Full-screen notifications\" below so it appears automatically when locked.",
+                                    "Di Android standar / emulator tidak ada menu \"Tampilkan di layar kunci\" seperti Xiaomi. Cukup aktifkan \"Notifikasi layar penuh\" di bawah agar tampil otomatis saat layar dikunci."
+                                )
+                            isAndroid14Plus -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Full-Screen Notification permission is already enabled. The \"Show on Lock Screen\" menu only exists on Xiaomi/HyperOS — this device is ready to use.",
                                 "Izin Notifikasi Layar Penuh sudah aktif. Menu \"Tampilkan di layar kunci\" hanya ada di HP Xiaomi/HyperOS — di perangkat ini fitur sudah langsung siap dipakai."
-                            else ->
+                            )
+                            else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "No extra permission is required on this Android version (the \"Show on Lock Screen\" menu is specific to Xiaomi/HyperOS). Ready to use.",
                                 "Di perangkat Android ini tidak memerlukan izin tambahan (menu \"Tampilkan di layar kunci\" khusus Xiaomi/HyperOS). Langsung siap digunakan."
+                            )
                         }
 
                         Text(
@@ -230,9 +248,18 @@ fun LockScreenSettingsDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = when {
-                                        isXiaomi -> "Buka Izin \"Tampilkan di Layar Kunci\""
-                                        !canUseFullScreenIntent -> "Aktifkan Notifikasi Layar Penuh"
-                                        else -> "Notifikasi Layar Penuh Aktif"
+                                        isXiaomi -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Open \"Show on Lock Screen\" Permission",
+                                            "Buka Izin \"Tampilkan di Layar Kunci\""
+                                        )
+                                        !canUseFullScreenIntent -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Enable Full-Screen Notifications",
+                                            "Aktifkan Notifikasi Layar Penuh"
+                                        )
+                                        else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Full-Screen Notifications Enabled",
+                                            "Notifikasi Layar Penuh Aktif"
+                                        )
                                     },
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -256,7 +283,10 @@ fun LockScreenSettingsDialog(
                             .testTag("lockscreen_preview_button"),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Pratinjau", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Preview", "Pratinjau"),
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                     Button(
                         onClick = onDismiss,
@@ -265,7 +295,10 @@ fun LockScreenSettingsDialog(
                             .testTag("lockscreen_dialog_done_button"),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Selesai", fontWeight = FontWeight.Bold)
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Done", "Selesai"),
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

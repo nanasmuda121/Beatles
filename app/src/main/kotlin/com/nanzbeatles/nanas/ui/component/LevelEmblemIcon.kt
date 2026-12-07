@@ -169,7 +169,10 @@ fun LevelUpCelebrationDialog(
                 Spacer(modifier = Modifier.weight(1f))
 
                 Text(
-                    text = "🎉 SELAMAT! ANDA NAIK LEVEL! 🎉",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "🎉 CONGRATULATIONS! LEVEL UP! 🎉",
+                        "🎉 SELAMAT! ANDA NAIK LEVEL! 🎉"
+                    ),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Black,
                     color = Color.White,
@@ -207,7 +210,17 @@ fun LevelUpCelebrationDialog(
                                     .data(currentGif)
                                     .crossfade(true)
                                     .build(),
-                                contentDescription = if (showingLoop) "Animasi Loop Level $toLevel" else "Animasi Kenaikan Level",
+                                contentDescription = if (showingLoop) {
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Level $toLevel Loop Animation",
+                                        "Animasi Loop Level $toLevel"
+                                    )
+                                } else {
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Level Up Animation",
+                                        "Animasi Kenaikan Level"
+                                    )
+                                },
                                 modifier = Modifier.size(240.dp),
                                 contentScale = ContentScale.Fit
                             )
@@ -245,7 +258,10 @@ fun LevelUpCelebrationDialog(
                 Spacer(modifier = Modifier.weight(1f))
 
                 Text(
-                    text = "Klik di mana saja untuk menutup",
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Tap anywhere to close",
+                        "Klik di mana saja untuk menutup"
+                    ),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = Color.White.copy(alpha = 0.45f),
