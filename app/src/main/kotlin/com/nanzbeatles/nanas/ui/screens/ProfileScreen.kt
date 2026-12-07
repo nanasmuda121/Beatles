@@ -3286,6 +3286,7 @@ private fun EditLocalProfileDialog(
     }
 }
 
+@Composable
 private fun DailyMissionsProfileCard(
     missionState: DailyMissionUiState,
     levelSpec: com.nanzbeatles.nanas.streak.ListenerLevelSpec,
