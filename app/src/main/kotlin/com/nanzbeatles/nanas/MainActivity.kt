@@ -1049,6 +1049,47 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Daily Mission rewards snackbar notification
+                LaunchedEffect(Unit) {
+                    com.nanzbeatles.nanas.streak.DailyMissionManager.missionCompletedEvent.collect { ev ->
+                        val prefix = if (ev.isAllClearBonus) "🏆" else "🎯"
+                        snackbarHostState.showSnackbar(
+                            message = "$prefix ${ev.localizedTitle} (+${ev.xpGained} XP)"
+                        )
+                    }
+                }
+
+                // Track navigation-based Daily Missions (search, playlist visits, artist visits)
+                LaunchedEffect(navBackStackEntry?.id) {
+                    val route = navBackStackEntry?.destination?.route ?: return@LaunchedEffect
+                    val args = navBackStackEntry?.arguments
+                    when (route) {
+                        "search/{query}" -> {
+                            val q = args?.getString("query").orEmpty().ifBlank { navBackStackEntry?.id.orEmpty() }
+                            com.nanzbeatles.nanas.streak.DailyMissionManager.onSearchPerformed(this@MainActivity, q)
+                        }
+                        "online_playlist/{playlistId}",
+                        "online_podcast/{playlistId}",
+                        "local_playlist/{playlistId}",
+                        "auto_playlist/{playlist}",
+                        "cache_playlist/{playlist}",
+                        "top_playlist/{top}" -> {
+                            val pid = args?.getString("playlistId")
+                                ?: args?.getString("playlist")
+                                ?: args?.getString("top")
+                                ?: navBackStackEntry?.id.orEmpty()
+                            com.nanzbeatles.nanas.streak.DailyMissionManager.onPlaylistVisited(
+                                context = this@MainActivity,
+                                playlistKey = "$route:$pid",
+                            )
+                        }
+                        "artist/{artistId}" -> {
+                            val aid = args?.getString("artistId").orEmpty().ifBlank { navBackStackEntry?.id.orEmpty() }
+                            com.nanzbeatles.nanas.streak.DailyMissionManager.onArtistVisited(this@MainActivity, aid)
+                        }
+                    }
+                }
+
                 // Periodic foreground auto-sync so changes made on music.youtube.com or open.spotify.com
                 // propagate automatically without requiring manual refresh or app restart.
                 LaunchedEffect(providerVisualState.isYtMusicLoggedIn, providerVisualState.isSpotifyLoggedIn) {

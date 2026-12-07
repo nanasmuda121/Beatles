@@ -119,6 +119,13 @@ class BackupRestoreViewModel @Inject constructor(
                                 inputStream.copyTo(outputStream)
                             }
                         }
+                        val missionsFile = com.nanzbeatles.nanas.streak.DailyMissionManager.writeBackupFileSync(context)
+                        if (missionsFile.exists()) {
+                            missionsFile.inputStream().buffered().use { inputStream ->
+                                outputStream.putNextEntry(ZipEntry(com.nanzbeatles.nanas.streak.DailyMissionManager.MISSIONS_FILENAME))
+                                inputStream.copyTo(outputStream)
+                            }
+                        }
                         listOf(
                             "profile_avatar_media.jpg",
                             "profile_banner_media.jpg",
@@ -251,6 +258,11 @@ class BackupRestoreViewModel @Inject constructor(
                                     foundAny = true
                                     val rawJourneyJson = inputStream.readBytes().toString(Charsets.UTF_8)
                                     MusicJourneyManager.restoreFromBackupJsonSync(context, rawJourneyJson)
+                                }
+                                com.nanzbeatles.nanas.streak.DailyMissionManager.MISSIONS_FILENAME -> {
+                                    foundAny = true
+                                    val rawMissionsJson = inputStream.readBytes().toString(Charsets.UTF_8)
+                                    com.nanzbeatles.nanas.streak.DailyMissionManager.restoreFromBackupJsonSync(context, rawMissionsJson)
                                 }
                                 "profile_avatar_media.jpg", "profile_banner_media.jpg", "profile_banner_media.mp4" -> {
                                     foundAny = true

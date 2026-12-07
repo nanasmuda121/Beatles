@@ -616,6 +616,7 @@ class MusicService :
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        com.nanzbeatles.nanas.streak.MusicJourneyManager.ensureInitialized(applicationContext)
 
         setListener(
             object : MediaSessionService.Listener {
@@ -3903,13 +3904,42 @@ class MusicService :
     private val widgetUpdateMutex = Mutex()
 
     private var widgetUpdateJob: Job? = null
+    @Volatile
+    private var lastMissionTickMs: Long = 0L
+    @Volatile
+    private var accumulatedMissionMs: Long = 0L
+
+    private fun accumulateMissionPlaybackMs(forceFlush: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val prev = lastMissionTickMs
+        if (prev > 0L && now > prev) {
+            accumulatedMissionMs += (now - prev).coerceAtMost(5_000L)
+        }
+        lastMissionTickMs = if (forceFlush) 0L else now
+
+        val thresholdMs = if (forceFlush) 1_000L else 15_000L
+        if (accumulatedMissionMs >= thresholdMs) {
+            val wholeSeconds = accumulatedMissionMs / 1000L
+            accumulatedMissionMs %= 1000L
+            if (wholeSeconds > 0L) {
+                val artist = currentMediaMetadata.value?.artists?.joinToString(", ") { it.name }.orEmpty()
+                com.nanzbeatles.nanas.streak.DailyMissionManager.onListeningSecondsTick(
+                    context = applicationContext,
+                    deltaSeconds = wholeSeconds,
+                    artistName = artist,
+                )
+            }
+        }
+    }
 
     private fun startWidgetUpdates() {
         widgetUpdateJob?.cancel()
+        lastMissionTickMs = android.os.SystemClock.elapsedRealtime()
         widgetUpdateJob = scope.launch {
             while (isActive) {
                 if (player.isPlaying) {
                     updateWidgetUI(true)
+                    accumulateMissionPlaybackMs(forceFlush = false)
                 }
                 delay(200)
             }
@@ -3917,6 +3947,7 @@ class MusicService :
     }
 
     private fun stopWidgetUpdates() {
+        accumulateMissionPlaybackMs(forceFlush = true)
         widgetUpdateJob?.cancel()
         widgetUpdateJob = null
     }

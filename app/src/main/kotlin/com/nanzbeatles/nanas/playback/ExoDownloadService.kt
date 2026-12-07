@@ -101,7 +101,12 @@ class ExoDownloadService : DownloadService(
             download: Download,
             finalException: Exception?,
         ) {
-            if (download.state == Download.STATE_FAILED) {
+            if (download.state == Download.STATE_COMPLETED) {
+                com.nanzbeatles.nanas.streak.DailyMissionManager.onSongDownloaded(
+                    context = context,
+                    songId = download.request.id,
+                )
+            } else if (download.state == Download.STATE_FAILED) {
                 val notification = notificationHelper.buildDownloadFailedNotification(
                     context,
                     R.drawable.error,

@@ -78,6 +78,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,6 +139,11 @@ import com.nanzbeatles.nanas.constants.SpotifyAccountImageKey
 import com.nanzbeatles.nanas.constants.SpotifyAccountNameKey
 import com.nanzbeatles.nanas.playback.queues.YouTubeQueue
 import com.nanzbeatles.nanas.spotify.LocalProviderVisualState
+import com.nanzbeatles.nanas.streak.DailyMissionCatalog
+import com.nanzbeatles.nanas.streak.DailyMissionManager
+import com.nanzbeatles.nanas.streak.DailyMissionMetric
+import com.nanzbeatles.nanas.streak.DailyMissionProgressItem
+import com.nanzbeatles.nanas.streak.DailyMissionUiState
 import com.nanzbeatles.nanas.streak.MusicJourneyManager
 import com.nanzbeatles.nanas.streak.MusicJourneyState
 import com.nanzbeatles.nanas.streak.StreakManager
@@ -338,10 +344,16 @@ fun ProfileScreen(
     LaunchedEffect(Unit) {
         StreakManager.ensureInitialized(context)
         MusicJourneyManager.ensureInitialized(context)
+        DailyMissionManager.ensureInitialized(context, MusicJourneyManager.state.value.levelSpec.level)
     }
 
     val streakState by StreakManager.state.collectAsState()
     val journeyState by MusicJourneyManager.state.collectAsState()
+    val missionState by DailyMissionManager.state.collectAsState()
+
+    LaunchedEffect(journeyState.levelSpec.level) {
+        DailyMissionManager.syncActiveLevel(context, journeyState.levelSpec.level)
+    }
     val dbSongs by database.mostPlayedSongs(fromTimeStamp = 0L, limit = 10).collectAsState(initial = emptyList())
 
     // Local Profile preferences (starts empty / @user, automatically adapts when logged into YouTube Music or Spotify)
@@ -1211,6 +1223,45 @@ fun ProfileScreen(
             }
 
             // =========================================================================
+            // 3B. DAILY MISSIONS CARD (Level-specific Daily Quests giving EXP rewards)
+            // =========================================================================
+            item(key = "profile_daily_missions_card") {
+                DailyMissionsProfileCard(
+                    missionState = missionState,
+                    levelSpec = levelSpec,
+                    palette = palette,
+                    cardBgBrush = cardBgBrush,
+                    cardBorderBrush = cardBorderBrush,
+                    onMissionClick = { item ->
+                        if (!item.isCompleted) {
+                            when (item.spec.metric) {
+                                DailyMissionMetric.SEARCH_MUSIC -> {
+                                    navController.navigate(Screens.Search.route)
+                                }
+                                DailyMissionMetric.VISIT_PLAYLIST,
+                                DailyMissionMetric.ADD_TO_PLAYLIST -> {
+                                    navController.navigate(Screens.Library.route)
+                                }
+                                else -> {
+                                    Toast.makeText(context, item.spec.description, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } else {
+                            Toast.makeText(
+                                context,
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Completed! +${item.spec.rewardXp} XP earned today",
+                                    "Misi selesai! +${item.spec.rewardXp} XP sudah diterima hari ini"
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onOpenAllLevels = { showLevelModal = true },
+                )
+            }
+
+            // =========================================================================
             // 4. 3-CARD ROW: 🔥 Streak (Original Colorful Flame) | ⏱️ Rekor Harian | 📅 Rekor Bulanan
             // =========================================================================
             item(key = "profile_records_row") {
@@ -1964,6 +2015,7 @@ fun ProfileScreen(
     if (showLevelModal) {
         ListenerLevelsModalDialog(
             journeyState = journeyState,
+            missionState = missionState,
             effectiveStreakDays = effectiveStreakDays,
             onExportStatsFile = {
                 val formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmm")
@@ -3234,9 +3286,281 @@ private fun EditLocalProfileDialog(
     }
 }
 
+private fun DailyMissionsProfileCard(
+    missionState: DailyMissionUiState,
+    levelSpec: com.nanzbeatles.nanas.streak.ListenerLevelSpec,
+    palette: ProfileThemePalette,
+    cardBgBrush: Brush,
+    cardBorderBrush: Brush,
+    onMissionClick: (DailyMissionProgressItem) -> Unit,
+    onOpenAllLevels: () -> Unit,
+) {
+    val activeGreen = if (palette.isDark) Color(0xFF86EFAC) else Color(0xFF15803D)
+    val badgeBg = if (palette.isDark) Color(0xFF14532D).copy(alpha = 0.45f) else Color(0xFFDCFCE7)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(cardBgBrush, RoundedCornerShape(20.dp))
+            .border(1.dp, cardBorderBrush, RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("profile_daily_missions_card")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Daily Missions • Level ${levelSpec.level}",
+                            "Misi Harian • Level ${levelSpec.level}"
+                        ),
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "${levelSpec.title} • +${formatDotNumber(missionState.xpEarnedTodayFromMissions)} XP today",
+                            "${levelSpec.title} • +${formatDotNumber(missionState.xpEarnedTodayFromMissions)} XP hari ini"
+                        ),
+                        fontSize = 11.5.sp,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (missionState.allClearBonusClaimed) badgeBg else palette.chipUnselectedBg
+                        )
+                        .border(
+                            0.75.dp,
+                            if (missionState.allClearBonusClaimed) activeGreen.copy(alpha = 0.5f) else palette.borderSubtle,
+                            CircleShape
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "${missionState.completedCount}/${missionState.totalCount}",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (missionState.allClearBonusClaimed) activeGreen else palette.textPrimary,
+                        softWrap = false
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                missionState.items.forEach { item ->
+                    val completed = item.isCompleted
+                    val iconRes = missionMetricIconRes(item.spec.metric)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (completed) {
+                                    activeGreen.copy(alpha = if (palette.isDark) 0.10f else 0.08f)
+                                } else {
+                                    palette.dialogCardBg.copy(alpha = 0.72f)
+                                }
+                            )
+                            .border(
+                                width = 0.75.dp,
+                                color = if (completed) activeGreen.copy(alpha = 0.42f) else palette.borderSubtle,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable { onMissionClick(item) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(if (completed) badgeBg else palette.iconCircleBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(if (completed) R.drawable.check else iconRes),
+                                    contentDescription = null,
+                                    tint = if (completed) activeGreen else palette.iconTonePrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.spec.title,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.spec.description,
+                                    fontSize = 11.sp,
+                                    color = palette.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (completed) badgeBg else palette.chipUnselectedBg)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (completed) {
+                                        "✓ +${item.spec.rewardXp} XP"
+                                    } else {
+                                        "+${item.spec.rewardXp} XP"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (completed) activeGreen else palette.textPrimary,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.trackBg)
+                            ) {
+                                if (item.progressFraction > 0f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(item.progressFraction)
+                                            .fillMaxHeight()
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (completed) {
+                                                    Brush.horizontalGradient(listOf(activeGreen, activeGreen))
+                                                } else {
+                                                    Brush.horizontalGradient(
+                                                        listOf(palette.trackFillStart, palette.trackFillEnd)
+                                                    )
+                                                }
+                                            )
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = "${item.clampedProgress}/${item.spec.target}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (completed) activeGreen else palette.textSecondary,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (missionState.allClearBonusClaimed) badgeBg else palette.chipUnselectedBg
+                    )
+                    .border(
+                        0.75.dp,
+                        if (missionState.allClearBonusClaimed) activeGreen.copy(alpha = 0.45f) else palette.borderSubtle,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .clickable(onClick = onOpenAllLevels)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.star),
+                        contentDescription = null,
+                        tint = if (missionState.allClearBonusClaimed) activeGreen else palette.iconToneSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Clear All Bonus (+${formatDotNumber(missionState.allClearBonusXp)} XP)",
+                            "Bonus Semua Misi (+${formatDotNumber(missionState.allClearBonusXp)} XP)"
+                        ),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (missionState.allClearBonusClaimed) activeGreen else palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = if (missionState.allClearBonusClaimed) {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("✓ Claimed", "✓ Diterima")
+                    } else {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("View Lv 1–10 >", "Cek Lv 1–10 >")
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (missionState.allClearBonusClaimed) activeGreen else palette.textSecondary,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+private fun missionMetricIconRes(metric: DailyMissionMetric): Int = when (metric) {
+    DailyMissionMetric.PLAY_SONGS,
+    DailyMissionMetric.DISTINCT_SONGS_TODAY -> R.drawable.music_note
+    DailyMissionMetric.LISTEN_MINUTES -> R.drawable.timer
+    DailyMissionMetric.DISTINCT_ARTISTS_TODAY,
+    DailyMissionMetric.VISIT_ARTIST -> R.drawable.artist
+    DailyMissionMetric.LIKE_SONG -> R.drawable.favorite
+    DailyMissionMetric.OPEN_LYRICS -> R.drawable.lyrics
+    DailyMissionMetric.SEARCH_MUSIC -> R.drawable.search
+    DailyMissionMetric.VISIT_PLAYLIST -> R.drawable.playlist_play
+    DailyMissionMetric.ADD_TO_PLAYLIST -> R.drawable.playlist_add
+    DailyMissionMetric.DOWNLOAD_SONG -> R.drawable.download
+}
+
 @Composable
 private fun ListenerLevelsModalDialog(
     journeyState: MusicJourneyState,
+    missionState: DailyMissionUiState,
     effectiveStreakDays: Int,
     onExportStatsFile: () -> Unit,
     onImportStatsFile: () -> Unit,
@@ -3511,19 +3835,41 @@ private fun ListenerLevelsModalDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("10 Listener Levels & Titles", "Daftar 10 Level & Gelar Pendengar"),
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("10 Listener Levels & Daily Missions", "10 Level & Misi Harian Berbeda Tiap Level"),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary
                 )
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Tap any level to inspect its unique Daily Missions & EXP rewards",
+                        "Ketuk level mana saja untuk melihat daftar Misi Harian & hadiah EXP khusus level tersebut"
+                    ),
+                    fontSize = 11.sp,
+                    color = palette.textMuted
+                )
                 Spacer(modifier = Modifier.height(8.dp))
+
+                var expandedMissionLevel by rememberSaveable(journeyState.levelSpec.level) {
+                    mutableIntStateOf(journeyState.levelSpec.level)
+                }
 
                 MusicJourneyManager.allLevels.forEach { spec ->
                     val isCurrent = spec.level == journeyState.levelSpec.level
                     val isUnlocked = journeyState.xp >= spec.xpThreshold && spec.level <= journeyState.levelSpec.level
                     val xpLabel = if (spec.level == 10) "15.000+ XP" else "${formatDotNumber(spec.xpThreshold)} XP"
+                    val isExpanded = expandedMissionLevel == spec.level
+                    val levelMissions = remember(spec.level) {
+                        DailyMissionCatalog.missionsForLevel(spec.level)
+                    }
+                    val levelClearBonus = remember(spec.level) {
+                        DailyMissionCatalog.allClearBonusForLevel(spec.level)
+                    }
+                    val totalDailyPossible = remember(spec.level) {
+                        levelMissions.sumOf { it.rewardXp } + levelClearBonus
+                    }
 
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 3.dp)
@@ -3538,50 +3884,125 @@ private fun ListenerLevelsModalDialog(
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable {
-                                val from = (spec.level - 1).coerceAtLeast(1)
-                                val to = spec.level.coerceAtLeast(1)
-                                onPreviewLevelUp(from, to)
+                                expandedMissionLevel = if (isExpanded) -1 else spec.level
                             }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        LevelEmblemIcon(
-                            level = spec.level,
-                            staticResId = spec.drawableResId,
-                            contentDescription = "Level ${spec.level}",
-                            modifier = Modifier.size(38.dp),
-                            contentScale = ContentScale.Fit
-                        )
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Lv.${spec.level} ${spec.title}",
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            LevelEmblemIcon(
+                                level = spec.level,
+                                staticResId = spec.drawableResId,
+                                contentDescription = "Level ${spec.level}",
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clickable {
+                                        val from = (spec.level - 1).coerceAtLeast(1)
+                                        val to = spec.level.coerceAtLeast(1)
+                                        onPreviewLevelUp(from, to)
+                                    },
+                                contentScale = ContentScale.Fit
                             )
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Lv.${spec.level} ${spec.title}",
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "${levelMissions.size} Daily Missions • Up to +${formatDotNumber(totalDailyPossible)} XP/day",
+                                        "${levelMissions.size} Misi Harian • Hingga +${formatDotNumber(totalDailyPossible)} XP/hari"
+                                    ),
+                                    fontSize = 11.sp,
+                                    color = palette.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
                             Text(
-                                text = spec.subtitle,
+                                text = if (isCurrent) {
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active • $xpLabel", "Aktif • $xpLabel")
+                                } else if (isUnlocked) "✓ $xpLabel" else xpLabel,
                                 fontSize = 11.sp,
-                                color = palette.textMuted,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isCurrent) palette.textPrimary else palette.textSecondary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
                         }
 
-                        Text(
-                            text = if (isCurrent) {
-                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active • $xpLabel", "Aktif • $xpLabel")
-                            } else if (isUnlocked) "✓ $xpLabel" else xpLabel,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isCurrent) palette.textPrimary else palette.textSecondary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        AnimatedVisibility(visible = isExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.pageBg.copy(alpha = 0.5f))
+                                    .border(0.75.dp, palette.borderSubtle, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                levelMissions.forEach { mSpec ->
+                                    val liveItem = if (isCurrent) {
+                                        missionState.items.firstOrNull { it.spec.id == mSpec.id }
+                                    } else {
+                                        null
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (liveItem != null) {
+                                                "${mSpec.title} (${liveItem.clampedProgress}/${mSpec.target})"
+                                            } else {
+                                                "• ${mSpec.title}"
+                                            },
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (liveItem?.isCompleted == true) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (liveItem?.isCompleted == true) {
+                                                if (palette.isDark) Color(0xFF86EFAC) else Color(0xFF15803D)
+                                            } else {
+                                                palette.textPrimary
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (liveItem?.isCompleted == true) "✓ +${mSpec.rewardXp} XP" else "+${mSpec.rewardXp} XP",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (liveItem?.isCompleted == true) {
+                                                if (palette.isDark) Color(0xFF86EFAC) else Color(0xFF15803D)
+                                            } else {
+                                                palette.textSecondary
+                                            },
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "All-Clear Bonus: +$levelClearBonus XP",
+                                        "Bonus Selesai Semua: +$levelClearBonus XP"
+                                    ),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textSecondary
+                                )
+                            }
+                        }
                     }
                 }
 

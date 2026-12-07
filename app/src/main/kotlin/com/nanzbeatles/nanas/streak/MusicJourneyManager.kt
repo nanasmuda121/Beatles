@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -271,6 +273,7 @@ object MusicJourneyManager {
     const val JOURNEY_FILENAME = "profile_journey_data_v2.json"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val stateMutex = Mutex()
     private val initialized = AtomicBoolean(false)
 
     private val _state = MutableStateFlow(MusicJourneyState())
@@ -419,6 +422,14 @@ object MusicJourneyManager {
 
     suspend fun loadState(context: Context): MusicJourneyState = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
+        val synced = stateMutex.withLock {
+            loadStateLocked(appContext)
+        }
+        DailyMissionManager.ensureInitialized(appContext, synced.levelSpec.level)
+        synced
+    }
+
+    private suspend fun loadStateLocked(appContext: Context): MusicJourneyState {
         val prefs = appContext.dataStore.data.first()
         val rawJson = prefs[ProfileJourneyJsonV2Key]
         val file = File(appContext.filesDir, JOURNEY_FILENAME)
@@ -437,7 +448,7 @@ object MusicJourneyManager {
         )
         _state.value = synced
         persistState(appContext, synced)
-        synced
+        return synced
     }
 
     /**
@@ -455,114 +466,148 @@ object MusicJourneyManager {
     ) {
         val appContext = context.applicationContext
         scope.launch {
-            if (!initialized.get()) {
-                initialized.set(true)
-                loadState(appContext)
+            val completedLevel = stateMutex.withLock {
+                if (initialized.compareAndSet(false, true)) {
+                    loadStateLocked(appContext)
+                }
+                val current = _state.value
+                val addSeconds = (listenedMs / 1000L).coerceAtLeast(30L)
+                val newTotalSeconds = current.totalListeningSeconds + addSeconds
+                val newTotalSongs = current.totalSongsPlayed + 1
+
+                // Update today's listening duration and check if it beats dailyRecordSeconds
+                val todayEpoch = LocalDate.now().toEpochDay()
+                val updatedDailyList = current.dailyHistory.toMutableList()
+                val todayIdx = updatedDailyList.indexOfFirst { it.epochDay == todayEpoch }
+                val newTodaySeconds = if (todayIdx >= 0) {
+                    val updatedEntry = updatedDailyList[todayIdx].copy(
+                        listeningSeconds = updatedDailyList[todayIdx].listeningSeconds + addSeconds
+                    )
+                    updatedDailyList[todayIdx] = updatedEntry
+                    updatedEntry.listeningSeconds
+                } else {
+                    val entry = DailyRecordEntry(todayEpoch, "Hari Ini", addSeconds)
+                    updatedDailyList.add(0, entry)
+                    addSeconds
+                }
+                val newDailyRecord = maxOf(current.dailyRecordSeconds, newTodaySeconds)
+
+                // Update current month's listening duration and check if it beats monthlyRecordSeconds
+                val ym = YearMonth.now()
+                val ymKey = String.format(Locale.US, "%04d-%02d", ym.year, ym.monthValue)
+                val monthNamesId = arrayOf(
+                    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+                    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+                )
+                val ymTitle = "${monthNamesId[(ym.monthValue - 1).coerceIn(0, 11)]} ${ym.year}"
+                val updatedMonthlyList = current.monthlyHistory.toMutableList()
+                val monthIdx = updatedMonthlyList.indexOfFirst { it.yearMonthKey == ymKey }
+                val newMonthSeconds = if (monthIdx >= 0) {
+                    val updatedMonth = updatedMonthlyList[monthIdx].copy(
+                        listeningSeconds = updatedMonthlyList[monthIdx].listeningSeconds + addSeconds
+                    )
+                    updatedMonthlyList[monthIdx] = updatedMonth
+                    updatedMonth.listeningSeconds
+                } else {
+                    val newEntry = MonthlyRecordEntry(ymKey, ymTitle, addSeconds)
+                    updatedMonthlyList.add(0, newEntry)
+                    addSeconds
+                }
+                val newMonthlyRecord = maxOf(current.monthlyRecordSeconds, newMonthSeconds)
+
+                // Update weekday pattern (Monday = 0 .. Sunday = 6)
+                val dowIndex = (LocalDate.now().dayOfWeek.value - DayOfWeek.MONDAY.value).coerceIn(0, 6)
+                val updatedWeekdays = current.weekdaySeconds.toMutableList()
+                if (dowIndex in updatedWeekdays.indices) {
+                    updatedWeekdays[dowIndex] = updatedWeekdays[dowIndex] + addSeconds
+                }
+
+                // Update song play count in topSongs
+                val updatedSongs = current.topSongs.toMutableList()
+                val existingSongIdx = updatedSongs.indexOfFirst {
+                    it.songId == songId || (it.title.equals(title, ignoreCase = true) && it.artist.equals(artist, ignoreCase = true))
+                }
+                if (existingSongIdx >= 0) {
+                    val prev = updatedSongs[existingSongIdx]
+                    updatedSongs[existingSongIdx] = prev.copy(
+                        playCount = prev.playCount + 1,
+                        listeningSeconds = prev.listeningSeconds + addSeconds,
+                        thumbnailUrl = thumbnailUrl ?: prev.thumbnailUrl
+                    )
+                } else if (title.isNotBlank()) {
+                    updatedSongs.add(
+                        TopSongStatItem(
+                            songId = songId,
+                            title = title,
+                            artist = artist.ifBlank { "Artis" },
+                            playCount = 1,
+                            listeningSeconds = addSeconds,
+                            thumbnailUrl = thumbnailUrl
+                        )
+                    )
+                }
+                updatedSongs.sortByDescending { it.playCount }
+
+                // Modest passive playback XP (+5 XP/track + small time bonus);
+                // primary XP gains come from completing level-specific Daily Missions.
+                val xpGain = 5 + (addSeconds / 120L).toInt().coerceIn(0, 5)
+                val newXp = current.xp + xpGain
+                val prevLevel = current.levelSpec.level
+                val newSpec = resolveLevelSpec(newXp, null)
+                val streakState = StreakManager.state.value
+
+                val updated = current.copy(
+                    totalListeningSeconds = newTotalSeconds,
+                    totalSongsPlayed = newTotalSongs,
+                    currentStreak = streakState.currentStreak,
+                    longestStreak = maxOf(streakState.longestStreak, current.longestStreak),
+                    dailyRecordSeconds = newDailyRecord,
+                    monthlyRecordSeconds = newMonthlyRecord,
+                    xp = newXp,
+                    level = newSpec.level,
+                    topSongs = updatedSongs.take(15),
+                    monthlyHistory = updatedMonthlyList,
+                    dailyHistory = updatedDailyList.take(14),
+                    weekdaySeconds = updatedWeekdays,
+                )
+                if (newSpec.level > prevLevel) {
+                    _levelUpEvent.tryEmit(prevLevel to newSpec.level)
+                }
+                _state.value = updated
+                persistState(appContext, updated)
+                newSpec.level
+            }
+            DailyMissionManager.syncActiveLevel(appContext, completedLevel)
+            DailyMissionManager.onSongCompleted(appContext, songId, artist)
+        }
+    }
+
+    /**
+     * Atomically awards EXP earned from completing a Daily Mission (or all-clear bonus).
+     */
+    suspend fun grantMissionXp(context: Context, xpAmount: Int) = withContext(Dispatchers.IO) {
+        if (xpAmount <= 0) return@withContext
+        val appContext = context.applicationContext
+        val resolvedLevel = stateMutex.withLock {
+            if (initialized.compareAndSet(false, true)) {
+                loadStateLocked(appContext)
             }
             val current = _state.value
-            val addSeconds = (listenedMs / 1000L).coerceAtLeast(30L)
-            val newTotalSeconds = current.totalListeningSeconds + addSeconds
-            val newTotalSongs = current.totalSongsPlayed + 1
-
-            // Update today's listening duration and check if it beats dailyRecordSeconds
-            val todayEpoch = LocalDate.now().toEpochDay()
-            val updatedDailyList = current.dailyHistory.toMutableList()
-            val todayIdx = updatedDailyList.indexOfFirst { it.epochDay == todayEpoch }
-            val newTodaySeconds = if (todayIdx >= 0) {
-                val updatedEntry = updatedDailyList[todayIdx].copy(
-                    listeningSeconds = updatedDailyList[todayIdx].listeningSeconds + addSeconds
-                )
-                updatedDailyList[todayIdx] = updatedEntry
-                updatedEntry.listeningSeconds
-            } else {
-                val entry = DailyRecordEntry(todayEpoch, "Hari Ini", addSeconds)
-                updatedDailyList.add(0, entry)
-                addSeconds
-            }
-            val newDailyRecord = maxOf(current.dailyRecordSeconds, newTodaySeconds)
-
-            // Update current month's listening duration and check if it beats monthlyRecordSeconds
-            val ym = YearMonth.now()
-            val ymKey = String.format(Locale.US, "%04d-%02d", ym.year, ym.monthValue)
-            val monthNamesId = arrayOf(
-                "Januari", "Februari", "Maret", "April", "Mei", "Juni",
-                "Juli", "Agustus", "September", "Oktober", "November", "Desember"
-            )
-            val ymTitle = "${monthNamesId[(ym.monthValue - 1).coerceIn(0, 11)]} ${ym.year}"
-            val updatedMonthlyList = current.monthlyHistory.toMutableList()
-            val monthIdx = updatedMonthlyList.indexOfFirst { it.yearMonthKey == ymKey }
-            val newMonthSeconds = if (monthIdx >= 0) {
-                val updatedMonth = updatedMonthlyList[monthIdx].copy(
-                    listeningSeconds = updatedMonthlyList[monthIdx].listeningSeconds + addSeconds
-                )
-                updatedMonthlyList[monthIdx] = updatedMonth
-                updatedMonth.listeningSeconds
-            } else {
-                val newEntry = MonthlyRecordEntry(ymKey, ymTitle, addSeconds)
-                updatedMonthlyList.add(0, newEntry)
-                addSeconds
-            }
-            val newMonthlyRecord = maxOf(current.monthlyRecordSeconds, newMonthSeconds)
-
-            // Update weekday pattern (Monday = 0 .. Sunday = 6)
-            val dowIndex = (LocalDate.now().dayOfWeek.value - DayOfWeek.MONDAY.value).coerceIn(0, 6)
-            val updatedWeekdays = current.weekdaySeconds.toMutableList()
-            if (dowIndex in updatedWeekdays.indices) {
-                updatedWeekdays[dowIndex] = updatedWeekdays[dowIndex] + addSeconds
-            }
-
-            // Update song play count in topSongs
-            val updatedSongs = current.topSongs.toMutableList()
-            val existingSongIdx = updatedSongs.indexOfFirst {
-                it.songId == songId || (it.title.equals(title, ignoreCase = true) && it.artist.equals(artist, ignoreCase = true))
-            }
-            if (existingSongIdx >= 0) {
-                val prev = updatedSongs[existingSongIdx]
-                updatedSongs[existingSongIdx] = prev.copy(
-                    playCount = prev.playCount + 1,
-                    listeningSeconds = prev.listeningSeconds + addSeconds,
-                    thumbnailUrl = thumbnailUrl ?: prev.thumbnailUrl
-                )
-            } else if (title.isNotBlank()) {
-                updatedSongs.add(
-                    TopSongStatItem(
-                        songId = songId,
-                        title = title,
-                        artist = artist.ifBlank { "Artis" },
-                        playCount = 1,
-                        listeningSeconds = addSeconds,
-                        thumbnailUrl = thumbnailUrl
-                    )
-                )
-            }
-            updatedSongs.sortByDescending { it.playCount }
-
-            // Award XP: +10 XP per song played + 1 XP per minute listened
-            val xpGain = 10 + (addSeconds / 60L).toInt().coerceAtLeast(1)
-            val newXp = current.xp + xpGain
+            val prevLevel = current.levelSpec.level
+            val newXp = current.xp + xpAmount
             val newSpec = resolveLevelSpec(newXp, null)
-            val streakState = StreakManager.state.value
-
             val updated = current.copy(
-                totalListeningSeconds = newTotalSeconds,
-                totalSongsPlayed = newTotalSongs,
-                currentStreak = streakState.currentStreak,
-                longestStreak = maxOf(streakState.longestStreak, current.longestStreak),
-                dailyRecordSeconds = newDailyRecord,
-                monthlyRecordSeconds = newMonthlyRecord,
                 xp = newXp,
                 level = newSpec.level,
-                topSongs = updatedSongs.take(15),
-                monthlyHistory = updatedMonthlyList,
-                dailyHistory = updatedDailyList.take(14),
-                weekdaySeconds = updatedWeekdays,
             )
-            if (newSpec.level > current.level) {
-                _levelUpEvent.tryEmit(current.level to newSpec.level)
+            if (newSpec.level > prevLevel) {
+                _levelUpEvent.tryEmit(prevLevel to newSpec.level)
             }
             _state.value = updated
             persistState(appContext, updated)
+            newSpec.level
         }
+        DailyMissionManager.syncActiveLevel(appContext, resolvedLevel)
     }
 
     /**
@@ -572,27 +617,30 @@ object MusicJourneyManager {
     fun setCustomLevel(context: Context, targetLevel: Int, triggerCelebration: Boolean = true) {
         val appContext = context.applicationContext
         scope.launch {
-            if (!initialized.get()) {
-                initialized.set(true)
-                loadState(appContext)
-            }
-            val current = _state.value
-            val previousLevel = current.levelSpec.level
-            val clampedLevel = targetLevel.coerceIn(1, 10)
-            val spec = allLevels[clampedLevel - 1]
+            val specLevel = stateMutex.withLock {
+                if (initialized.compareAndSet(false, true)) {
+                    loadStateLocked(appContext)
+                }
+                val current = _state.value
+                val previousLevel = current.levelSpec.level
+                val clampedLevel = targetLevel.coerceIn(1, 10)
+                val spec = allLevels[clampedLevel - 1]
 
-            val updated = current.copy(
-                level = clampedLevel,
-                xp = spec.xpThreshold,
-            )
-            _state.value = updated
-            persistState(appContext, updated)
+                val updated = current.copy(
+                    level = clampedLevel,
+                    xp = spec.xpThreshold,
+                )
+                _state.value = updated
+                persistState(appContext, updated)
 
-            if (triggerCelebration) {
-                val from = if (clampedLevel > previousLevel) previousLevel else (clampedLevel - 1).coerceAtLeast(1)
-                val to = clampedLevel.coerceAtLeast(2)
-                _levelUpEvent.tryEmit(from to to)
+                if (triggerCelebration) {
+                    val from = if (clampedLevel > previousLevel) previousLevel else (clampedLevel - 1).coerceAtLeast(1)
+                    val to = clampedLevel.coerceAtLeast(2)
+                    _levelUpEvent.tryEmit(from to to)
+                }
+                clampedLevel
             }
+            DailyMissionManager.syncActiveLevel(appContext, specLevel)
         }
     }
 
@@ -628,29 +676,36 @@ object MusicJourneyManager {
     ) {
         val appContext = context.applicationContext
         scope.launch {
-            val current = _state.value
-            val coercedXp = xp.coerceAtLeast(0)
-            val newSpec = resolveLevelSpec(coercedXp, null)
-            val updated = current.copy(
-                totalListeningSeconds = totalHours.coerceAtLeast(0) * 3600L,
-                totalSongsPlayed = totalSongs.coerceAtLeast(0),
-                dailyRecordSeconds = dailyRecordMinutes.coerceAtLeast(0) * 60L,
-                monthlyRecordSeconds = monthlyRecordHours.coerceAtLeast(0) * 3600L,
-                xp = coercedXp,
-                level = newSpec.level,
-            )
-            _state.value = updated
-            persistState(appContext, updated)
+            val targetLevel = stateMutex.withLock {
+                val current = _state.value
+                val coercedXp = xp.coerceAtLeast(0)
+                val newSpec = resolveLevelSpec(coercedXp, null)
+                val updated = current.copy(
+                    totalListeningSeconds = totalHours.coerceAtLeast(0) * 3600L,
+                    totalSongsPlayed = totalSongs.coerceAtLeast(0),
+                    dailyRecordSeconds = dailyRecordMinutes.coerceAtLeast(0) * 60L,
+                    monthlyRecordSeconds = monthlyRecordHours.coerceAtLeast(0) * 3600L,
+                    xp = coercedXp,
+                    level = newSpec.level,
+                )
+                _state.value = updated
+                persistState(appContext, updated)
+                newSpec.level
+            }
+            DailyMissionManager.syncActiveLevel(appContext, targetLevel)
         }
     }
 
     fun resetAllToZero(context: Context) {
         val appContext = context.applicationContext
         scope.launch {
-            val zeroState = MusicJourneyState()
-            _state.value = zeroState
-            StreakManager.setCustomStreakCount(appContext, days = 0, longestDays = 0)
-            persistState(appContext, zeroState)
+            stateMutex.withLock {
+                val zeroState = MusicJourneyState()
+                _state.value = zeroState
+                StreakManager.setCustomStreakCount(appContext, days = 0, longestDays = 0)
+                persistState(appContext, zeroState)
+            }
+            DailyMissionManager.resetAll(appContext, activeLevel = 1)
         }
     }
 
@@ -713,12 +768,22 @@ object MusicJourneyManager {
                 put("bio", prefs[ProfileLocalBioV2Key] ?: "Belum ada bio")
             }
 
+            val dailyMissionsFile = DailyMissionManager.writeBackupFileSync(appContext)
+            val dailyMissionsObj = if (dailyMissionsFile.exists()) {
+                runCatching { JSONObject(dailyMissionsFile.readText()) }.getOrNull()
+            } else {
+                null
+            }
+
             val rootBundle = JSONObject().apply {
                 put("backupType", "nanas_music_statistics_v2")
                 put("exportedAt", System.currentTimeMillis())
                 put("journey", journeyJsonObj)
                 put("streak", streakJsonObj)
                 put("profile", profileJsonObj)
+                if (dailyMissionsObj != null) {
+                    put("dailyMissions", dailyMissionsObj)
+                }
             }
 
             context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -752,6 +817,10 @@ object MusicJourneyManager {
                 val journeyObj = obj.optJSONObject("journey")
                 if (journeyObj != null) {
                     restoredAny = restoreFromBackupJsonSync(appContext, journeyObj.toString()) || restoredAny
+                }
+                val missionsObj = obj.optJSONObject("dailyMissions")
+                if (missionsObj != null) {
+                    restoredAny = DailyMissionManager.restoreFromBackupJsonSync(appContext, missionsObj.toString()) || restoredAny
                 }
                 val streakObj = obj.optJSONObject("streak")
                 if (streakObj != null) {
@@ -817,6 +886,13 @@ object MusicJourneyManager {
                                 appContext,
                                 entryJson,
                                 ignoreElapsedReset = true
+                            ) || restoredFromZip
+                        }
+                        DailyMissionManager.MISSIONS_FILENAME -> {
+                            val entryJson = zipIn.readBytes().toString(Charsets.UTF_8)
+                            restoredFromZip = DailyMissionManager.restoreFromBackupJsonSync(
+                                appContext,
+                                entryJson
                             ) || restoredFromZip
                         }
                     }

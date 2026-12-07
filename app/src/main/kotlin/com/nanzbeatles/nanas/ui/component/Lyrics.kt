@@ -213,6 +213,18 @@ fun Lyrics(
     showLyrics: Boolean,
     disableInteractiveFeatures: Boolean = false
 ) {
+    val context = LocalContext.current
+    val playerConnection = LocalPlayerConnection.current
+    val activeMedia by (playerConnection?.mediaMetadata
+        ?: remember { kotlinx.coroutines.flow.MutableStateFlow(null) }).collectAsState()
+    LaunchedEffect(showLyrics, activeMedia?.id) {
+        val songId = activeMedia?.id
+        if (showLyrics && !songId.isNullOrBlank()) {
+            delay(2_500L)
+            com.nanzbeatles.nanas.streak.DailyMissionManager.onLyricsOpened(context, songId)
+        }
+    }
+
     val enhancedLyrics by rememberPreference(EnhancedLyricsKey, true)
     if (enhancedLyrics) {
         EnhancedLyricsView(

@@ -1027,6 +1027,12 @@ interface DatabaseDao {
                 )
             )
         }
+        if (songIds.isNotEmpty()) {
+            com.nanzbeatles.nanas.streak.DailyMissionManager.onSongAddedToPlaylist(
+                playlistId = playlist.id,
+                songIds = songIds,
+            )
+        }
     }
 
     fun downloadedSongs(

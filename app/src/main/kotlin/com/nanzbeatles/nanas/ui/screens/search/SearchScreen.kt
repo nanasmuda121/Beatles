@@ -97,6 +97,7 @@ fun SearchScreen(
     pureBlack: Boolean
 ) {
     val database = LocalDatabase.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
@@ -118,6 +119,7 @@ fun SearchScreen(
         if (trimmed.isNotEmpty()) {
             focusManager.clearFocus()
             keyboardController?.hide()
+            com.nanzbeatles.nanas.streak.DailyMissionManager.onSearchPerformed(context, trimmed)
             if (searchSource == SearchSource.ONLINE) {
                 navController.navigate("search/${URLEncoder.encode(trimmed, "UTF-8")}")
             }
@@ -137,6 +139,7 @@ fun SearchScreen(
         if (trimmed.isNotEmpty()) {
             focusManager.clearFocus()
             keyboardController?.hide()
+            com.nanzbeatles.nanas.streak.DailyMissionManager.onSearchPerformed(context, trimmed)
             navController.navigate("search/${URLEncoder.encode(trimmed, "UTF-8")}")
 
             if (!pauseSearchHistory) {

@@ -286,6 +286,9 @@ class SyncUtils @Inject constructor(
     }
 
     fun likeSong(s: SongEntity) {
+        if (s.liked) {
+            com.nanzbeatles.nanas.streak.DailyMissionManager.onSongLiked(context, s.id)
+        }
         syncScope.launch {
             syncChannel.send(SyncOperation.LikeSong(s))
         }
