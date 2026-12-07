@@ -678,6 +678,7 @@ private fun AppleMusicLyricLine(
 
     val effectiveTime = currentPositionMs + lyricsOffset
     val hasWords = !entry.words.isNullOrEmpty()
+    val lyricsFontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.lyrics.fontFamily
 
     val blurRadius = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (isActive) 0.dp else 0.8.dp
@@ -715,11 +716,13 @@ private fun AppleMusicLyricLine(
             // Standard line highlight
             Text(
                 text = entry.text,
+                fontFamily = lyricsFontFamily,
                 fontSize = if (entry.isBackground) 22.sp else 28.sp,
                 fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
                 color = Color.White.copy(alpha = alpha),
                 lineHeight = if (entry.isBackground) 30.sp else 38.sp,
                 style = TextStyle(
+                    fontFamily = lyricsFontFamily,
                     shadow = if (isActive) Shadow(
                         color = Color.Black.copy(alpha = 0.45f),
                         offset = Offset(0f, 2f),
@@ -735,6 +738,7 @@ private fun AppleMusicLyricLine(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = romanizedText!!,
+                fontFamily = lyricsFontFamily,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color.White.copy(alpha = if (isActive) 0.80f else 0.28f),
@@ -747,6 +751,7 @@ private fun AppleMusicLyricLine(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = translatedText!!,
+                fontFamily = lyricsFontFamily,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Normal,
                 color = Color.White.copy(alpha = if (isActive) 0.70f else 0.25f),
@@ -778,8 +783,10 @@ private fun AppleMusicKaraokeWord(
     val displayText = if (word.hasTrailingSpace) "${word.text} " else word.text
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val baseColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+    val lyricsFontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.lyrics.fontFamily
 
     val textStyle = TextStyle(
+        fontFamily = lyricsFontFamily,
         fontSize = if (isBackground) 22.sp else 28.sp,
         fontWeight = FontWeight.ExtraBold,
         shadow = Shadow(

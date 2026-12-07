@@ -112,7 +112,7 @@ fun WrappedMinutesScreen(
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
-                    fontFamily = bbh_bartle
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily
                 )
                 val textStyle = remember(totalMinutes, maxWidth, minUnit) {
                     val finalText = "$totalMinutes $minUnit"

@@ -80,7 +80,7 @@ fun WrappedTopArtistAlbumsScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = stringResource(id = R.string.wrapped_top_artist_albums_title),
-                        fontFamily = bbh_bartle,
+                        fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                         fontSize = 32.sp,
                         color = Color.White,
                         textAlign = TextAlign.Center,

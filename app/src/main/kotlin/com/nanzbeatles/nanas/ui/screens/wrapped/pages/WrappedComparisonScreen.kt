@@ -100,7 +100,7 @@ fun WrappedComparisonScreen(
                     Text(
                         text = changeText,
                         style = TextStyle(
-                            fontFamily = bbh_bartle,
+                            fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                             fontSize = 64.sp,
                             color = Color.White,
                             textAlign = TextAlign.Center

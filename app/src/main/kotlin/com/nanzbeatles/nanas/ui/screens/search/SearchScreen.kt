@@ -261,6 +261,7 @@ fun SearchScreen(
                                 .weight(1f)
                                 .focusRequester(focusRequester),
                             textStyle = TextStyle(
+                                fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
@@ -277,6 +278,7 @@ fun SearchScreen(
                                             }
                                         ),
                                         style = TextStyle(
+                                            fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Normal

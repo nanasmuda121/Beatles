@@ -138,6 +138,7 @@ internal fun LyricsLine(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val lyricsFontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.lyrics.fontFamily
 
     val itemModifier = modifier
         .fillMaxWidth()
@@ -216,6 +217,7 @@ internal fun LyricsLine(
                 val subText = if (item.isBackground) subTextRaw?.removePrefix("(")?.removeSuffix(")") else subTextRaw
 
                 val lyricStyle = TextStyle(
+                    fontFamily = lyricsFontFamily,
                     fontSize = if (item.isBackground) (lyricsTextSize * 0.72f).sp else lyricsTextSize.sp,
                     fontWeight = FontWeight.Bold,
                     fontStyle = if (item.isBackground) FontStyle.Italic else FontStyle.Normal,
@@ -279,6 +281,7 @@ internal fun LyricsLine(
                     subText?.let {
                         Text(
                             text = it,
+                            fontFamily = lyricsFontFamily,
                             fontSize = 18.sp,
                             color = expressiveAccent.copy(alpha = if (isActiveLine) 0.65f else 0.35f),
                             textAlign = agentTextAlign,
@@ -292,6 +295,7 @@ internal fun LyricsLine(
                 transText?.let {
                     Text(
                         text = it,
+                        fontFamily = lyricsFontFamily,
                         fontSize = 18.sp,
                         lineHeight = 24.sp,
                         color = expressiveAccent.copy(alpha = if (isActiveLine) 0.56f else 0.30f),
@@ -333,6 +337,7 @@ private fun WordLevelLyrics(
     alignment: TextAlign
 ) {
     val density = LocalDensity.current
+    val lyricsFontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.lyrics.fontFamily
     val textMeasurer = rememberTextMeasurer()
     val glowPaint = remember {
         android.graphics.Paint().apply {

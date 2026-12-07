@@ -410,9 +410,9 @@ object ProfileShareCanvasRenderer {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        val boldTypeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        val mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        val regularTypeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val boldTypeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 700)
+        val mediumTypeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 500)
+        val regularTypeface = com.nanzbeatles.nanas.font.CustomFontManager.resolveExporterTypeface(weight = 400)
 
         // =========================================================================
         // 0. BACKGROUND LAYER (Obsidian Dark + Silk Waves + Vinyl Grooves)

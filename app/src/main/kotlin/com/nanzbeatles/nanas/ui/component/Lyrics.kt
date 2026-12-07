@@ -2248,6 +2248,7 @@ fun OriginalLyrics(
         }
 
         val textStyleForMeasurement = TextStyle(
+            fontFamily = lyricsFontFamily,
             color = previewTextColor,
             fontWeight = FontWeight.Bold,
             textAlign = lyricsTextAlign

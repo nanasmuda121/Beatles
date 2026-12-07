@@ -144,7 +144,7 @@ fun WrappedTopArtistScreen(topArtist: Artist?, isVisible: Boolean) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = topArtist?.artist?.name ?: stringResource(id = R.string.wrapped_no_data),
-                        fontFamily = bbh_bartle,
+                        fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                         fontSize = 36.sp,
                         color = Color.White,
                         textAlign = TextAlign.Center,

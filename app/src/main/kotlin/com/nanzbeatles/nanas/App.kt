@@ -100,6 +100,9 @@ class App : Application(), SingletonImageLoader.Factory {
         // Initialize Paxsenix synchronously so lyrics can be fetched immediately
         com.nanzbeatles.paxsenix.Paxsenix.init(this)
 
+        // Ensure standard circular launcher icon if a deprecated preset alias was left active
+        com.nanzbeatles.nanas.utils.IconUtils.recoverLauncherAliasIfPresetActive(this)
+
         // Load installed & active custom fonts asynchronously off the main thread
         com.nanzbeatles.nanas.font.CustomFontManager.initialize(this)
 

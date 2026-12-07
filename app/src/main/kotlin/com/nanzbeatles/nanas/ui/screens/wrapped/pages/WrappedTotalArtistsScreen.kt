@@ -75,7 +75,7 @@ fun WrappedTotalArtistsScreen(
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
-                    fontFamily = bbh_bartle
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily
                 )
                 val textStyle = remember(uniqueArtistCount, maxWidth) {
                     val finalText = uniqueArtistCount.toString()

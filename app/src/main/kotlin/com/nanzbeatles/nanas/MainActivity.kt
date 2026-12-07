@@ -541,14 +541,6 @@ class MainActivity : ComponentActivity() {
             com.nanzbeatles.nanas.constants.CustomAppIconUriKey,
             defaultValue = ""
         )
-        val (syncHomeLauncherIcon, _) = rememberPreference(
-            com.nanzbeatles.nanas.constants.SyncHomeLauncherIconKey,
-            defaultValue = false
-        )
-        val (enableDynamicIcon, _) = rememberPreference(
-            com.nanzbeatles.nanas.constants.EnableDynamicIconKey,
-            defaultValue = false
-        )
 
         val userSeedColor = remember(selectedThemeColorInt) { Color(selectedThemeColorInt) }
         val customLogoColor = remember(customLogoColorInt) { Color(customLogoColorInt) }
@@ -602,47 +594,6 @@ class MainActivity : ComponentActivity() {
             extractedCoverColor
         } else {
             userSeedColor
-        }
-
-        LaunchedEffect(
-            userSeedColor,
-            logoColorMode,
-            customLogoColor,
-            customAppIconUri,
-            syncHomeLauncherIcon,
-            enableDynamicIcon,
-        ) {
-            val targetLauncherColor = if (logoColorMode == com.nanzbeatles.nanas.constants.LogoColorMode.CUSTOM) {
-                customLogoColor
-            } else {
-                userSeedColor
-            }
-            if (syncHomeLauncherIcon) {
-                com.nanzbeatles.nanas.utils.IconUtils.scheduleLauncherIconWithColor(
-                    context = this@MainActivity,
-                    targetColor = targetLauncherColor,
-                    useDynamicAdaptiveAlias = enableDynamicIcon,
-                )
-            }
-            kotlinx.coroutines.delay(220L)
-            val activeCustomUri = if (logoColorMode == com.nanzbeatles.nanas.constants.LogoColorMode.CUSTOM_IMAGE) {
-                customAppIconUri
-            } else {
-                ""
-            }
-            val recentsBitmap = withContext(Dispatchers.IO) {
-                com.nanzbeatles.nanas.utils.IconUtils.prepareRecentsBitmap(
-                    context = this@MainActivity,
-                    primaryColor = targetLauncherColor,
-                    customIconUri = activeCustomUri,
-                )
-            }
-            com.nanzbeatles.nanas.utils.IconUtils.updateRecentsTaskDescription(
-                activity = this@MainActivity,
-                primaryColor = targetLauncherColor,
-                customIconUri = activeCustomUri,
-                preloadedBitmap = recentsBitmap,
-            )
         }
 
         val (appVisualStyle, _) = rememberEnumPreference(

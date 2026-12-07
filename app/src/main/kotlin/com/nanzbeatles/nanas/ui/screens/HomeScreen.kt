@@ -1196,7 +1196,7 @@ fun HomeScreen(
                                         Text(
                                             text = stringResource(R.string.wrapped_ready_title, WrappedConstants.displayMonthYear),
                                             style = MaterialTheme.typography.headlineLarge.copy(
-                                                fontFamily = com.nanzbeatles.nanas.ui.theme.bbh_bartle,
+                                                fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                                                 textAlign = TextAlign.Center
                                             ),
                                             color = accentColor,

@@ -587,15 +587,13 @@ fun NanzBeatlesTheme(
             uiFontFamily
         }
 
-        if (isEditorial && (selectedFont == "DEFAULT" || selectedFont == "OUTFIT") && !resolvedFonts.isReady) {
+        if (isEditorial && selectedFont == "DEFAULT" && !resolvedFonts.isReady) {
             AppTypography
                 .withEditorialFonts(displayAndHeadingFont = SpaceGrotesk, bodyFont = Manrope)
                 .scaledBy(fontScale)
                 .boldedBy(fontBoldness)
-        } else if (isEditorial && resolvedFonts.display.selectedId == resolvedFonts.ui.selectedId &&
-            (resolvedFonts.ui.selectedId == "DEFAULT" || resolvedFonts.ui.selectedId == "OUTFIT")
-        ) {
-            // Preserve Editorial dual pairing when user hasn't customized display/UI fonts
+        } else if (isEditorial && resolvedFonts.display.selectedId == "DEFAULT" && resolvedFonts.ui.selectedId == "DEFAULT") {
+            // Preserve Editorial dual pairing only when user leaves both display and UI on system default
             AppTypography
                 .withEditorialFonts(displayAndHeadingFont = SpaceGrotesk, bodyFont = Manrope)
                 .scaledBy(fontScale)

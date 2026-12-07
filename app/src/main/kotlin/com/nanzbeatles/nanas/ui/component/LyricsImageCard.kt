@@ -160,6 +160,7 @@ fun LyricsImageCard(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val resolvedFonts = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current
 
     // حجم الكارد المربع (الأقل من العرض/الطول)
     val cardSizeDp = remember {
@@ -324,6 +325,7 @@ fun LyricsImageCard(
                         Text(
                             text = mediaMetadata.title,
                             color = mainTextColor,
+                            fontFamily = resolvedFonts.display.fontFamily,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -333,6 +335,7 @@ fun LyricsImageCard(
                         Text(
                             text = mediaMetadata.artists.joinToString { it.name },
                             color = secondaryColor,
+                            fontFamily = resolvedFonts.ui.fontFamily,
                             fontSize = 16.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -354,6 +357,7 @@ fun LyricsImageCard(
                     val availableWidth = maxWidth
                     val availableHeight = maxHeight
                     val textStyle = TextStyle(
+                        fontFamily = resolvedFonts.lyrics.fontFamily,
                         color = mainTextColor,
                         fontWeight = FontWeight.Bold,
                         textAlign = textAlign,
@@ -408,6 +412,7 @@ fun LyricsImageCard(
                     Text(
                         text = context.getString(R.string.music_player),
                         color = secondaryColor,
+                        fontFamily = resolvedFonts.ui.fontFamily,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )

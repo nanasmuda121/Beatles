@@ -86,7 +86,7 @@ fun WrappedDiscoveryScoreScreen(
             Text(
                 text = animatedScore.value.toInt().toString(),
                 style = TextStyle(
-                    fontFamily = bbh_bartle,
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                     fontSize = 96.sp,
                     color = Color.White,
                     textAlign = TextAlign.Center

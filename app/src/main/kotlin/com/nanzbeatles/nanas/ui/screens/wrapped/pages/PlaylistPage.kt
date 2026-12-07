@@ -76,10 +76,12 @@ fun PlaylistPage() {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val resolvedUiFont = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily
+            val resolvedDisplayFont = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily
             Text(
                 text = stringResource(R.string.wrapped_playlist_ready),
                 style = TextStyle(
-                    fontFamily = bbh_bartle,
+                    fontFamily = resolvedDisplayFont,
                     fontSize = 32.sp,
                     color = Color.White,
                     textAlign = TextAlign.Center
@@ -97,6 +99,7 @@ fun PlaylistPage() {
             Text(
                 text = stringResource(R.string.wrapped_playlist_title, WrappedConstants.displayMonthYear),
                 style = TextStyle(
+                    fontFamily = resolvedDisplayFont,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
@@ -117,7 +120,7 @@ fun PlaylistPage() {
                 when (playlistCreationState) {
                     is PlaylistCreationState.Idle -> Text(
                         text = stringResource(R.string.wrapped_create_playlist),
-                        style = TextStyle(color = Color.Black, fontWeight = FontWeight.Bold)
+                        style = TextStyle(fontFamily = resolvedUiFont, color = Color.Black, fontWeight = FontWeight.Bold)
                     )
                     is PlaylistCreationState.Creating -> CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
@@ -126,7 +129,7 @@ fun PlaylistPage() {
                     )
                     is PlaylistCreationState.Success -> Text(
                         text = stringResource(R.string.wrapped_playlist_saved),
-                        style = TextStyle(color = Color.Black, fontWeight = FontWeight.Bold)
+                        style = TextStyle(fontFamily = resolvedUiFont, color = Color.Black, fontWeight = FontWeight.Bold)
                     )
                 }
             }

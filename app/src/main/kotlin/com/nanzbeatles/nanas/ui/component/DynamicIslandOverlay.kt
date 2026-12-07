@@ -1039,7 +1039,7 @@ internal fun DynamicIslandSmallContent(
                 text = fullSmallLabel,
                 color = Color(0xFFFFFFFF),
                 style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFFFFFFFF),
@@ -1200,7 +1200,7 @@ internal fun DynamicIslandMediumContent(
                     text = title,
                     color = Color(0xFFFFFFFF),
                     style = TextStyle(
-                        fontFamily = FontFamily.SansSerif,
+                        fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFFFFFFF),
@@ -1215,7 +1215,7 @@ internal fun DynamicIslandMediumContent(
                     text = artist.ifBlank { "Unknown Artist" },
                     color = Color(0xFFF2F2F7),
                     style = TextStyle(
-                        fontFamily = FontFamily.SansSerif,
+                        fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = Color(0xFFF2F2F7),
@@ -1297,7 +1297,7 @@ internal fun DynamicIslandMediumContent(
                 text = makeTimeString(position),
                 color = Color(0xFFF2F2F7),
                 style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFFF2F2F7),
@@ -1349,7 +1349,7 @@ internal fun DynamicIslandMediumContent(
                 text = "-${makeTimeString(remainingMs)}",
                 color = Color(0xFFF2F2F7),
                 style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFFF2F2F7),
@@ -2401,7 +2401,7 @@ fun DynamicIslandSettingsDialog(
                                             text = "Passionfruit • Drake",
                                             color = Color(0xFFFFFFFF),
                                             style = TextStyle(
-                                                fontFamily = FontFamily.SansSerif,
+                                                fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                                                 fontSize = 12.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color(0xFFFFFFFF)
@@ -2482,7 +2482,7 @@ fun DynamicIslandSettingsDialog(
                                                 text = "Passionfruit",
                                                 color = Color(0xFFFFFFFF),
                                                 style = TextStyle(
-                                                    fontFamily = FontFamily.SansSerif,
+                                                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                                                     fontSize = 15.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = Color(0xFFFFFFFF)
@@ -2494,7 +2494,7 @@ fun DynamicIslandSettingsDialog(
                                                 text = "Drake",
                                                 color = Color(0xFFF2F2F7),
                                                 style = TextStyle(
-                                                    fontFamily = FontFamily.SansSerif,
+                                                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                                                     fontSize = 12.5.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     color = Color(0xFFF2F2F7)
@@ -2548,7 +2548,7 @@ fun DynamicIslandSettingsDialog(
                                             text = "1:10",
                                             color = Color(0xFFF2F2F7),
                                             style = TextStyle(
-                                                fontFamily = FontFamily.SansSerif,
+                                                fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = Color(0xFFF2F2F7)
@@ -2575,7 +2575,7 @@ fun DynamicIslandSettingsDialog(
                                             text = "-2:10",
                                             color = Color(0xFFF2F2F7),
                                             style = TextStyle(
-                                                fontFamily = FontFamily.SansSerif,
+                                                fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = Color(0xFFF2F2F7)

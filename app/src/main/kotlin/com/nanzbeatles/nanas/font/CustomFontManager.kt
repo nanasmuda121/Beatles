@@ -324,6 +324,7 @@ object CustomFontManager {
             cachedFontFamilies[meta.id]?.let { return it }
         }
         val dir = fontDirectory(context, meta.id)
+        val seenSlots = HashSet<Pair<FontWeight, FontStyle>>()
         val composeFonts = buildList {
             meta.variants.forEach { variant ->
                 val file = File(dir, variant.fileName)
@@ -334,8 +335,10 @@ object CustomFontManager {
                     } else {
                         FontStyle.Normal
                     }
-                    runCatching {
-                        add(Font(file = file, weight = weight, style = style))
+                    if (seenSlots.add(weight to style)) {
+                        runCatching {
+                            add(Font(file = file, weight = weight, style = style))
+                        }
                     }
                 }
             }
@@ -432,9 +435,21 @@ object CustomFontManager {
         }
     }
 
-    suspend fun applyFontToAllRoles(context: Context, fontId: String) {
-        FontRole.entries.forEach { role ->
-            applyFontToRole(context, role, fontId)
+    suspend fun applyFontToAllRoles(context: Context, fontId: String) = withContext(Dispatchers.IO) {
+        val lyricsPref = when (BuiltInFontOption.fromPrefValue(fontId)) {
+            BuiltInFontOption.OUTFIT -> LyricsFont.OUTFIT.name
+            BuiltInFontOption.MANROPE -> LyricsFont.MANROPE.name
+            BuiltInFontOption.SPACE_GROTESK -> LyricsFont.SPACE_GROTESK.name
+            else -> LyricsFont.SYSTEM_DEFAULT.name
+        }
+        val selectedFontValue = if (BuiltInFontOption.isBuiltIn(fontId)) fontId else "CUSTOM"
+        context.dataStore.edit { prefs ->
+            prefs[UiFontIdKey] = fontId
+            prefs[SelectedFontKey] = selectedFontValue
+            prefs[DisplayFontIdKey] = fontId
+            prefs[LyricsFontIdKey] = fontId
+            prefs[LyricsFontKey] = lyricsPref
+            prefs[ExporterFontIdKey] = fontId
         }
     }
 
@@ -464,6 +479,8 @@ object CustomFontManager {
                 subset = it.subset,
                 ttfUrl = it.ttfUrl,
                 targetFileName = it.targetFileName,
+                isArchive = it.isArchive,
+                archiveReferer = it.archiveReferer,
             )
         }
         val input = Data.Builder()

@@ -142,9 +142,9 @@ import com.nanzbeatles.nanas.ui.theme.DefaultThemeColor
 import com.nanzbeatles.nanas.ui.theme.PlayerSliderColors
 import com.nanzbeatles.nanas.ui.utils.backToMain
 import com.nanzbeatles.nanas.utils.IconUtils
- import com.nanzbeatles.nanas.utils.rememberEnumPreference
- import com.nanzbeatles.nanas.utils.rememberPreference
- import kotlin.math.roundToInt
+import com.nanzbeatles.nanas.utils.rememberEnumPreference
+import com.nanzbeatles.nanas.utils.rememberPreference
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1300,123 +1300,97 @@ fun AppearanceSettings(
     ) {
         Material3SettingsGroup(
             title = stringResource(R.string.theme),
-            items = buildList {
-                add(
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.ic_dynamic_icon),
-                        title = { Text(stringResource(R.string.enable_dynamic_icon)) },
-                        description = {
-                            Text(
-                                "Mengubah ikon aplikasi Beatles di layar utama (Home Screen) agar mengikuti warna tema sistem / Material You secara otomatis."
+            items = listOf(
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.palette),
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Appearance & Colors (Theme & Logo)",
+                                "Tampilan & Warna (Tema & Logo)"
                             )
-                        },
-                        trailingContent = {
-                            Switch(
-                                checked = enableDynamicIcon,
-                                onCheckedChange = { handleIconChange(it) },
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (enableDynamicIcon) R.drawable.check else R.drawable.close
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                                    )
-                                }
+                        )
+                    },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Theme mode, Liquid Glass / Editorial style, seed colors & logo",
+                                "Mode gelap/terang, gaya Liquid Glass / Editorial, warna tema & logo"
                             )
-                        },
-                        onClick = { handleIconChange(!enableDynamicIcon) }
-                    )
-                )
-                add(
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.speed),
-                        title = { Text(stringResource(R.string.enable_high_refresh_rate)) },
-                        description = { Text(stringResource(R.string.enable_high_refresh_rate_desc)) },
-                        trailingContent = {
-                            Switch(
-                                checked = enableHighRefreshRate,
-                                onCheckedChange = onEnableHighRefreshRateChange,
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (enableHighRefreshRate) R.drawable.check else R.drawable.close
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                                    )
-                                }
+                        )
+                    },
+                    trailingContent = {
+                        com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge(
+                            size = 32.dp,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        )
+                    },
+                    onClick = { navController.navigate("settings/appearance/theme") }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.ic_dynamic_icon),
+                    title = { Text(stringResource(R.string.enable_dynamic_icon)) },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Use adaptive round icon (on) or classic dark icon (off); applies on exit",
+                                "Pakai ikon adaptif bulat (aktif) atau klasik gelap (nonaktif); diterapkan saat keluar aplikasi"
                             )
-                        },
-                        onClick = { onEnableHighRefreshRateChange(!enableHighRefreshRate) }
-                    )
-                )
-                add(
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.palette),
-                        title = {
-                            Text(
-                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Cover / Music Thumbnail Color Theme",
-                                    "Tema Warna Cover / Thumbnail Musik"
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = enableDynamicIcon,
+                            onCheckedChange = { handleIconChange(it) },
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (enableDynamicIcon) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
                                 )
+                            }
+                        )
+                    },
+                    onClick = { handleIconChange(!enableDynamicIcon) }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.palette),
+                    title = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Cover / Music Thumbnail Color Theme",
+                                "Tema Warna Cover / Thumbnail Musik"
                             )
-                        },
-                        description = {
-                            Text(
-                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Automatically adapt Frosted Glass & app accent colors to the playing track's artwork",
-                                    "Otomatis sesuaikan warna Frosted Glass & aksen aplikasi dengan warna cover lagu yang sedang diputar"
+                        )
+                    },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Adapt app & glass accents to the playing track's cover art",
+                                "Sesuaikan warna Frosted Glass & aksen aplikasi dengan warna cover lagu"
+                            )
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = dynamicTheme,
+                            onCheckedChange = onDynamicThemeChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (dynamicTheme) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
                                 )
-                            )
-                        },
-                        trailingContent = {
-                            Switch(
-                                checked = dynamicTheme,
-                                onCheckedChange = onDynamicThemeChange,
-                                thumbContent = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (dynamicTheme) R.drawable.check else R.drawable.close
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                                    )
-                                }
-                            )
-                        },
-                        onClick = { onDynamicThemeChange(!dynamicTheme) }
-                    )
-                )
-                add(
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.palette),
-                        title = {
-                            Text(
-                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Appearance & Colors (Theme & Logo)",
-                                    "Tampilan & Warna (Tema & Logo)"
-                                )
-                            )
-                        },
-                        description = {
-                            Text(
-                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Seed theme color, Beatles logo color, WCAG auto-contrast, Material You & visual styles",
-                                    "Warna dasar tema, warna logo Beatles, kontras teks otomatis WCAG, Material You & gaya visual"
-                                )
-                            )
-                        },
-                        trailingContent = {
-                            com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge(
-                                size = 32.dp,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            )
-                        },
-                        onClick = { navController.navigate("settings/appearance/theme") }
-                    )
-                )
-            }
+                            }
+                        )
+                    },
+                    onClick = { onDynamicThemeChange(!dynamicTheme) }
+                ),
+            )
         )
 
         Spacer(modifier = Modifier.height(27.dp))
@@ -2045,6 +2019,27 @@ fun AppearanceSettings(
             title = stringResource(R.string.misc),
             items = listOf(
                 Material3SettingsItem(
+                    icon = painterResource(R.drawable.speed),
+                    title = { Text(stringResource(R.string.enable_high_refresh_rate)) },
+                    description = { Text(stringResource(R.string.enable_high_refresh_rate_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = enableHighRefreshRate,
+                            onCheckedChange = onEnableHighRefreshRateChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (enableHighRefreshRate) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onEnableHighRefreshRateChange(!enableHighRefreshRate) }
+                ),
+                Material3SettingsItem(
                     icon = painterResource(R.drawable.grid_view),
                     title = { Text(stringResource(R.string.home_layout_mode)) },
                     description = {
@@ -2315,8 +2310,8 @@ fun AppearanceSettings(
                     description = {
                         Text(
                             com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Browse 2000+ open-source fonts from Fontsource",
-                                "Jelajahi 2000+ font gratis dari Fontsource dengan pratinjau langsung"
+                                "Browse Google Fonts, DaFont & Fontshare with live preview",
+                                "Jelajahi Google Fonts, DaFont & Fontshare dengan pratinjau langsung"
                             )
                         )
                     },

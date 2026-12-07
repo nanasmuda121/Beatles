@@ -552,6 +552,11 @@ fun EnhancedLyricsView(
         onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
+    androidx.compose.material3.ProvideTextStyle(
+        value = MaterialTheme.typography.bodyLarge.copy(
+            fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.lyrics.fontFamily
+        )
+    ) {
     BoxWithConstraints(
         contentAlignment = Alignment.TopCenter,
         modifier = (if (disableInteractiveFeatures) modifier.focusProperties { canFocus = false } else modifier)
@@ -916,6 +921,7 @@ fun EnhancedLyricsView(
                 isSelectionModeActive = false; selectedIndices.clear()
             }
         )
+    }
     }
 
     if (showProgressDialog) {

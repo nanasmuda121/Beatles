@@ -17,18 +17,21 @@ import timber.log.Timber
 import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
 
 data class CatalogLoadResult(
     val items: List<FontsourceListItem>,
     val fromCache: Boolean,
     val updatedAtMs: Long,
     val isStaleFallback: Boolean = false,
-    val googleFontsActive: Boolean = false,
+    val googleFontsActive: Boolean = true,
     val errorKind: FontDownloadErrorKind? = null,
     val errorMessage: String? = null,
+    val hasMorePages: Boolean = false,
 )
 
 data class PreviewLoadResult(
@@ -43,14 +46,29 @@ data class EstimatedDownloadSize(
     val isExact: Boolean,
 )
 
+data class ExtractedArchiveFont(
+    val weight: Int,
+    val style: String,
+    val fileName: String,
+    val sizeBytes: Long,
+)
+
 object FontRepository {
     private const val TAG = "FontRepository"
-    private const val FONTSOURCE_LIST_URL = "https://api.fontsource.org/v1/fonts"
+    private const val GOOGLE_METADATA_URL = "https://fonts.google.com/metadata/fonts"
+    private const val FONTSHARE_CATALOG_URL = "https://api.fontshare.com/v2/fonts?offset=0&limit=100"
+    private const val DAFONT_TOP_URL = "https://www.dafont.com/top.php?page=%d"
+    private const val DAFONT_NEW_URL = "https://www.dafont.com/new.php?page=%d"
+    private const val DAFONT_THEME_URL = "https://www.dafont.com/theme.php?cat=%s&page=%d"
+    private const val DAFONT_SEARCH_URL = "https://www.dafont.com/search.php?q=%s&page=%d"
     private const val FONTSOURCE_DETAIL_URL = "https://api.fontsource.org/v1/fonts/%s"
     private const val GOOGLE_FONTS_LIST_URL =
         "https://www.googleapis.com/webfonts/v1/webfonts?sort=popularity&key=%s"
+    private const val GOOGLE_CSS2_ANDROID_TTF_UA = "Apache-HttpClient/UNAVAILABLE (java 1.4)"
+    private const val DAFONT_REFERER = "https://www.dafont.com/"
 
     private const val CATALOG_TTL_MS = 7L * 24L * 60L * 60L * 1000L // 7 days
+    private const val DAFONT_TTL_MS = 24L * 60L * 60L * 1000L // 24 hours
     private const val DETAIL_TTL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val MAX_PREVIEW_CACHE_BYTES = 15L * 1024L * 1024L
     private const val MAX_PREVIEW_FILES = 30
@@ -66,11 +84,15 @@ object FontRepository {
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
-                val req = chain.request().newBuilder()
-                    .header("User-Agent", userAgentString)
-                    .header("Accept", "application/json, */*")
-                    .build()
-                chain.proceed(req)
+                val original = chain.request()
+                val builder = original.newBuilder()
+                if (original.header("User-Agent") == null) {
+                    builder.header("User-Agent", userAgentString)
+                }
+                if (original.header("Accept") == null) {
+                    builder.header("Accept", "application/json, text/html, */*")
+                }
+                chain.proceed(builder.build())
             }
             .build()
     }
@@ -78,8 +100,17 @@ object FontRepository {
     private fun cacheDir(context: Context): File =
         File(context.filesDir, "font_cache").apply { mkdirs() }
 
-    private fun catalogCacheFile(context: Context): File =
-        File(cacheDir(context), "fontsource_catalog_v1.json")
+    private fun googleCatalogCacheFile(context: Context): File =
+        File(cacheDir(context), "google_metadata_catalog_v2.json")
+
+    private fun fontshareCatalogCacheFile(context: Context): File =
+        File(cacheDir(context), "fontshare_catalog_v1.json")
+
+    private fun daFontFeedCacheFile(context: Context, feedId: String, page: Int): File {
+        val dir = File(cacheDir(context), "dafont").apply { mkdirs() }
+        val safeFeed = FontsourceParser.sanitizeFontId(feedId)
+        return File(dir, "${safeFeed}_p${page}.html")
+    }
 
     private fun googlePopularityFile(context: Context): File =
         File(cacheDir(context), "google_popularity_v1.txt")
@@ -92,8 +123,7 @@ object FontRepository {
     private fun previewCacheDir(context: Context): File =
         File(context.cacheDir, "font_previews").apply { mkdirs() }
 
-    fun isGoogleFontsBackupActive(): Boolean =
-        BuildConfig.GOOGLE_FONTS_API_KEY.isNotBlank()
+    fun isGoogleFontsBackupActive(): Boolean = true
 
     fun isMeteredConnection(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -106,69 +136,81 @@ object FontRepository {
     suspend fun getCatalog(
         context: Context,
         forceRefresh: Boolean = false,
+        provider: FontSourceProvider = FontSourceProvider.GOOGLE_FONTS,
+        daFontFeed: DaFontBrowseFeed = DaFontBrowseFeed.TOP,
+        daFontQuery: String = "",
+        daFontPage: Int = 1,
     ): CatalogLoadResult = withContext(Dispatchers.IO) {
-        val cacheFile = catalogCacheFile(context)
+        when (provider) {
+            FontSourceProvider.GOOGLE_FONTS -> loadGoogleCatalog(context, forceRefresh)
+            FontSourceProvider.FONTSHARE -> loadFontshareCatalog(context, forceRefresh)
+            FontSourceProvider.DAFONT -> loadDaFontCatalog(
+                context = context,
+                feed = daFontFeed,
+                query = daFontQuery,
+                page = daFontPage,
+                forceRefresh = forceRefresh,
+            )
+        }
+    }
+
+    private fun loadGoogleCatalog(
+        context: Context,
+        forceRefresh: Boolean,
+    ): CatalogLoadResult {
+        val cacheFile = googleCatalogCacheFile(context)
         val now = System.currentTimeMillis()
         val hasCache = cacheFile.exists() && cacheFile.length() > 16L
         val cacheAgeMs = if (hasCache) (now - cacheFile.lastModified()).coerceAtLeast(0L) else Long.MAX_VALUE
-        val googleActive = isGoogleFontsBackupActive()
 
         if (!forceRefresh && hasCache && cacheAgeMs < CATALOG_TTL_MS) {
-            val cachedItems = FontsourceParser.parseList(
+            val cachedItems = MultiSourceFontParsers.parseGoogleMetadataCatalog(
                 runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
             )
             if (cachedItems.isNotEmpty()) {
-                val ranked = applyGooglePopularityRank(context, cachedItems)
-                return@withContext CatalogLoadResult(
-                    items = ranked,
+                return CatalogLoadResult(
+                    items = cachedItems,
                     fromCache = true,
                     updatedAtMs = cacheFile.lastModified(),
-                    googleFontsActive = googleActive,
+                    googleFontsActive = true,
                 )
             }
         }
 
-        // Fetch fresh catalog from Fontsource
-        try {
-            val request = Request.Builder().url(FONTSOURCE_LIST_URL).get().build()
+        return try {
+            val request = Request.Builder().url(GOOGLE_METADATA_URL).get().build()
             val body = httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     throw HttpStatusException(response.code, response.message)
                 }
                 response.body.string()
             }
-            val parsed = FontsourceParser.parseList(body)
+            val parsed = MultiSourceFontParsers.parseGoogleMetadataCatalog(body)
             if (parsed.isEmpty()) {
-                throw IOException("Daftar font kosong dari server")
+                throw IOException("Daftar Google Fonts kosong dari server")
             }
             cacheFile.writeText(body, Charsets.UTF_8)
 
-            // Optionally enrich popularity order if user configured GOOGLE_FONTS_API_KEY
-            if (googleActive) {
-                fetchAndStoreGooglePopularity(context)
-            }
-
-            val ranked = applyGooglePopularityRank(context, parsed)
             CatalogLoadResult(
-                items = ranked,
+                items = parsed,
                 fromCache = false,
                 updatedAtMs = System.currentTimeMillis(),
-                googleFontsActive = googleActive,
+                googleFontsActive = true,
             )
         } catch (t: Throwable) {
-            Timber.tag(TAG).w(t, "Failed fetching Fontsource catalog")
+            Timber.tag(TAG).w(t, "Failed fetching Google Fonts catalog")
             val (kind, msg) = classifyError(t)
             if (hasCache) {
-                val cachedItems = FontsourceParser.parseList(
+                val cachedItems = MultiSourceFontParsers.parseGoogleMetadataCatalog(
                     runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
                 )
                 if (cachedItems.isNotEmpty()) {
-                    return@withContext CatalogLoadResult(
-                        items = applyGooglePopularityRank(context, cachedItems),
+                    return CatalogLoadResult(
+                        items = cachedItems,
                         fromCache = true,
                         updatedAtMs = cacheFile.lastModified(),
                         isStaleFallback = true,
-                        googleFontsActive = googleActive,
+                        googleFontsActive = true,
                         errorKind = kind,
                         errorMessage = msg,
                     )
@@ -178,54 +220,323 @@ object FontRepository {
                 items = emptyList(),
                 fromCache = false,
                 updatedAtMs = 0L,
-                googleFontsActive = googleActive,
+                googleFontsActive = true,
                 errorKind = kind,
                 errorMessage = msg,
             )
         }
     }
 
-    private fun fetchAndStoreGooglePopularity(context: Context) {
-        val key = BuildConfig.GOOGLE_FONTS_API_KEY.trim()
-        if (key.isEmpty()) return
-        runCatching {
-            val req = Request.Builder()
-                .url(String.format(Locale.US, GOOGLE_FONTS_LIST_URL, key))
-                .get()
-                .build()
-            val json = httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching
-                resp.body.string()
+    private fun loadFontshareCatalog(
+        context: Context,
+        forceRefresh: Boolean,
+    ): CatalogLoadResult {
+        val cacheFile = fontshareCatalogCacheFile(context)
+        val now = System.currentTimeMillis()
+        val hasCache = cacheFile.exists() && cacheFile.length() > 16L
+        val cacheAgeMs = if (hasCache) (now - cacheFile.lastModified()).coerceAtLeast(0L) else Long.MAX_VALUE
+
+        if (!forceRefresh && hasCache && cacheAgeMs < CATALOG_TTL_MS) {
+            val cachedItems = MultiSourceFontParsers.parseFontshareCatalog(
+                runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
+            )
+            if (cachedItems.isNotEmpty()) {
+                return CatalogLoadResult(
+                    items = cachedItems,
+                    fromCache = true,
+                    updatedAtMs = cacheFile.lastModified(),
+                    googleFontsActive = true,
+                )
             }
-            val items = FontsourceParser.parseGoogleFontsList(json)
-            if (items.isNotEmpty()) {
-                val lines = items.mapIndexed { index, item ->
-                    "${item.family.lowercase(Locale.US)}\t$index"
-                }.joinToString("\n")
-                googlePopularityFile(context).writeText(lines, Charsets.UTF_8)
+        }
+
+        return try {
+            val request = Request.Builder().url(FONTSHARE_CATALOG_URL).get().build()
+            val body = httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw HttpStatusException(response.code, response.message)
+                }
+                response.body.string()
             }
+            val parsed = MultiSourceFontParsers.parseFontshareCatalog(body)
+            if (parsed.isEmpty()) {
+                throw IOException("Daftar Fontshare kosong dari server")
+            }
+            cacheFile.writeText(body, Charsets.UTF_8)
+
+            CatalogLoadResult(
+                items = parsed,
+                fromCache = false,
+                updatedAtMs = System.currentTimeMillis(),
+                googleFontsActive = true,
+            )
+        } catch (t: Throwable) {
+            Timber.tag(TAG).w(t, "Failed fetching Fontshare catalog")
+            val (kind, msg) = classifyError(t)
+            if (hasCache) {
+                val cachedItems = MultiSourceFontParsers.parseFontshareCatalog(
+                    runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
+                )
+                if (cachedItems.isNotEmpty()) {
+                    return CatalogLoadResult(
+                        items = cachedItems,
+                        fromCache = true,
+                        updatedAtMs = cacheFile.lastModified(),
+                        isStaleFallback = true,
+                        googleFontsActive = true,
+                        errorKind = kind,
+                        errorMessage = msg,
+                    )
+                }
+            }
+            CatalogLoadResult(
+                items = emptyList(),
+                fromCache = false,
+                updatedAtMs = 0L,
+                googleFontsActive = true,
+                errorKind = kind,
+                errorMessage = msg,
+            )
         }
     }
 
-    private fun applyGooglePopularityRank(
+    private fun loadDaFontCatalog(
         context: Context,
-        items: List<FontsourceListItem>,
-    ): List<FontsourceListItem> {
-        val popFile = googlePopularityFile(context)
-        if (!popFile.exists()) return items
-        val map = runCatching {
-            popFile.readLines(Charsets.UTF_8).mapNotNull { line ->
-                val parts = line.split('\t')
-                if (parts.size == 2) {
-                    val rank = parts[1].toIntOrNull()
-                    if (rank != null) parts[0] to rank else null
-                } else null
-            }.toMap()
-        }.getOrDefault(emptyMap())
-        if (map.isEmpty()) return items
-        return items.map { item ->
-            val rank = map[item.family.lowercase(Locale.US)] ?: Int.MAX_VALUE
-            item.copy(popularityRank = rank)
+        feed: DaFontBrowseFeed,
+        query: String,
+        page: Int,
+        forceRefresh: Boolean,
+    ): CatalogLoadResult {
+        val safePage = page.coerceAtLeast(1)
+        val trimmedQuery = query.trim()
+        val isSearch = trimmedQuery.isNotEmpty()
+        val cacheKey = if (isSearch) {
+            "search_${FontsourceParser.sanitizeFontId(trimmedQuery)}"
+        } else {
+            feed.id
+        }
+        val cacheFile = daFontFeedCacheFile(context, cacheKey, safePage)
+        val now = System.currentTimeMillis()
+        val hasCache = cacheFile.exists() && cacheFile.length() > 64L
+        val cacheAgeMs = if (hasCache) (now - cacheFile.lastModified()).coerceAtLeast(0L) else Long.MAX_VALUE
+
+        if (!forceRefresh && hasCache && cacheAgeMs < DAFONT_TTL_MS) {
+            val cachedItems = MultiSourceFontParsers.parseDaFontHtml(
+                html = runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault(""),
+                feedCategoryFallback = feed.mappedCategory,
+            )
+            if (cachedItems.isNotEmpty()) {
+                return CatalogLoadResult(
+                    items = cachedItems,
+                    fromCache = true,
+                    updatedAtMs = cacheFile.lastModified(),
+                    googleFontsActive = true,
+                    hasMorePages = cachedItems.size >= 15,
+                )
+            }
+        }
+
+        val url = when {
+            isSearch -> String.format(
+                Locale.US,
+                DAFONT_SEARCH_URL,
+                URLEncoder.encode(trimmedQuery, "UTF-8"),
+                safePage,
+            )
+            feed == DaFontBrowseFeed.TOP -> String.format(Locale.US, DAFONT_TOP_URL, safePage)
+            feed == DaFontBrowseFeed.NEW -> String.format(Locale.US, DAFONT_NEW_URL, safePage)
+            feed.catCode != null -> String.format(Locale.US, DAFONT_THEME_URL, feed.catCode, safePage)
+            else -> String.format(Locale.US, DAFONT_TOP_URL, safePage)
+        }
+
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .header("Referer", DAFONT_REFERER)
+                .get()
+                .build()
+            val html = httpClient.newCall(req).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw HttpStatusException(response.code, response.message)
+                }
+                response.body.string()
+            }
+            val parsed = MultiSourceFontParsers.parseDaFontHtml(
+                html = html,
+                feedCategoryFallback = if (isSearch) null else feed.mappedCategory,
+            )
+            if (parsed.isNotEmpty()) {
+                cacheFile.writeText(html, Charsets.UTF_8)
+            }
+            CatalogLoadResult(
+                items = parsed,
+                fromCache = false,
+                updatedAtMs = System.currentTimeMillis(),
+                googleFontsActive = true,
+                hasMorePages = parsed.size >= 15,
+            )
+        } catch (t: Throwable) {
+            Timber.tag(TAG).w(t, "Failed fetching DaFont feed ($cacheKey p$safePage)")
+            val (kind, msg) = classifyError(t)
+            if (hasCache) {
+                val cachedItems = MultiSourceFontParsers.parseDaFontHtml(
+                    html = runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault(""),
+                    feedCategoryFallback = if (isSearch) null else feed.mappedCategory,
+                )
+                if (cachedItems.isNotEmpty()) {
+                    return CatalogLoadResult(
+                        items = cachedItems,
+                        fromCache = true,
+                        updatedAtMs = cacheFile.lastModified(),
+                        isStaleFallback = true,
+                        googleFontsActive = true,
+                        errorKind = kind,
+                        errorMessage = msg,
+                        hasMorePages = false,
+                    )
+                }
+            }
+            CatalogLoadResult(
+                items = emptyList(),
+                fromCache = false,
+                updatedAtMs = 0L,
+                googleFontsActive = true,
+                errorKind = kind,
+                errorMessage = msg,
+                hasMorePages = false,
+            )
+        }
+    }
+
+    suspend fun getFontDetail(
+        context: Context,
+        listItem: FontsourceListItem,
+        forceRefresh: Boolean = false,
+    ): Result<FontsourceDetailResponse> = withContext(Dispatchers.IO) {
+        val provider = FontSourceProvider.fromId(listItem.providerId)
+        val safeId = FontsourceParser.sanitizeFontId(listItem.id)
+
+        if (provider == FontSourceProvider.DAFONT || provider == FontSourceProvider.FONTSHARE) {
+            val archiveUrl = listItem.downloadArchiveUrl
+            if (archiveUrl.isNullOrBlank()) {
+                return@withContext Result.failure(
+                    FontException(
+                        FontDownloadErrorKind.CLIENT_ERROR,
+                        AppLocaleManager.localized(
+                            "Download link is unavailable for ${listItem.family}.",
+                            "Tautan unduhan tidak tersedia untuk ${listItem.family}.",
+                        ),
+                    )
+                )
+            }
+            val sizeHint = MultiSourceFontParsers.parseHumanSizeBytes(listItem.archiveSizeLabel)
+            val detail = FontsourceDetailResponse(
+                id = safeId,
+                family = listItem.family,
+                subsets = listItem.subsets.ifEmpty { listOf("latin") },
+                weights = listItem.weights.ifEmpty { listOf(400) },
+                styles = listItem.styles.ifEmpty { listOf("normal") },
+                defSubset = listItem.defSubset.ifBlank { "latin" },
+                variable = listItem.variable,
+                lastModified = listItem.lastModified,
+                category = listItem.category.ifBlank { "display" },
+                license = listItem.license.ifBlank { "Check author license" },
+                type = listItem.type,
+                source = listItem.sourcePageUrl,
+                authors = listItem.designers,
+                providerId = provider.id,
+                downloadArchiveUrl = archiveUrl,
+                archiveReferer = if (provider == FontSourceProvider.DAFONT) DAFONT_REFERER else null,
+                previewImageUrl = listItem.previewImageUrl,
+                archiveSizeLabel = listItem.archiveSizeLabel,
+                archiveSizeBytesHint = sizeHint,
+            )
+            return@withContext Result.success(detail)
+        }
+
+        // Google Fonts: check cached detail with variants first
+        val cacheFile = detailCacheFile(context, safeId)
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && cacheFile.exists() && (now - cacheFile.lastModified()) < DETAIL_TTL_MS) {
+            val cached = FontsourceParser.parseDetail(
+                runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
+            )
+            if (cached != null && cached.variants.isNotEmpty()) {
+                return@withContext Result.success(cached)
+            }
+        }
+
+        try {
+            val detail = resolveGoogleFontsDetail(listItem)
+            runCatching {
+                cacheFile.writeText(
+                    FontsourceParser.json.encodeToString(FontsourceDetailResponse.serializer(), detail),
+                    Charsets.UTF_8,
+                )
+            }
+            Result.success(detail)
+        } catch (t: Throwable) {
+            if (cacheFile.exists()) {
+                val cached = FontsourceParser.parseDetail(
+                    runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
+                )
+                if (cached != null && cached.variants.isNotEmpty()) {
+                    return@withContext Result.success(cached)
+                }
+            }
+            val (kind, friendlyMsg) = classifyError(t)
+            Result.failure(FontException(kind, friendlyMsg, t))
+        }
+    }
+
+    private fun resolveGoogleFontsDetail(item: FontsourceListItem): FontsourceDetailResponse {
+        val primaryCssUrl = MultiSourceFontParsers.buildGoogleCss2Url(item.family, item.rawVariantKeys)
+        val fallbackCssUrl = "https://fonts.googleapis.com/css2?family=${URLEncoder.encode(item.family.trim(), "UTF-8")}"
+
+        val cssText = fetchGoogleCss2Text(primaryCssUrl) ?: fetchGoogleCss2Text(fallbackCssUrl)
+            ?: throw IOException("Gagal mengambil tautan TTF Google Fonts untuk ${item.family}")
+
+        val variants = MultiSourceFontParsers.parseGoogleCss2Variants(
+            css = cssText,
+            subsets = item.subsets.ifEmpty { listOf("latin") },
+        )
+        if (variants.isEmpty()) {
+            throw HttpStatusException(404, "Tidak ada file TTF untuk ${item.family}")
+        }
+
+        val parsedWeights = variants.keys.mapNotNull { it.toIntOrNull() }.distinct().sorted()
+        val parsedStyles = variants.values.flatMap { it.keys }.distinct()
+        return FontsourceDetailResponse(
+            id = FontsourceParser.sanitizeFontId(item.id),
+            family = item.family,
+            subsets = item.subsets.ifEmpty { listOf("latin") },
+            weights = parsedWeights.ifEmpty { item.weights.ifEmpty { listOf(400) } },
+            styles = parsedStyles.ifEmpty { item.styles.ifEmpty { listOf("normal") } },
+            defSubset = item.defSubset.ifBlank { "latin" },
+            variable = item.variable,
+            lastModified = item.lastModified,
+            category = item.category.ifBlank { "sans-serif" },
+            license = item.license.ifBlank { "Open Source (Google Fonts)" },
+            type = "google",
+            source = item.sourcePageUrl,
+            authors = item.designers,
+            variants = variants,
+            providerId = FontSourceProvider.GOOGLE_FONTS.id,
+        )
+    }
+
+    private fun fetchGoogleCss2Text(url: String): String? {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", GOOGLE_CSS2_ANDROID_TTF_UA)
+            .get()
+            .build()
+        return httpClient.newCall(req).execute().use { resp ->
+            when {
+                resp.isSuccessful -> resp.body.string()
+                resp.code == 400 || resp.code == 404 -> null
+                else -> throw HttpStatusException(resp.code, resp.message)
+            }
         }
     }
 
@@ -244,9 +555,54 @@ object FontRepository {
             if (cached != null) return@withContext Result.success(cached)
         }
 
+        // Check Google Fonts metadata & Fontshare catalog caches first (handles both "gf-poppins" and legacy "poppins")
+        val normalizedSlug = safeId.removePrefix("gf-").removePrefix("fs-")
+        val googleItems = MultiSourceFontParsers.parseGoogleMetadataCatalog(
+            runCatching { googleCatalogCacheFile(context).readText(Charsets.UTF_8) }.getOrDefault("")
+        )
+        val matchedGoogle = googleItems.firstOrNull {
+            it.id.equals(safeId, ignoreCase = true) ||
+                it.id.removePrefix("gf-").equals(normalizedSlug, ignoreCase = true)
+        }
+        if (matchedGoogle != null) {
+            return@withContext getFontDetail(context, matchedGoogle, forceRefresh)
+        }
+
+        val fontshareItems = MultiSourceFontParsers.parseFontshareCatalog(
+            runCatching { fontshareCatalogCacheFile(context).readText(Charsets.UTF_8) }.getOrDefault("")
+        )
+        val matchedFontshare = fontshareItems.firstOrNull {
+            it.id.equals(safeId, ignoreCase = true) ||
+                it.id.removePrefix("fs-").equals(normalizedSlug, ignoreCase = true)
+        }
+        if (matchedFontshare != null) {
+            return@withContext getFontDetail(context, matchedFontshare, forceRefresh)
+        }
+
         try {
+            // Try Google CSS2 directly with derived family name for legacy backup font IDs
+            val derivedFamily = normalizedSlug.split('-', '_').filter { it.isNotBlank() }
+                .joinToString(" ") { part -> part.replaceFirstChar { c -> c.titlecase(Locale.US) } }
+            if (derivedFamily.isNotBlank()) {
+                val googleTry = runCatching {
+                    resolveGoogleFontsDetail(
+                        FontsourceListItem(id = safeId, family = derivedFamily, providerId = FontSourceProvider.GOOGLE_FONTS.id)
+                    )
+                }.getOrNull()
+                if (googleTry != null) {
+                    runCatching {
+                        cacheFile.writeText(
+                            FontsourceParser.json.encodeToString(FontsourceDetailResponse.serializer(), googleTry),
+                            Charsets.UTF_8,
+                        )
+                    }
+                    return@withContext Result.success(googleTry)
+                }
+            }
+
+            // Legacy fallback to Fontsource API
             val req = Request.Builder()
-                .url(String.format(Locale.US, FONTSOURCE_DETAIL_URL, safeId))
+                .url(String.format(Locale.US, FONTSOURCE_DETAIL_URL, normalizedSlug))
                 .get()
                 .build()
             val body = httpClient.newCall(req).execute().use { resp ->
@@ -260,15 +616,14 @@ object FontRepository {
             cacheFile.writeText(body, Charsets.UTF_8)
             Result.success(parsed)
         } catch (t: Throwable) {
-            // Fall back to expired detail cache if present
             if (cacheFile.exists()) {
                 val cached = FontsourceParser.parseDetail(
                     runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
                 )
                 if (cached != null) return@withContext Result.success(cached)
             }
-            val (_, friendlyMsg) = classifyError(t)
-            Result.failure(FontException(classifyError(t).first, friendlyMsg, t))
+            val (kind, friendlyMsg) = classifyError(t)
+            Result.failure(FontException(kind, friendlyMsg, t))
         }
     }
 
@@ -287,59 +642,208 @@ object FontRepository {
 
         val dir = previewCacheDir(context)
         val safeId = FontsourceParser.sanitizeFontId(detail.id)
-        val cacheFile = File(dir, "$safeId-${previewVariant.targetFileName}")
+        val cacheBaseName = if (previewVariant.isArchive) "$safeId-archive-preview.ttf" else "$safeId-${previewVariant.targetFileName}"
+        val cacheFile = File(dir, cacheBaseName)
+        val altOtfCacheFile = File(dir, cacheBaseName.replace(".ttf", ".otf"))
 
-        if (cacheFile.exists() && FontFileValidator.verifyFontFile(cacheFile)) {
-            cacheFile.setLastModified(System.currentTimeMillis())
-            val tf = runCatching { Typeface.createFromFile(cacheFile) }.getOrNull()
+        listOf(cacheFile, altOtfCacheFile).firstOrNull { it.exists() && FontFileValidator.verifyFontFile(it) }?.let { hit ->
+            hit.setLastModified(System.currentTimeMillis())
+            val tf = runCatching { Typeface.createFromFile(hit) }.getOrNull()
             if (tf != null) {
-                return@withContext PreviewLoadResult(file = cacheFile, typeface = tf)
+                return@withContext PreviewLoadResult(file = hit, typeface = tf)
             }
         }
 
-        // Delete stale/corrupt preview if present
+        // Skip auto-downloading huge ZIP archives (> 5 MB) solely for preview; preview banner or manual download still works
+        if (previewVariant.isArchive &&
+            (detail.archiveSizeBytesHint ?: 0L) > CELLULAR_WARNING_THRESHOLD_BYTES
+        ) {
+            return@withContext PreviewLoadResult()
+        }
+
         if (cacheFile.exists()) runCatching { cacheFile.delete() }
+        if (altOtfCacheFile.exists()) runCatching { altOtfCacheFile.delete() }
 
         val tempFile = File(dir, "${cacheFile.name}.tmp")
+        val extractTempDir = File(dir, "${safeId}_extract_tmp")
         try {
-            val req = Request.Builder().url(previewVariant.ttfUrl).get().build()
-            httpClient.newCall(req).execute().use { resp ->
+            val reqBuilder = Request.Builder().url(previewVariant.ttfUrl).get()
+            previewVariant.archiveReferer?.takeIf { it.isNotBlank() }?.let { ref ->
+                reqBuilder.header("Referer", ref)
+            }
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     throw HttpStatusException(resp.code, resp.message)
                 }
                 resp.body.byteStream().use { input ->
                     tempFile.outputStream().use { output ->
-                        input.copyTo(output)
+                        var totalRead = 0L
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n == -1) break
+                            totalRead += n
+                            if (totalRead > FontFileValidator.MAX_FONT_SIZE_BYTES) {
+                                throw FontException(
+                                    FontDownloadErrorKind.CLIENT_ERROR,
+                                    AppLocaleManager.localized(
+                                        "Archive exceeds 20 MB limit.",
+                                        "Arsip melebihi batas 20 MB.",
+                                    ),
+                                )
+                            }
+                            output.write(buf, 0, n)
+                        }
                     }
                 }
             }
 
-            if (!FontFileValidator.verifyFontFile(tempFile)) {
+            val finalTargetFile: File = if (previewVariant.isArchive) {
+                extractTempDir.deleteRecursively()
+                extractTempDir.mkdirs()
+                val extracted = extractFontsFromArchiveFile(tempFile, extractTempDir)
                 runCatching { tempFile.delete() }
-                return@withContext PreviewLoadResult(
-                    errorKind = FontDownloadErrorKind.CORRUPT_FILE,
-                    errorMessage = AppLocaleManager.localized(
-                        "Preview font file was invalid or corrupted",
-                        "File pratinjau font rusak atau bukan TTF valid",
-                    ),
-                )
+                val preferred = extracted
+                    .sortedWith(
+                        compareBy<ExtractedArchiveFont> { kotlin.math.abs(it.weight - 400) }
+                            .thenBy { if (it.style == "normal") 0 else 1 }
+                            .thenBy { if (it.fileName.endsWith(".ttf")) 0 else 1 }
+                    )
+                    .firstOrNull()
+                    ?: return@withContext PreviewLoadResult(
+                        errorKind = FontDownloadErrorKind.CORRUPT_FILE,
+                        errorMessage = AppLocaleManager.localized(
+                            "No valid TTF/OTF file was found inside this archive.",
+                            "Tidak ada file TTF/OTF valid di dalam arsip font ini.",
+                        ),
+                    )
+                val sourceExtracted = File(extractTempDir, preferred.fileName)
+                val destFile = if (preferred.fileName.endsWith(".otf", ignoreCase = true)) altOtfCacheFile else cacheFile
+                sourceExtracted.copyTo(destFile, overwrite = true)
+                extractTempDir.deleteRecursively()
+                destFile
+            } else {
+                if (!FontFileValidator.verifyFontFile(tempFile)) {
+                    runCatching { tempFile.delete() }
+                    return@withContext PreviewLoadResult(
+                        errorKind = FontDownloadErrorKind.CORRUPT_FILE,
+                        errorMessage = AppLocaleManager.localized(
+                            "Preview font file was invalid or corrupted",
+                            "File pratinjau font rusak atau bukan TTF/OTF valid",
+                        ),
+                    )
+                }
+                if (cacheFile.exists()) cacheFile.delete()
+                if (!tempFile.renameTo(cacheFile)) {
+                    tempFile.copyTo(cacheFile, overwrite = true)
+                    tempFile.delete()
+                }
+                cacheFile
             }
 
-            if (cacheFile.exists()) cacheFile.delete()
-            if (!tempFile.renameTo(cacheFile)) {
-                tempFile.copyTo(cacheFile, overwrite = true)
-                tempFile.delete()
-            }
-            cacheFile.setLastModified(System.currentTimeMillis())
+            finalTargetFile.setLastModified(System.currentTimeMillis())
             trimPreviewCacheLru(dir)
 
-            val tf = Typeface.createFromFile(cacheFile)
-            PreviewLoadResult(file = cacheFile, typeface = tf)
+            val tf = Typeface.createFromFile(finalTargetFile)
+            PreviewLoadResult(file = finalTargetFile, typeface = tf)
         } catch (t: Throwable) {
             runCatching { tempFile.delete() }
+            runCatching { extractTempDir.deleteRecursively() }
             val (kind, msg) = classifyError(t)
             PreviewLoadResult(errorKind = kind, errorMessage = msg)
         }
+    }
+
+    fun extractFontsFromArchiveFile(
+        archiveFile: File,
+        targetDir: File,
+    ): List<ExtractedArchiveFont> {
+        if (!archiveFile.exists() || !targetDir.exists() && !targetDir.mkdirs()) return emptyList()
+        val targetCanonical = targetDir.canonicalPath
+        val candidates = ArrayList<Triple<File, String, Pair<Int, String>>>()
+        var totalExtractedBytes = 0L
+
+        ZipInputStream(archiveFile.inputStream().buffered()).use { zis ->
+            var entry = zis.nextEntry
+            var idx = 0
+            while (entry != null) {
+                if (!entry.isDirectory) {
+                    val rawName = entry.name.replace('\\', '/')
+                    if (!rawName.contains("__MACOSX/") && !rawName.contains("..")) {
+                        val leafName = rawName.substringAfterLast('/')
+                        val ext = leafName.substringAfterLast('.', "").lowercase(Locale.US)
+                        if (ext == "ttf" || ext == "otf") {
+                            idx++
+                            val tempOut = File(targetDir, "_extract_${idx}.$ext")
+                            if (tempOut.canonicalPath.startsWith(targetCanonical)) {
+                                tempOut.outputStream().use { out ->
+                                    val buffer = ByteArray(16 * 1024)
+                                    while (true) {
+                                        val read = zis.read(buffer)
+                                        if (read == -1) break
+                                        totalExtractedBytes += read
+                                        if (totalExtractedBytes > FontFileValidator.MAX_FONT_SIZE_BYTES) {
+                                            runCatching { tempOut.delete() }
+                                            throw FontException(
+                                                FontDownloadErrorKind.CLIENT_ERROR,
+                                                AppLocaleManager.localized(
+                                                    "Extracted fonts exceed 20 MB limit.",
+                                                    "Ukuran ekstrak font melebihi batas 20 MB.",
+                                                ),
+                                            )
+                                        }
+                                        out.write(buffer, 0, read)
+                                    }
+                                }
+                                if (FontFileValidator.verifyFontFile(tempOut)) {
+                                    val weightAndStyle = MultiSourceFontParsers.inferWeightAndStyleFromFileName(leafName)
+                                    candidates += Triple(tempOut, leafName, weightAndStyle)
+                                } else {
+                                    runCatching { tempOut.delete() }
+                                }
+                            }
+                        }
+                    }
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+
+        if (candidates.isEmpty()) return emptyList()
+
+        // Prefer .ttf over .otf and canonical stems; emit unique (weight, style) filenames safely
+        val sortedCandidates = candidates.sortedWith(
+            compareBy<Triple<File, String, Pair<Int, String>>> { if (it.second.lowercase(Locale.US).endsWith(".ttf")) 0 else 1 }
+                .thenBy { it.third.first }
+                .thenBy { if (it.third.second == "normal") 0 else 1 }
+                .thenBy { it.second.length }
+        )
+
+        val usedSlots = HashSet<Pair<Int, String>>()
+        val kept = ArrayList<ExtractedArchiveFont>(sortedCandidates.size)
+        for ((tmpFile, origLeaf, weightAndStyle) in sortedCandidates) {
+            val (weight, style) = weightAndStyle
+            val ext = origLeaf.substringAfterLast('.', "ttf").lowercase(Locale.US)
+            if (!usedSlots.add(weight to style)) {
+                runCatching { tmpFile.delete() }
+                continue
+            }
+            val destName = FontsourceParser.buildVariantFileName("latin", weight, style, ext)
+            val destFile = File(targetDir, destName)
+            if (destFile.exists()) runCatching { destFile.delete() }
+            if (!tmpFile.renameTo(destFile)) {
+                tmpFile.copyTo(destFile, overwrite = true)
+                tmpFile.delete()
+            }
+            kept += ExtractedArchiveFont(
+                weight = weight,
+                style = style,
+                fileName = destName,
+                sizeBytes = destFile.length(),
+            )
+        }
+        return kept
     }
 
     private fun trimPreviewCacheLru(dir: File) {
@@ -360,6 +864,9 @@ object FontRepository {
         variants: List<SelectedTtfVariant>,
     ): EstimatedDownloadSize = withContext(Dispatchers.IO) {
         if (variants.isEmpty()) return@withContext EstimatedDownloadSize(0L, isExact = true)
+        if (variants.size == 1 && variants[0].isArchive && variants[0].estimatedBytes != null) {
+            return@withContext EstimatedDownloadSize(variants[0].estimatedBytes!!, isExact = false)
+        }
         val headClient = httpClient.newBuilder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(4, TimeUnit.SECONDS)
@@ -370,11 +877,14 @@ object FontRepository {
             variants.take(12).map { variant ->
                 async {
                     runCatching {
-                        val req = Request.Builder().url(variant.ttfUrl).head().build()
-                        headClient.newCall(req).execute().use { resp ->
+                        val reqBuilder = Request.Builder().url(variant.ttfUrl).head()
+                        variant.archiveReferer?.takeIf { it.isNotBlank() }?.let { ref ->
+                            reqBuilder.header("Referer", ref)
+                        }
+                        headClient.newCall(reqBuilder.build()).execute().use { resp ->
                             resp.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L }
                         }
-                    }.getOrNull()
+                    }.getOrNull() ?: variant.estimatedBytes
                 }
             }.awaitAll()
         }
@@ -386,7 +896,7 @@ object FontRepository {
                 sum += known
             } else {
                 allKnown = false
-                sum += 120_000L // realistic average TTF subset weight size (~120 KB)
+                sum += 120_000L
             }
         }
         EstimatedDownloadSize(totalBytes = sum, isExact = allKnown)
@@ -401,66 +911,16 @@ object FontRepository {
         downloadedOnly: Boolean,
         downloadedIds: Set<String>,
         sortOrder: FontSortOrder,
-    ): List<FontsourceListItem> {
-        val normalizedQuery = query.trim().lowercase(Locale.US)
-        val filtered = items.asSequence()
-            .filter { item ->
-                if (category != null && !item.category.equals(category, ignoreCase = true)) {
-                    return@filter false
-                }
-                if (subset != null && item.subsets.none { it.equals(subset, ignoreCase = true) }) {
-                    return@filter false
-                }
-                if (variableOnly && !item.variable) {
-                    return@filter false
-                }
-                if (downloadedOnly && item.id !in downloadedIds) {
-                    return@filter false
-                }
-                if (normalizedQuery.isNotEmpty()) {
-                    fuzzyMatches(item.family, item.id, normalizedQuery)
-                } else {
-                    true
-                }
-            }
-            .toList()
-
-        return when (sortOrder) {
-            FontSortOrder.ALPHABETICAL -> filtered.sortedBy { it.family.lowercase(Locale.US) }
-            FontSortOrder.NEWEST -> filtered.sortedWith(
-                compareByDescending<FontsourceListItem> { it.lastModified }
-                    .thenBy { it.family.lowercase(Locale.US) },
-            )
-            FontSortOrder.POPULAR -> filtered.sortedWith(
-                compareBy<FontsourceListItem> { it.popularityRank }
-                    .thenBy { it.family.lowercase(Locale.US) },
-            )
-        }
-    }
-
-    private fun fuzzyMatches(family: String, id: String, query: String): Boolean {
-        val famLower = family.lowercase(Locale.US)
-        val idLower = id.lowercase(Locale.US)
-        if (famLower.contains(query) || idLower.contains(query)) return true
-
-        // Token match for multi-word queries
-        val tokens = query.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (tokens.size > 1 && tokens.all { famLower.contains(it) || idLower.contains(it) }) {
-            return true
-        }
-
-        // Subsequence fuzzy match (e.g. "ppns" matches "Poppins")
-        if (query.length in 3..12 && !query.contains(' ')) {
-            var qIdx = 0
-            for (ch in famLower) {
-                if (ch == query[qIdx]) {
-                    qIdx++
-                    if (qIdx == query.length) return true
-                }
-            }
-        }
-        return false
-    }
+    ): List<FontsourceListItem> = FontsourceParser.filterAndSortCatalog(
+        items = items,
+        query = query,
+        category = category,
+        subset = subset,
+        variableOnly = variableOnly,
+        downloadedOnly = downloadedOnly,
+        downloadedIds = downloadedIds,
+        sortOrder = sortOrder,
+    )
 
     fun classifyError(t: Throwable?, explicitHttpCode: Int? = null): Pair<FontDownloadErrorKind, String> {
         if (t is FontException) return t.kind to t.message

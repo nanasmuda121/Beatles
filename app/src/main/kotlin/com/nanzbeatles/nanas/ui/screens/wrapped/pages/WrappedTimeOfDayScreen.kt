@@ -100,7 +100,7 @@ fun WrappedTimeOfDayScreen(
                             "${timeEmojis[peakTime]} $timeLabel Listener",
                             "${timeEmojis[peakTime]} Pendengar $timeLabel"
                         ),
-                        fontFamily = bbh_bartle,
+                        fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                         fontSize = 32.sp,
                         color = Color.White,
                         textAlign = TextAlign.Center,

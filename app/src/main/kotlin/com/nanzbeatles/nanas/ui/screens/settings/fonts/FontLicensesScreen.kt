@@ -85,8 +85,8 @@ fun FontLicensesScreen(
             ) {
                 Text(
                     text = AppLocaleManager.localized(
-                        "Open-source catalog powered by Fontsource (api.fontsource.org). User-imported font files remain the responsibility of the user.",
-                        "Katalog font open-source disediakan melalui Fontsource (api.fontsource.org). Lisensi font yang diimpor secara lokal menjadi tanggung jawab pengguna.",
+                        "Fonts catalog sourced from Google Fonts, DaFont, and Fontshare. Please verify commercial usage terms for DaFont items; user-imported font files remain the responsibility of the user.",
+                        "Katalog font bersumber dari Google Fonts, DaFont, dan Fontshare. Periksa ketentuan pemakaian komersial untuk font DaFont; file impor lokal menjadi tanggung jawab pengguna.",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

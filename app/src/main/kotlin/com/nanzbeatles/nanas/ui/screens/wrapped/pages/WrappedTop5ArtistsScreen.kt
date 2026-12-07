@@ -76,7 +76,7 @@ fun WrappedTop5ArtistsScreen(topArtists: List<Artist>, isVisible: Boolean) {
             ) {
                 Text(
                     text = stringResource(id = R.string.wrapped_top_5_artists_title),
-                    fontFamily = bbh_bartle,
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                     fontSize = 36.sp,
                     color = Color.White,
                     textAlign = TextAlign.Center
@@ -107,7 +107,7 @@ fun WrappedTop5ArtistsScreen(topArtists: List<Artist>, isVisible: Boolean) {
                             ) {
                                 Text(
                                     text = "#${index + 1}",
-                                    fontFamily = bbh_bartle,
+                                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                                     fontSize = 22.sp,
                                     color = Color.White.copy(alpha = if (index == 0) 1f else 0.8f),
                                     modifier = Modifier.width(42.dp)

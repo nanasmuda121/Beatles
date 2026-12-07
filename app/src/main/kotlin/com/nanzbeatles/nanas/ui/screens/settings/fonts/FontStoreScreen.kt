@@ -67,6 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -77,16 +79,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import coil3.compose.AsyncImage
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.font.BuiltInFontOption
 import com.nanzbeatles.nanas.font.CustomFontManager
+import com.nanzbeatles.nanas.font.DaFontBrowseFeed
 import com.nanzbeatles.nanas.font.DownloadedFontMetadata
 import com.nanzbeatles.nanas.font.EstimatedDownloadSize
 import com.nanzbeatles.nanas.font.FontDownloadState
 import com.nanzbeatles.nanas.font.FontRepository
 import com.nanzbeatles.nanas.font.FontRole
 import com.nanzbeatles.nanas.font.FontSortOrder
+import com.nanzbeatles.nanas.font.FontSourceProvider
 import com.nanzbeatles.nanas.font.FontsourceDetailResponse
 import com.nanzbeatles.nanas.font.FontsourceListItem
 import com.nanzbeatles.nanas.font.FontsourceParser
@@ -106,13 +111,19 @@ fun FontStoreScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var selectedProvider by rememberSaveable { mutableStateOf(FontSourceProvider.GOOGLE_FONTS) }
+    var daFontFeed by rememberSaveable { mutableStateOf(DaFontBrowseFeed.TOP) }
+    var daFontPage by rememberSaveable { mutableStateOf(1) }
+    var daFontHasMore by remember { mutableStateOf(false) }
+    var isLoadingMoreDaFont by remember { mutableStateOf(false) }
+
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var debouncedQuery by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSubset by rememberSaveable { mutableStateOf<String?>(null) }
     var variableOnly by rememberSaveable { mutableStateOf(false) }
     var downloadedOnly by rememberSaveable { mutableStateOf(false) }
-    var sortOrder by rememberSaveable { mutableStateOf(FontSortOrder.ALPHABETICAL) }
+    var sortOrder by rememberSaveable { mutableStateOf(FontSortOrder.POPULAR) }
     var showSortMenu by remember { mutableStateOf(false) }
 
     var isLoadingCatalog by remember { mutableStateOf(true) }
@@ -120,7 +131,7 @@ fun FontStoreScreen(
     var catalogItems by remember { mutableStateOf<List<FontsourceListItem>>(emptyList()) }
     var catalogUpdatedAtMs by remember { mutableStateOf(0L) }
     var isStaleFallback by remember { mutableStateOf(false) }
-    var googleFontsActive by remember { mutableStateOf(false) }
+    var googleFontsActive by remember { mutableStateOf(true) }
     var catalogErrorMessage by remember { mutableStateOf<String?>(null) }
 
     var selectedListItem by remember { mutableStateOf<FontsourceListItem?>(null) }
@@ -132,29 +143,68 @@ fun FontStoreScreen(
     fun loadCatalog(forceRefresh: Boolean) {
         scope.launch {
             if (forceRefresh) isRefreshing = true else isLoadingCatalog = true
-            val result = FontRepository.getCatalog(context, forceRefresh = forceRefresh)
+            if (selectedProvider == FontSourceProvider.DAFONT) {
+                daFontPage = 1
+            }
+            val result = FontRepository.getCatalog(
+                context = context,
+                forceRefresh = forceRefresh,
+                provider = selectedProvider,
+                daFontFeed = daFontFeed,
+                daFontQuery = if (selectedProvider == FontSourceProvider.DAFONT) debouncedQuery else "",
+                daFontPage = 1,
+            )
             catalogItems = result.items
             catalogUpdatedAtMs = result.updatedAtMs
             isStaleFallback = result.isStaleFallback
             googleFontsActive = result.googleFontsActive
             catalogErrorMessage = result.errorMessage
+            daFontHasMore = result.hasMorePages
             isLoadingCatalog = false
             isRefreshing = false
         }
     }
 
-    LaunchedEffect(Unit) {
-        loadCatalog(forceRefresh = false)
+    fun loadMoreDaFontPage() {
+        if (selectedProvider != FontSourceProvider.DAFONT || isLoadingMoreDaFont || !daFontHasMore) return
+        scope.launch {
+            isLoadingMoreDaFont = true
+            val nextPage = daFontPage + 1
+            val result = FontRepository.getCatalog(
+                context = context,
+                forceRefresh = false,
+                provider = FontSourceProvider.DAFONT,
+                daFontFeed = daFontFeed,
+                daFontQuery = debouncedQuery,
+                daFontPage = nextPage,
+            )
+            if (result.items.isNotEmpty()) {
+                val existingIds = catalogItems.map { it.id }.toHashSet()
+                catalogItems = catalogItems + result.items.filter { existingIds.add(it.id) }
+                daFontPage = nextPage
+            }
+            daFontHasMore = result.hasMorePages && result.items.isNotEmpty()
+            isLoadingMoreDaFont = false
+        }
     }
 
     LaunchedEffect(Unit) {
         snapshotFlow { searchQuery }
-            .debounce(250L)
+            .debounce(if (selectedProvider == FontSourceProvider.DAFONT) 450L else 250L)
             .collect { debouncedQuery = it }
+    }
+
+    LaunchedEffect(
+        selectedProvider,
+        daFontFeed,
+        if (selectedProvider == FontSourceProvider.DAFONT) debouncedQuery else "",
+    ) {
+        loadCatalog(forceRefresh = false)
     }
 
     val filteredFonts = remember(
         catalogItems,
+        selectedProvider,
         debouncedQuery,
         selectedCategory,
         selectedSubset,
@@ -163,12 +213,15 @@ fun FontStoreScreen(
         downloadedIds,
         sortOrder,
     ) {
+        val localQuery = if (selectedProvider == FontSourceProvider.DAFONT) "" else debouncedQuery
+        val catFilter = if (selectedProvider == FontSourceProvider.DAFONT) null else selectedCategory
+        val subFilter = if (selectedProvider == FontSourceProvider.GOOGLE_FONTS) selectedSubset else null
         FontRepository.filterAndSortCatalog(
             items = catalogItems,
-            query = debouncedQuery,
-            category = selectedCategory,
-            subset = selectedSubset,
-            variableOnly = variableOnly,
+            query = localQuery,
+            category = catFilter,
+            subset = subFilter,
+            variableOnly = variableOnly && selectedProvider != FontSourceProvider.DAFONT,
             downloadedOnly = downloadedOnly,
             downloadedIds = downloadedIds,
             sortOrder = sortOrder,
@@ -285,18 +338,57 @@ fun FontStoreScreen(
                 onDismiss = { CustomFontManager.clearDownloadStatus() },
             )
 
-            // Search bar (local fuzzy filter on cached catalog)
+            // Provider source switcher (Google Fonts • DaFont • Fontshare)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FontSourceProvider.entries.forEach { provider ->
+                    FilterChip(
+                        selected = selectedProvider == provider,
+                        onClick = {
+                            if (selectedProvider != provider) {
+                                catalogItems = emptyList()
+                                catalogErrorMessage = null
+                                selectedCategory = null
+                                selectedSubset = null
+                                selectedProvider = provider
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = AppLocaleManager.localized(provider.labelEn, provider.labelId),
+                                fontWeight = if (selectedProvider == provider) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        },
+                    )
+                }
+            }
+
+            // Search bar
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 singleLine = true,
                 placeholder = {
-                    Text(
-                        AppLocaleManager.localized(
-                            "Search 2000+ open-source fonts…",
-                            "Cari 2000+ font gratis…",
+                    val hintText = when (selectedProvider) {
+                        FontSourceProvider.GOOGLE_FONTS -> AppLocaleManager.localized(
+                            "Search 1900+ Google Fonts…",
+                            "Cari 1900+ Google Fonts…",
                         )
-                    )
+                        FontSourceProvider.DAFONT -> AppLocaleManager.localized(
+                            "Search DaFont online (e.g. script, retro, horror)…",
+                            "Cari di DaFont (misal: script, retro, calligraphy)…",
+                        )
+                        FontSourceProvider.FONTSHARE -> AppLocaleManager.localized(
+                            "Search 100+ Fontshare fonts…",
+                            "Cari font modern Fontshare…",
+                        )
+                    }
+                    Text(hintText)
                 },
                 leadingIcon = {
                     Icon(
@@ -317,72 +409,102 @@ fun FontStoreScreen(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
                     .testTag("font_store_search_input"),
             )
 
-            // Category & toggle filters
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val categories = listOf(
-                    null to AppLocaleManager.localized("All", "Semua"),
-                    "sans-serif" to "Sans Serif",
-                    "serif" to "Serif",
-                    "monospace" to "Monospace",
-                    "display" to "Display",
-                    "handwriting" to "Handwriting",
-                )
-                categories.forEach { (catKey, label) ->
+            // Provider-specific category / feed filter chips
+            if (selectedProvider == FontSourceProvider.DAFONT) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DaFontBrowseFeed.entries.forEach { feed ->
+                        FilterChip(
+                            selected = daFontFeed == feed && debouncedQuery.isBlank(),
+                            onClick = {
+                                daFontFeed = feed
+                                if (searchQuery.isNotBlank()) searchQuery = ""
+                            },
+                            label = {
+                                Text(AppLocaleManager.localized(feed.labelEn, feed.labelId))
+                            },
+                        )
+                    }
                     FilterChip(
-                        selected = selectedCategory == catKey,
-                        onClick = { selectedCategory = catKey },
-                        label = { Text(label) },
+                        selected = downloadedOnly,
+                        onClick = { downloadedOnly = !downloadedOnly },
+                        label = { Text(AppLocaleManager.localized("Downloaded", "Diunduh")) },
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val categories = listOf(
+                        null to AppLocaleManager.localized("All", "Semua"),
+                        "sans-serif" to "Sans Serif",
+                        "serif" to "Serif",
+                        "monospace" to "Monospace",
+                        "display" to "Display",
+                        "handwriting" to "Handwriting",
+                    )
+                    categories.forEach { (catKey, label) ->
+                        FilterChip(
+                            selected = selectedCategory == catKey,
+                            onClick = { selectedCategory = catKey },
+                            label = { Text(label) },
+                        )
+                    }
+
+                    FilterChip(
+                        selected = variableOnly,
+                        onClick = { variableOnly = !variableOnly },
+                        label = { Text("Variable") },
+                    )
+
+                    FilterChip(
+                        selected = downloadedOnly,
+                        onClick = { downloadedOnly = !downloadedOnly },
+                        label = {
+                            Text(AppLocaleManager.localized("Downloaded", "Diunduh"))
+                        },
                     )
                 }
 
-                FilterChip(
-                    selected = variableOnly,
-                    onClick = { variableOnly = !variableOnly },
-                    label = { Text("Variable") },
-                )
-
-                FilterChip(
-                    selected = downloadedOnly,
-                    onClick = { downloadedOnly = !downloadedOnly },
-                    label = {
-                        Text(AppLocaleManager.localized("Downloaded", "Diunduh"))
-                    },
-                )
-            }
-
-            // Subset filter row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val subsets = listOf(
-                    null to AppLocaleManager.localized("All scripts", "Semua aksara"),
-                    "latin" to "Latin",
-                    "latin-ext" to "Latin Ext",
-                    "cyrillic" to "Cyrillic",
-                    "greek" to "Greek",
-                    "vietnamese" to "Vietnamese",
-                    "arabic" to "Arabic",
-                )
-                subsets.forEach { (subKey, label) ->
-                    FilterChip(
-                        selected = selectedSubset == subKey,
-                        onClick = { selectedSubset = subKey },
-                        label = { Text(label) },
-                    )
+                // Subset filter row only applicable for Google Fonts
+                if (selectedProvider == FontSourceProvider.GOOGLE_FONTS) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val subsets = listOf(
+                            null to AppLocaleManager.localized("All scripts", "Semua aksara"),
+                            "latin" to "Latin",
+                            "latin-ext" to "Latin Ext",
+                            "cyrillic" to "Cyrillic",
+                            "greek" to "Greek",
+                            "vietnamese" to "Vietnamese",
+                            "arabic" to "Arabic",
+                        )
+                        subsets.forEach { (subKey, label) ->
+                            FilterChip(
+                                selected = selectedSubset == subKey,
+                                onClick = { selectedSubset = subKey },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -428,8 +550,8 @@ fun FontStoreScreen(
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = AppLocaleManager.localized(
-                                    "Fetching Fontsource catalog…",
-                                    "Memuat daftar font dari Fontsource…",
+                                    "Fetching ${selectedProvider.labelEn} catalog…",
+                                    "Memuat daftar font dari ${selectedProvider.labelId}…",
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -496,6 +618,36 @@ fun FontStoreScreen(
                                 isDownloaded = isDownloaded,
                                 onClick = { selectedListItem = item },
                             )
+                        }
+
+                        if (selectedProvider == FontSourceProvider.DAFONT && daFontHasMore) {
+                            item(key = "dafont_load_more") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { loadMoreDaFontPage() },
+                                        enabled = !isLoadingMoreDaFont,
+                                    ) {
+                                        if (isLoadingMoreDaFont) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                        }
+                                        Text(
+                                            AppLocaleManager.localized(
+                                                "Load More Fonts",
+                                                "Muat Lebih Banyak Font",
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -669,9 +821,15 @@ private fun FontCatalogListRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 val metaParts = buildList {
-                    if (item.category.isNotBlank()) add(item.category)
-                    add("${item.weights.size.coerceAtLeast(1)} bobot")
-                    if (item.variable) add("Variable")
+                    if (item.providerId == FontSourceProvider.DAFONT.id) {
+                        if (item.type.isNotBlank()) add(item.type) else if (item.category.isNotBlank()) add(item.category)
+                        item.archiveSizeLabel?.let { add(it) }
+                        item.designers.firstOrNull()?.let { add(it) }
+                    } else {
+                        if (item.category.isNotBlank()) add(item.category)
+                        add("${item.weights.size.coerceAtLeast(1)} bobot")
+                        if (item.variable) add("Variable")
+                    }
                     if (item.license.isNotBlank()) add(item.license)
                 }
                 Text(
@@ -741,7 +899,7 @@ private fun FontDetailBottomSheet(
         scope.launch {
             isLoadingDetail = true
             detailError = null
-            val res = FontRepository.getFontDetail(context, item.id)
+            val res = FontRepository.getFontDetail(context, item)
             res.onSuccess { d ->
                 detail = d
                 if (selectedWeights.isEmpty()) {
@@ -820,9 +978,11 @@ private fun FontDetailBottomSheet(
             )
 
             val infoLine = buildList {
+                add(FontSourceProvider.fromId(item.providerId).labelEn)
                 if (item.category.isNotBlank()) add(item.category)
                 if (item.license.isNotBlank()) add("Lisensi: ${item.license}")
                 detail?.resolvedAuthorText()?.let { add("Penulis: $it") }
+                    ?: item.designers.firstOrNull()?.let { add("Penulis: $it") }
             }.joinToString(" • ")
             Text(
                 text = infoLine,
@@ -855,7 +1015,7 @@ private fun FontDetailBottomSheet(
                 }
             }
 
-            // Live preview box (downloads ONLY small latin-400 TTF into LRU cache)
+            // Live preview box (downloads ONLY small TTF/archive preview into LRU cache)
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -866,10 +1026,28 @@ private fun FontDetailBottomSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = AppLocaleManager.localized("Live Font Preview (Latin 400)", "Pratinjau Langsung (Latin 400)"),
+                        text = AppLocaleManager.localized("Live Font Preview", "Pratinjau Langsung"),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+
+                    val bannerUrl = detail?.previewImageUrl ?: item.previewImageUrl
+                    if (!bannerUrl.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.White,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            AsyncImage(
+                                model = bannerUrl,
+                                contentDescription = item.family,
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
 
                     when {
                         isLoadingPreview -> {
@@ -879,7 +1057,7 @@ private fun FontDetailBottomSheet(
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                 Text(
-                                    text = AppLocaleManager.localized("Loading preview…", "Mengunduh pratinjau ringan…"),
+                                    text = AppLocaleManager.localized("Loading live preview…", "Mengunduh pratinjau ringan…"),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
@@ -913,6 +1091,18 @@ private fun FontDetailBottomSheet(
                                     Text(AppLocaleManager.localized("Retry", "Ulangi"))
                                 }
                             }
+                        }
+
+                        detail?.downloadArchiveUrl != null &&
+                            (detail?.archiveSizeBytesHint ?: 0L) > FontRepository.CELLULAR_WARNING_THRESHOLD_BYTES -> {
+                            Text(
+                                text = AppLocaleManager.localized(
+                                    "Live interactive text preview skipped because archive exceeds 5 MB. Tap Download below to install.",
+                                    "Pratinjau teks interaktif dilewati karena arsip > 5 MB. Ketuk Unduh di bawah untuk memasang.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
 
@@ -950,86 +1140,112 @@ private fun FontDetailBottomSheet(
                 val d = detail!!
                 HorizontalDivider()
 
-                // Weights selection
-                Text(
-                    text = AppLocaleManager.localized("Select Weights", "Pilih Ketebalan (Weight)"),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    d.weights.sorted().forEach { w ->
-                        val checked = w in selectedWeights
-                        FilterChip(
-                            selected = checked,
-                            onClick = {
-                                if (checked) {
-                                    if (selectedWeights.size > 1) selectedWeights.remove(w)
-                                } else {
-                                    selectedWeights.add(w)
-                                }
-                            },
-                            label = { Text("$w") },
-                        )
-                    }
-                }
-
-                // Italic option
-                if (d.styles.any { it.equals("italic", ignoreCase = true) }) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { includeItalic = !includeItalic }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                if (!d.downloadArchiveUrl.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = AppLocaleManager.localized("Include Italic style", "Sertakan gaya Miring (Italic)"),
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = AppLocaleManager.localized(
+                                "ZIP package (${d.archiveSizeLabel ?: "TTF/OTF"}) — All valid weights inside will be extracted & verified automatically.",
+                                "Paket arsip ZIP (${d.archiveSizeLabel ?: "TTF/OTF"}) — Semua varian bobot TTF/OTF di dalamnya akan diekstrak otomatis.",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(12.dp),
                         )
-                        Switch(checked = includeItalic, onCheckedChange = { includeItalic = it })
                     }
-                }
+                } else {
+                    // Weights selection
+                    Text(
+                        text = AppLocaleManager.localized("Select Weights", "Pilih Ketebalan (Weight)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        d.weights.sorted().forEach { w ->
+                            val checked = w in selectedWeights
+                            FilterChip(
+                                selected = checked,
+                                onClick = {
+                                    if (checked) {
+                                        if (selectedWeights.size > 1) selectedWeights.remove(w)
+                                    } else {
+                                        selectedWeights.add(w)
+                                    }
+                                },
+                                label = { Text("$w") },
+                            )
+                        }
+                    }
 
-                // Subsets selection
-                Text(
-                    text = AppLocaleManager.localized("Select Character Subsets", "Pilih Subset / Aksara"),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    d.subsets.forEach { sub ->
-                        val checked = sub in selectedSubsets
-                        FilterChip(
-                            selected = checked,
-                            onClick = {
-                                if (checked) {
-                                    if (selectedSubsets.size > 1) selectedSubsets.remove(sub)
-                                } else {
-                                    selectedSubsets.add(sub)
-                                }
-                            },
-                            label = { Text(sub) },
+                    // Italic option
+                    if (d.styles.any { it.equals("italic", ignoreCase = true) }) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { includeItalic = !includeItalic }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = AppLocaleManager.localized("Include Italic style", "Sertakan gaya Miring (Italic)"),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Switch(checked = includeItalic, onCheckedChange = { includeItalic = it })
+                        }
+                    }
+
+                    // Subsets selection (only shown if font offers multiple scripts)
+                    if (d.subsets.size > 1) {
+                        Text(
+                            text = AppLocaleManager.localized("Select Character Subsets", "Pilih Subset / Aksara"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                         )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            d.subsets.forEach { sub ->
+                                val checked = sub in selectedSubsets
+                                FilterChip(
+                                    selected = checked,
+                                    onClick = {
+                                        if (checked) {
+                                            if (selectedSubsets.size > 1) selectedSubsets.remove(sub)
+                                        } else {
+                                            selectedSubsets.add(sub)
+                                        }
+                                    },
+                                    label = { Text(sub) },
+                                )
+                            }
+                        }
                     }
                 }
 
                 // Estimated size
                 val estText = estimatedSize?.let { est ->
                     val prefix = if (est.isExact) "" else "~"
-                    AppLocaleManager.localized(
-                        "Estimated download (${currentVariants.size} TTF files): $prefix${CustomFontManager.formatBytes(est.totalBytes)}",
-                        "Perkiraan ukuran (${currentVariants.size} file TTF): $prefix${CustomFontManager.formatBytes(est.totalBytes)}",
-                    )
+                    if (!d.downloadArchiveUrl.isNullOrBlank()) {
+                        AppLocaleManager.localized(
+                            "Download size (ZIP archive): $prefix${CustomFontManager.formatBytes(est.totalBytes)}",
+                            "Perkiraan ukuran arsip: $prefix${CustomFontManager.formatBytes(est.totalBytes)}",
+                        )
+                    } else {
+                        AppLocaleManager.localized(
+                            "Estimated download (${currentVariants.size} TTF files): $prefix${CustomFontManager.formatBytes(est.totalBytes)}",
+                            "Perkiraan ukuran (${currentVariants.size} file TTF): $prefix${CustomFontManager.formatBytes(est.totalBytes)}",
+                        )
+                    }
                 } ?: AppLocaleManager.localized(
-                    "${currentVariants.size} TTF files selected",
-                    "${currentVariants.size} file TTF dipilih",
+                    "${currentVariants.size} font files selected",
+                    "${currentVariants.size} file font dipilih",
                 )
                 Text(
                     text = estText,

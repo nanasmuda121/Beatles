@@ -98,9 +98,9 @@ fun WrappedTotalAlbumsScreen(uniqueAlbumCount: Int, isVisible: Boolean) {
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
-                    fontFamily = bbh_bartle
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily
                 )
-                val textStyle = remember(uniqueAlbumCount, maxWidth) {
+                val textStyle = remember(uniqueAlbumCount, maxWidth, baseStyle) {
                     val finalText = uniqueAlbumCount.toString()
                     var style = baseStyle.copy(fontSize = 96.sp)
                     var textWidth = textMeasurer.measure(finalText, style).size.width
@@ -229,7 +229,7 @@ fun WrappedTopAlbumScreen(topAlbum: Album?, isVisible: Boolean) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = topAlbum?.album?.title ?: stringResource(id = R.string.wrapped_no_data),
-                        fontFamily = bbh_bartle,
+                        fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                         fontSize = 36.sp,
                         color = Color.White,
                         textAlign = TextAlign.Center,
@@ -294,7 +294,7 @@ fun WrappedTop5AlbumsScreen(topAlbums: List<Album>, isVisible: Boolean) {
             ) {
                 Text(
                     text = stringResource(id = R.string.wrapped_top_5_albums_title),
-                    fontFamily = bbh_bartle,
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                     fontSize = 36.sp,
                     color = Color.White,
                     textAlign = TextAlign.Center
@@ -325,7 +325,7 @@ fun WrappedTop5AlbumsScreen(topAlbums: List<Album>, isVisible: Boolean) {
                             ) {
                                 Text(
                                     text = "#${index + 1}",
-                                    fontFamily = bbh_bartle,
+                                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                                     fontSize = 22.sp,
                                     color = Color.White.copy(alpha = if (index == 0) 1f else 0.8f),
                                     modifier = Modifier.width(42.dp)

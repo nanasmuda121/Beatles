@@ -292,4 +292,124 @@ class FontsourceParserTest {
         )
         assertEquals(listOf("inter", "poppins"), downloadedPopular.map { it.id })
     }
+
+    @Test
+    fun googleMetadataAndCss2Parser_extractsNonIconFontsAndDirectTtfUrls() {
+        val metaRaw = """
+            )]}'
+            {
+              "familyMetadataList": [
+                {
+                  "family": "Roboto",
+                  "category": "Sans Serif",
+                  "subsets": ["latin", "latin-ext"],
+                  "fonts": {"400": {}, "400i": {}, "700": {}},
+                  "axes": [{"tag": "wght"}],
+                  "designers": ["Christian Robertson"],
+                  "lastModified": "2025-09-08",
+                  "popularity": 1
+                },
+                {
+                  "family": "Material Symbols Outlined",
+                  "category": "Icons",
+                  "subsets": ["latin"],
+                  "fonts": {"400": {}}
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val catalog = MultiSourceFontParsers.parseGoogleMetadataCatalog(metaRaw)
+        assertEquals(1, catalog.size)
+        val roboto = catalog[0]
+        assertEquals("gf-roboto", roboto.id)
+        assertEquals("sans-serif", roboto.category)
+        assertTrue(roboto.variable)
+        assertEquals(listOf(400, 700), roboto.weights)
+        assertEquals(listOf("normal", "italic"), roboto.styles)
+
+        val cssUrl = MultiSourceFontParsers.buildGoogleCss2Url(roboto.family, roboto.rawVariantKeys)
+        assertTrue(cssUrl.contains("ital,wght@0,400;0,700;1,400"))
+
+        val cssResponse = """
+            @font-face {
+              font-family: 'Roboto';
+              font-style: italic;
+              font-weight: 400;
+              src: url(https://fonts.gstatic.com/s/roboto/v49/KFOKCnqEu92Fr1Mu53ZEC9_Vu3r1gIhOszmOClHrs6ljXfMMLoHQiA8.ttf) format('truetype');
+            }
+            @font-face {
+              font-family: 'Roboto';
+              font-style: normal;
+              font-weight: 700;
+              src: url(https://fonts.gstatic.com/s/roboto/v49/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3yUBA.ttf) format('truetype');
+            }
+        """.trimIndent()
+
+        val detail = FontsourceDetailResponse(
+            id = roboto.id,
+            family = roboto.family,
+            subsets = roboto.subsets,
+            weights = roboto.weights,
+            styles = roboto.styles,
+            providerId = FontSourceProvider.GOOGLE_FONTS.id,
+            variants = MultiSourceFontParsers.parseGoogleCss2Variants(cssResponse, roboto.subsets),
+        )
+        val selected = FontsourceParser.selectTtfVariants(
+            detail = detail,
+            requestedWeights = listOf(700),
+            includeItalic = false,
+            requestedSubsets = listOf("latin", "latin-ext"),
+        )
+        assertEquals(1, selected.size)
+        assertTrue(selected[0].ttfUrl.startsWith("https://fonts.gstatic.com/"))
+        assertTrue(selected[0].ttfUrl.endsWith(".ttf"))
+    }
+
+    @Test
+    fun fontshareAndDaFontParsers_parseCardsAndInferArchiveWeights() {
+        val fsJson = """
+            {
+              "fonts": [
+                {
+                  "slug": "satoshi",
+                  "name": "Satoshi",
+                  "category": "Sans",
+                  "designers": [{"name": "Deni Anggara"}],
+                  "styles": [{"weight": {"number": 400}, "is_italic": false}, {"weight": {"number": 700}, "is_italic": true}],
+                  "is_top": true,
+                  "inserted_at": "2023-08-01T00:00:00Z"
+                }
+              ]
+            }
+        """.trimIndent()
+        val fsItems = MultiSourceFontParsers.parseFontshareCatalog(fsJson)
+        assertEquals(1, fsItems.size)
+        assertEquals("fs-satoshi", fsItems[0].id)
+        assertEquals("https://api.fontshare.com/v2/fonts/download/satoshi", fsItems[0].downloadArchiveUrl)
+
+        val dafontHtml = """
+            <div class="lv1left dfbg">1. <a href="cream_cake.font">Cream Cake</a> by <a href="profile.php">Ef Studio</a></div>
+            <div class="lv1right dfbg"><a href="theme.php?cat=603">Script</a> &gt; <a href="theme.php?cat=603">Handwritten</a></div>
+            <div class="dlbox"><a class="dl" title="252 KB" href="//dl.dafont.com/dl/?f=cream_cake">Download</a><a href="faq.php#copyright">Free for personal use</a></div>
+            <div style="background-image:url(/img/preview/c/r/cream_cake0.png)"></div>
+
+            <div class="lv1left dfbg">Cream Script &agrave; by <a href="profile.php">Test Author</a></div>
+            <div class="lv1right dfbg">Script &gt; <a href="theme.php?cat=601">Calligraphy</a></div>
+            <div class="dlbox"><a class="dl" title="1.5 MB" href="https://dl.dafont.com/dl/?f=cream_script">Download</a><a href="faq.php#copyright">100% Free</a></div>
+        """.trimIndent()
+        val dfItems = MultiSourceFontParsers.parseDaFontHtml(dafontHtml)
+        assertEquals(2, dfItems.size)
+        assertEquals("df-cream_cake", dfItems[0].id)
+        assertEquals("Cream Cake", dfItems[0].family)
+        assertEquals("Ef Studio", dfItems[0].designers.first())
+        assertEquals("252 KB", dfItems[0].archiveSizeLabel)
+        assertEquals("https://www.dafont.com/img/preview/c/r/cream_cake0.png", dfItems[0].previewImageUrl)
+        assertEquals("https://dl.dafont.com/dl/?f=cream_cake", dfItems[0].downloadArchiveUrl)
+
+        assertEquals("df-cream_script", dfItems[1].id)
+        assertTrue(dfItems[1].family.startsWith("Cream Script"))
+        assertEquals(700 to "italic", MultiSourceFontParsers.inferWeightAndStyleFromFileName("Satoshi-BoldItalic.otf"))
+        assertEquals(500 to "normal", MultiSourceFontParsers.inferWeightAndStyleFromFileName("Poppins-Medium.ttf"))
+    }
 }

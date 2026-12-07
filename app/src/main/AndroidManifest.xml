@@ -256,9 +256,9 @@
             android:name="${applicationId}.MainActivityAliasGold"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_preset_gold"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_launcher_preset_gold"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -270,9 +270,9 @@
             android:name="${applicationId}.MainActivityAliasBlue"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_preset_blue"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_launcher_preset_blue"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -284,9 +284,9 @@
             android:name="${applicationId}.MainActivityAliasEmerald"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_preset_emerald"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_launcher_preset_emerald"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -298,9 +298,9 @@
             android:name="${applicationId}.MainActivityAliasRose"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_preset_rose"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_launcher_preset_rose"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -312,9 +312,9 @@
             android:name="${applicationId}.MainActivityAliasViolet"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_preset_violet"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_launcher_preset_violet"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -326,9 +326,9 @@
             android:name="${applicationId}.MainActivityAliasCyan"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_preset_cyan"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_launcher_preset_cyan"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -340,9 +340,9 @@
             android:name="${applicationId}.MainActivityAliasOrange"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_preset_orange"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_launcher_preset_orange"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -354,9 +354,9 @@
             android:name="${applicationId}.MainActivityAliasCrimson"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_preset_crimson"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_launcher_preset_crimson"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -368,9 +368,9 @@
             android:name="${applicationId}.MainActivityAliasPink"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_preset_pink"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_launcher_preset_pink"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -382,9 +382,9 @@
             android:name="${applicationId}.MainActivityAliasLight"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_preset_light"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:roundIcon="@drawable/ic_launcher_preset_light"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -460,6 +460,14 @@
         <receiver
             android:name=".listentogether.ListenTogetherActionReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".utils.AppUpdateIconRecoveryReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".notifications.NewReleaseNotificationReceiver"

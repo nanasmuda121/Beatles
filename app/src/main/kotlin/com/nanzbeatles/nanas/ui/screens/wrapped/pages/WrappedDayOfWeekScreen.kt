@@ -77,7 +77,7 @@ fun WrappedDayOfWeekScreen(
             ) {
                 Text(
                     text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Your Music Week", "Pekan Musik Anda"),
-                    fontFamily = bbh_bartle,
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                     fontSize = 36.sp,
                     color = Color.White,
                     textAlign = TextAlign.Center

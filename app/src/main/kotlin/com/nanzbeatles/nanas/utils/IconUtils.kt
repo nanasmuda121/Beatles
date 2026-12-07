@@ -14,6 +14,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
@@ -198,7 +200,7 @@ object IconUtils {
             val shortcut = ShortcutInfoCompat.Builder(context, CUSTOM_HOME_SHORTCUT_ID)
                 .setShortLabel(label)
                 .setLongLabel(label)
-                .setIcon(IconCompat.createWithAdaptiveBitmap(iconBitmap))
+                .setIcon(IconCompat.createWithBitmap(iconBitmap))
                 .setIntent(launchIntent)
                 .build()
 
@@ -221,7 +223,8 @@ object IconUtils {
 
     fun updateCustomHomeShortcutIfPresent(context: Context, bitmap: Bitmap? = null) {
         runCatching {
-            val bmp = bitmap ?: loadCustomOrTintedLauncherBitmap(context, Color(0xFF1E90FF)) ?: return
+            val rawBmp = bitmap ?: loadCustomOrTintedLauncherBitmap(context, Color(0xFF1E90FF)) ?: return
+            val circularBmp = createCircularLauncherBitmap(rawBmp, 432)
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_MAIN
                 addCategory(Intent.CATEGORY_LAUNCHER)
@@ -231,7 +234,7 @@ object IconUtils {
             val shortcut = ShortcutInfoCompat.Builder(context, CUSTOM_HOME_SHORTCUT_ID)
                 .setShortLabel(label)
                 .setLongLabel(label)
-                .setIcon(IconCompat.createWithAdaptiveBitmap(bmp))
+                .setIcon(IconCompat.createWithBitmap(circularBmp))
                 .setIntent(launchIntent)
                 .build()
             ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
@@ -239,27 +242,44 @@ object IconUtils {
         }
     }
 
+    private fun createCircularLauncherBitmap(source: Bitmap, sizePx: Int): Bitmap {
+        val scaled = if (source.width == sizePx && source.height == sizePx) {
+            source
+        } else {
+            Bitmap.createScaledBitmap(source, sizePx, sizePx, true)
+        }
+        val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val radius = sizePx / 2f
+        canvas.drawCircle(radius, radius, radius, paint)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        canvas.drawBitmap(scaled, 0f, 0f, paint)
+        return output
+    }
+
     private fun loadCustomOrTintedLauncherBitmap(context: Context, accentColor: Color): Bitmap? {
         val file = customIconFile(context)
         if (file.exists()) {
             BitmapFactory.decodeFile(file.absolutePath)?.let { raw ->
-                return Bitmap.createScaledBitmap(raw, 432, 432, true)
+                return createCircularLauncherBitmap(raw, 432)
             }
         }
-        // Fallback: render adaptive bitmap with accentColor background + contrast-safe Beatles logo
+        // Fallback: render circular badge bitmap with accentColor background + contrast-safe Beatles logo
         val sizePx = 432
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
+        val radius = sizePx / 2f
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentColor.toArgb()
         }
-        canvas.drawRect(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), bgPaint)
+        canvas.drawCircle(radius, radius, radius, bgPaint)
 
         val rawLogo = ContextCompat.getDrawable(context, R.drawable.app_logo) ?: return bmp
         val wrapped = DrawableCompat.wrap(rawLogo.mutate())
         val fgColor = resolveReadableLogoColor(Color.White, accentColor)
         DrawableCompat.setTint(wrapped, fgColor.toArgb())
-        val logoSize = (sizePx * 0.52f).toInt()
+        val logoSize = (sizePx * 0.56f).toInt()
         val offset = (sizePx - logoSize) / 2f
         val logoBmp = wrapped.toBitmap(logoSize, logoSize, Bitmap.Config.ARGB_8888)
         canvas.drawBitmap(logoBmp, offset, offset, null)
@@ -305,6 +325,45 @@ object IconUtils {
             }
         }
         return bestAlias
+    }
+
+    /**
+     * Recovers cleanly back to [LauncherIconAlias.DEFAULT] only if neither [DEFAULT] nor [STATIC]
+     * is currently active (e.g. when upgrading from a build that activated a preset alias).
+     * Never touches PackageManager when standard icons are already active.
+     */
+    fun recoverLauncherAliasIfPresetActive(context: Context) {
+        runCatching {
+            val pm = context.packageManager
+            val pkg = context.packageName
+            val defaultComp = ComponentName(pkg, "$pkg.${LauncherIconAlias.DEFAULT.classNameSuffix}")
+            val staticComp = ComponentName(pkg, "$pkg.${LauncherIconAlias.STATIC.classNameSuffix}")
+            val defState = pm.getComponentEnabledSetting(defaultComp)
+            val statState = pm.getComponentEnabledSetting(staticComp)
+            val isDefaultActive = defState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                defState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            val isStaticActive = statState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+
+            if (isDefaultActive || isStaticActive) {
+                return
+            }
+
+            // Enable standard round launcher icon first, then disable preset aliases
+            pm.setComponentEnabledSetting(
+                defaultComp,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            for (alias in LauncherIconAlias.entries) {
+                if (alias == LauncherIconAlias.DEFAULT) continue
+                val comp = ComponentName(pkg, "$pkg.${alias.classNameSuffix}")
+                pm.setComponentEnabledSetting(
+                    comp,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+        }
     }
 
     /**
@@ -368,6 +427,19 @@ object IconUtils {
             context,
             if (enabled) LauncherIconAlias.DEFAULT else LauncherIconAlias.STATIC
         )
+    }
+
+    /**
+     * Ensures any legacy custom-color alias from earlier builds safely restores back to
+     * the standard circular adaptive/static launcher icon when auto-sync is off.
+     */
+    fun scheduleRestoreSimpleAliasIfNeeded(context: Context, dynamicIconEnabled: Boolean) {
+        val target = if (dynamicIconEnabled) LauncherIconAlias.DEFAULT else LauncherIconAlias.STATIC
+        if (!isLauncherIconAliasActive(context, LauncherIconAlias.DEFAULT) &&
+            !isLauncherIconAliasActive(context, LauncherIconAlias.STATIC)
+        ) {
+            scheduleLauncherIconAlias(context, target)
+        }
     }
 
     fun flushPendingLauncherIcon(context: Context) {
@@ -446,7 +518,9 @@ object IconUtils {
         customIconUri: String,
     ): Bitmap? = runCatching {
         if (customIconUri.isNotBlank() && customIconFile(context).exists()) {
-            BitmapFactory.decodeFile(customIconFile(context).absolutePath)
+            BitmapFactory.decodeFile(customIconFile(context).absolutePath)?.let { raw ->
+                createCircularLauncherBitmap(raw, 432)
+            }
         } else {
             loadCustomOrTintedLauncherBitmap(context, primaryColor)
         }

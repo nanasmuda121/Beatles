@@ -74,7 +74,7 @@ fun WrappedRepeatOffenderScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("\uD83D\uDD01 On Repeat", "\uD83D\uDD01 Diputar Berulang"),
-                        fontFamily = bbh_bartle,
+                        fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                         fontSize = 32.sp,
                         color = Color.White,
                         textAlign = TextAlign.Center
@@ -118,7 +118,7 @@ fun WrappedRepeatOffenderScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = repeatOffenderSong?.title ?: stringResource(R.string.wrapped_no_data),
-                        fontFamily = bbh_bartle,
+                        fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                         fontSize = 28.sp,
                         color = Color.White,
                         textAlign = TextAlign.Center,

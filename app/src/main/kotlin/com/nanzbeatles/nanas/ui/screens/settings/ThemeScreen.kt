@@ -20,9 +20,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -119,7 +116,6 @@ import com.nanzbeatles.nanas.constants.DarkModeKey
 import com.nanzbeatles.nanas.constants.DynamicIslandTheme
 import com.nanzbeatles.nanas.constants.DynamicIslandThemeKey
 import com.nanzbeatles.nanas.constants.DynamicThemeKey
-import com.nanzbeatles.nanas.constants.EnableDynamicIconKey
 import com.nanzbeatles.nanas.constants.LiquidGlassApplyNavBarKey
 import com.nanzbeatles.nanas.constants.LiquidGlassApplyPlayerKey
 import com.nanzbeatles.nanas.constants.LiquidGlassEffectKey
@@ -130,6 +126,7 @@ import com.nanzbeatles.nanas.constants.PureBlackMiniPlayerKey
 import com.nanzbeatles.nanas.constants.SelectedThemeColorKey
 import com.nanzbeatles.nanas.constants.SoftLightModeKey
 import com.nanzbeatles.nanas.constants.SyncHomeLauncherIconKey
+import com.nanzbeatles.nanas.constants.ActiveLauncherIconAliasKey
 import com.nanzbeatles.nanas.constants.ThemePaletteStyle
 import com.nanzbeatles.nanas.constants.ThemePaletteStyleKey
 import com.nanzbeatles.nanas.constants.UseMaterialYouKey
@@ -211,21 +208,9 @@ fun ThemeScreen(
         CustomLogoColorKey,
         DefaultThemeColor.toArgb()
     )
-    val (enableDynamicIcon, onEnableDynamicIconChange) = rememberPreference(
-        EnableDynamicIconKey,
-        defaultValue = false
-    )
     val (customAppIconUri, onCustomAppIconUriChange) = rememberPreference(
         CustomAppIconUriKey,
         defaultValue = ""
-    )
-    val (syncHomeLauncherIcon, onSyncHomeLauncherIconChange) = rememberPreference(
-        SyncHomeLauncherIconKey,
-        defaultValue = false
-    )
-    val (activeLauncherIconAliasName, onActiveLauncherIconAliasChange) = rememberPreference(
-        ActiveLauncherIconAliasKey,
-        defaultValue = LauncherIconAlias.DEFAULT.name
     )
     val (softLightMode, _) = rememberPreference(
         SoftLightModeKey,
@@ -248,9 +233,6 @@ fun ThemeScreen(
                 if (savedUri != null) {
                     onCustomAppIconUriChange(savedUri)
                     onLogoColorModeChange(LogoColorMode.CUSTOM_IMAGE)
-                    (context as? Activity)?.let { act ->
-                        IconUtils.updateRecentsTaskDescription(act, selectedSeedColor, savedUri)
-                    }
                     Toast.makeText(
                         context,
                         AppLocaleManager.localized(
@@ -364,7 +346,6 @@ fun ThemeScreen(
                 prefs[SyncHomeLauncherIconKey] = false
                 prefs[ActiveLauncherIconAliasKey] = LauncherIconAlias.DEFAULT.name
             }
-            IconUtils.scheduleLauncherIconAlias(context, LauncherIconAlias.DEFAULT)
             Toast.makeText(
                 context,
                 AppLocaleManager.localized(
@@ -521,6 +502,25 @@ fun ThemeScreen(
                         thumbnailUrl = mediaMetadata?.thumbnailUrl,
                     )
 
+                    BlackWhiteThemeSelectorCard(
+                        darkMode = darkMode,
+                        isDarkSelected = isDarkSelected,
+                        isSoftLightSelected = !isDarkSelected && softLightMode,
+                        pureBlack = pureBlack,
+                        onPureBlackChange = { enabled ->
+                            onPureBlackChange(enabled)
+                        },
+                        onSelectBlack = selectBlackTheme,
+                        onSelectSoftLight = selectSoftLightTheme,
+                        onSelectWhite = selectWhiteTheme,
+                        onSelectSystem = selectSystemTheme,
+                    )
+
+                    VisualStyleSelectorCard(
+                        selectedStyle = visualStyle,
+                        onSelectStyle = selectVisualStyle
+                    )
+
                     ThemeSeedColorCustomizationCard(
                         selectedSeedColor = selectedSeedColor,
                         onSelectSeedColor = { color ->
@@ -537,6 +537,18 @@ fun ThemeScreen(
                         },
                     )
 
+                    DynamicAlbumThemeCard(
+                        dynamicTheme = dynamicTheme,
+                        onDynamicThemeChange = { enabled ->
+                            onDynamicThemeChange(enabled)
+                            if (enabled && useMaterialYou) onUseMaterialYouChange(false)
+                        },
+                        songTitle = mediaMetadata?.title,
+                        songArtist = mediaMetadata?.artists?.joinToString { it.name },
+                        thumbnailUrl = mediaMetadata?.thumbnailUrl,
+                        extractedColor = extractedAlbumColor
+                    )
+
                     LogoColorCustomizationCard(
                         logoColorMode = logoColorMode,
                         onLogoColorModeChange = { mode ->
@@ -551,62 +563,6 @@ fun ThemeScreen(
                         customIconUri = customAppIconUri,
                         onPickCustomIconClick = launchPickCustomIcon,
                         onClearCustomIconClick = clearCustomIcon,
-                        onPinCustomIconToHomeClick = {
-                            val accent = if (logoColorMode == LogoColorMode.CUSTOM) customLogoColor else effectivePreviewColor
-                            IconUtils.pinCustomImageToHomeScreen(context, accentColor = accent)
-                        },
-                        syncHomeLauncherIcon = syncHomeLauncherIcon,
-                        onSyncHomeLauncherIconChange = onSyncHomeLauncherIconChange,
-                        activeLauncherIconAliasName = activeLauncherIconAliasName,
-                        onSelectLauncherIconAlias = { alias ->
-                            onSyncHomeLauncherIconChange(false)
-                            onActiveLauncherIconAliasChange(alias.name)
-                            IconUtils.scheduleLauncherIconAlias(context, alias)
-                            Toast.makeText(
-                                context,
-                                AppLocaleManager.localized(
-                                    "Home Screen icon (${alias.titleEn}) will update when you leave the app",
-                                    "Icon Home Screen (${alias.titleId}) akan diterapkan saat keluar dari aplikasi"
-                                ),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        },
-                        enableDynamicIcon = enableDynamicIcon,
-                        onEnableDynamicIconChange = { enabled ->
-                            onEnableDynamicIconChange(enabled)
-                            IconUtils.scheduleIcon(context, enabled)
-                        }
-                    )
-
-                    VisualStyleSelectorCard(
-                        selectedStyle = visualStyle,
-                        onSelectStyle = selectVisualStyle
-                    )
-
-                    BlackWhiteThemeSelectorCard(
-                        darkMode = darkMode,
-                        isDarkSelected = isDarkSelected,
-                        isSoftLightSelected = !isDarkSelected && softLightMode,
-                        pureBlack = pureBlack,
-                        onPureBlackChange = { enabled ->
-                            onPureBlackChange(enabled)
-                        },
-                        onSelectBlack = selectBlackTheme,
-                        onSelectSoftLight = selectSoftLightTheme,
-                        onSelectWhite = selectWhiteTheme,
-                        onSelectSystem = selectSystemTheme,
-                    )
-
-                    DynamicAlbumThemeCard(
-                        dynamicTheme = dynamicTheme,
-                        onDynamicThemeChange = { enabled ->
-                            onDynamicThemeChange(enabled)
-                            if (enabled && useMaterialYou) onUseMaterialYouChange(false)
-                        },
-                        songTitle = mediaMetadata?.title,
-                        songArtist = mediaMetadata?.artists?.joinToString { it.name },
-                        thumbnailUrl = mediaMetadata?.thumbnailUrl,
-                        extractedColor = extractedAlbumColor
                     )
                 }
             }
@@ -660,7 +616,28 @@ fun ThemeScreen(
                     }
                 }
 
-                // 1. KOSTUMISASI WARNA TEMA (SEED COLOR + MATERIAL YOU + PALETTE STYLE + HSV/HEX)
+                // 1. MODE TEMA DASAR: HITAM / AMOLED / CERAH LEMBUT / PUTIH / SISTEM
+                BlackWhiteThemeSelectorCard(
+                    darkMode = darkMode,
+                    isDarkSelected = isDarkSelected,
+                    isSoftLightSelected = !isDarkSelected && softLightMode,
+                    pureBlack = pureBlack,
+                    onPureBlackChange = { enabled ->
+                        onPureBlackChange(enabled)
+                    },
+                    onSelectBlack = selectBlackTheme,
+                    onSelectSoftLight = selectSoftLightTheme,
+                    onSelectWhite = selectWhiteTheme,
+                    onSelectSystem = selectSystemTheme,
+                )
+
+                // 2. GAYA TEMA VISUAL: 1. LIQUID GLASS / 2. EDITORIAL
+                VisualStyleSelectorCard(
+                    selectedStyle = visualStyle,
+                    onSelectStyle = selectVisualStyle
+                )
+
+                // 3. KOSTUMISASI WARNA TEMA (SEED COLOR + MATERIAL YOU + PALETTE STYLE + HSV/HEX)
                 ThemeSeedColorCustomizationCard(
                     selectedSeedColor = selectedSeedColor,
                     onSelectSeedColor = { color ->
@@ -677,7 +654,20 @@ fun ThemeScreen(
                     },
                 )
 
-                // 2. KOSTUMISASI WARNA LOGO BEATLES & GAMBAR ICON KUSTOM + HOME LAUNCHER ICON
+                // 4. WARNA COVER LAGU OTOMATIS
+                DynamicAlbumThemeCard(
+                    dynamicTheme = dynamicTheme,
+                    onDynamicThemeChange = { enabled ->
+                        onDynamicThemeChange(enabled)
+                        if (enabled && useMaterialYou) onUseMaterialYouChange(false)
+                    },
+                    songTitle = mediaMetadata?.title,
+                    songArtist = mediaMetadata?.artists?.joinToString { it.name },
+                    thumbnailUrl = mediaMetadata?.thumbnailUrl,
+                    extractedColor = extractedAlbumColor
+                )
+
+                // 5. LOGO BEATLES DALAM APLIKASI (IKUTI TEMA / WARNA KUSTOM / GAMBAR KUSTOM BULAT)
                 LogoColorCustomizationCard(
                     logoColorMode = logoColorMode,
                     onLogoColorModeChange = { mode ->
@@ -692,65 +682,6 @@ fun ThemeScreen(
                     customIconUri = customAppIconUri,
                     onPickCustomIconClick = launchPickCustomIcon,
                     onClearCustomIconClick = clearCustomIcon,
-                    onPinCustomIconToHomeClick = {
-                        val accent = if (logoColorMode == LogoColorMode.CUSTOM) customLogoColor else effectivePreviewColor
-                        IconUtils.pinCustomImageToHomeScreen(context, accentColor = accent)
-                    },
-                    syncHomeLauncherIcon = syncHomeLauncherIcon,
-                    onSyncHomeLauncherIconChange = onSyncHomeLauncherIconChange,
-                    activeLauncherIconAliasName = activeLauncherIconAliasName,
-                    onSelectLauncherIconAlias = { alias ->
-                        onSyncHomeLauncherIconChange(false)
-                        onActiveLauncherIconAliasChange(alias.name)
-                        IconUtils.scheduleLauncherIconAlias(context, alias)
-                        Toast.makeText(
-                            context,
-                            AppLocaleManager.localized(
-                                "Home Screen icon (${alias.titleEn}) will update when you leave the app",
-                                "Icon Home Screen (${alias.titleId}) akan diterapkan saat keluar dari aplikasi"
-                            ),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    enableDynamicIcon = enableDynamicIcon,
-                    onEnableDynamicIconChange = { enabled ->
-                        onEnableDynamicIconChange(enabled)
-                        IconUtils.scheduleIcon(context, enabled)
-                    }
-                )
-
-                // 3. WARNA COVER LAGU OTOMATIS
-                DynamicAlbumThemeCard(
-                    dynamicTheme = dynamicTheme,
-                    onDynamicThemeChange = { enabled ->
-                        onDynamicThemeChange(enabled)
-                        if (enabled && useMaterialYou) onUseMaterialYouChange(false)
-                    },
-                    songTitle = mediaMetadata?.title,
-                    songArtist = mediaMetadata?.artists?.joinToString { it.name },
-                    thumbnailUrl = mediaMetadata?.thumbnailUrl,
-                    extractedColor = extractedAlbumColor
-                )
-
-                // 4. MODE TEMA DASAR: HITAM / AMOLED / CERAH LEMBUT / PUTIH / SISTEM
-                BlackWhiteThemeSelectorCard(
-                    darkMode = darkMode,
-                    isDarkSelected = isDarkSelected,
-                    isSoftLightSelected = !isDarkSelected && softLightMode,
-                    pureBlack = pureBlack,
-                    onPureBlackChange = { enabled ->
-                        onPureBlackChange(enabled)
-                    },
-                    onSelectBlack = selectBlackTheme,
-                    onSelectSoftLight = selectSoftLightTheme,
-                    onSelectWhite = selectWhiteTheme,
-                    onSelectSystem = selectSystemTheme,
-                )
-
-                // 5. GAYA TEMA VISUAL: 1. LIQUID GLASS / 2. EDITORIAL
-                VisualStyleSelectorCard(
-                    selectedStyle = visualStyle,
-                    onSelectStyle = selectVisualStyle
                 )
 
                 // 6. WIDGET LAYAR UTAMA: VERSI LIQUID GLASS (4x2 & 4x1 PILL)
@@ -1168,8 +1099,8 @@ private fun ThemeSeedColorCustomizationCard(
 }
 
 /**
- * Card for customizing the Beatles Logo color separately or following the theme color,
- * plus Android 13+ themed launcher icon toggle and OS limitation explanation.
+ * Compact card for customizing the Beatles Logo inside the app (follow theme, custom color,
+ * or circular custom image), keeping launcher icon management simple & single-source in Appearance settings.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1181,13 +1112,6 @@ private fun LogoColorCustomizationCard(
     customIconUri: String,
     onPickCustomIconClick: () -> Unit,
     onClearCustomIconClick: () -> Unit,
-    onPinCustomIconToHomeClick: () -> Unit,
-    syncHomeLauncherIcon: Boolean,
-    onSyncHomeLauncherIconChange: (Boolean) -> Unit,
-    activeLauncherIconAliasName: String,
-    onSelectLauncherIconAlias: (LauncherIconAlias) -> Unit,
-    enableDynamicIcon: Boolean,
-    onEnableDynamicIconChange: (Boolean) -> Unit,
 ) {
     val extendedColors = LocalExtendedThemeColors.current
     var showCustomLogoHsv by remember { mutableStateOf(false) }
@@ -1198,52 +1122,47 @@ private fun LogoColorCustomizationCard(
             .frostedGlassSurface(shape = RoundedCornerShape(24.dp))
             .padding(20.dp)
             .testTag("logo_color_customization_card"),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = AppLocaleManager.localized(
-                        "Beatles Logo, Custom Image & Home Icon",
-                        "Warna Logo, Gambar Kustom & Icon Home"
-                    ),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = AppLocaleManager.localized(
-                        "Changes the icon on the Home header, profile, watermarks, and Android Home Screen launcher.",
-                        "Mengubah icon di Beranda atas, profil, watermark poster/video, serta icon aplikasi di Layar Utama HP."
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 15.sp
-                )
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = AppLocaleManager.localized(
+                    "In-App Beatles Logo",
+                    "Logo Beatles (Dalam Aplikasi)"
+                ),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = AppLocaleManager.localized(
+                    "Sets the circular Beatles badge in the header, profile, and share watermarks.",
+                    "Mengatur logo bulat Beatles di beranda atas, profil, serta watermark poster/video."
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 15.sp
+            )
         }
 
-        // Live Multi-Surface Beatles Logo / Custom Image Contrast Showcase
+        // Live Circular Contrast Showcase
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
-                .padding(12.dp),
+                .padding(vertical = 12.dp, horizontal = 16.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 BeatlesLogoBadge(
-                    size = 46.dp,
+                    size = 44.dp,
+                    shape = CircleShape,
                     containerColor = Color(0xFF0A0D12),
                     logoTint = extendedColors.logoColor,
                 )
                 Text(
-                    text = AppLocaleManager.localized("Home Dark", "Beranda Gelap"),
+                    text = AppLocaleManager.localized("Dark Surface", "Latar Gelap"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1251,12 +1170,13 @@ private fun LogoColorCustomizationCard(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 BeatlesLogoBadge(
-                    size = 46.dp,
+                    size = 44.dp,
+                    shape = CircleShape,
                     containerColor = Color(0xFFF4F6FA),
                     logoTint = extendedColors.logoColor,
                 )
                 Text(
-                    text = AppLocaleManager.localized("Home Light", "Beranda Terang"),
+                    text = AppLocaleManager.localized("Light Surface", "Latar Terang"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1264,13 +1184,13 @@ private fun LogoColorCustomizationCard(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 BeatlesLogoBadge(
-                    size = 46.dp,
-                    shape = RoundedCornerShape(12.dp),
+                    size = 44.dp,
+                    shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     logoTint = extendedColors.logoColor,
                 )
                 Text(
-                    text = AppLocaleManager.localized("Launcher", "Icon HP"),
+                    text = AppLocaleManager.localized("Theme Accent", "Aksen Tema"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1299,147 +1219,14 @@ private fun LogoColorCustomizationCard(
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                     modifier = Modifier
-                        .height(40.dp)
+                        .height(38.dp)
                         .testTag("logo_color_mode_${mode.name.lowercase()}")
-                )
-            }
-        }
-
-        // Custom User Image Picker Section (Always accessible via dedicated card + highlighted when CUSTOM_IMAGE is active)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(
-                    if (logoColorMode == LogoColorMode.CUSTOM_IMAGE) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
-                    }
-                )
-                .border(
-                    width = if (logoColorMode == LogoColorMode.CUSTOM_IMAGE) 1.5.dp else 1.dp,
-                    color = if (logoColorMode == LogoColorMode.CUSTOM_IMAGE) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                    },
-                    shape = RoundedCornerShape(18.dp)
-                )
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                BeatlesLogoBadge(
-                    size = 52.dp,
-                    shape = RoundedCornerShape(14.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    logoTint = extendedColors.logoColor
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = AppLocaleManager.localized(
-                            "Custom Icon Image (Your Own Photo)",
-                            "Ubah Icon dengan Gambar Kustom"
-                        ),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (customIconUri.isNotBlank()) {
-                            AppLocaleManager.localized(
-                                "Active: Your custom image is used as the app icon & watermark.",
-                                "Aktif: Gambar milik Anda sedang dipakai sebagai icon aplikasi & watermark."
-                            )
-                        } else {
-                            AppLocaleManager.localized(
-                                "Pick any photo/logo from your gallery to replace the Beatles icon.",
-                                "Pilih foto atau gambar milik Anda sendiri dari galeri untuk mengganti icon."
-                            )
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 14.sp
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onPickCustomIconClick,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("pick_custom_icon_image_button")
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.palette),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (customIconUri.isNotBlank()) {
-                            AppLocaleManager.localized("Change Image", "Ganti Gambar")
-                        } else {
-                            AppLocaleManager.localized("Choose Image", "Pilih Gambar")
-                        },
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-
-                if (customIconUri.isNotBlank()) {
-                    OutlinedButton(
-                        onClick = onClearCustomIconClick,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("clear_custom_icon_image_button")
-                    ) {
-                        Text(
-                            text = AppLocaleManager.localized("Remove", "Hapus"),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = onPinCustomIconToHomeClick,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("pin_custom_icon_to_home_button")
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.add),
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = AppLocaleManager.localized(
-                        "Pin Custom Image Icon to Phone Home Screen",
-                        "Pasang Icon Gambar Kustom ke Layar Utama HP"
-                    ),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                 )
             }
         }
 
         AnimatedVisibility(visible = logoColorMode == LogoColorMode.CUSTOM) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = AppLocaleManager.localized("Choose Custom Logo Color", "Pilih Warna Logo Kustom"),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1483,141 +1270,74 @@ private fun LogoColorCustomizationCard(
             }
         }
 
-        // Home Screen Launcher Icon Color Sync + Preset Selector + Android 13+ Themed Icon
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        AnimatedVisibility(visible = logoColorMode == LogoColorMode.CUSTOM_IMAGE) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                BeatlesLogoBadge(
+                    size = 46.dp,
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    logoTint = extendedColors.logoColor
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = AppLocaleManager.localized(
-                            "Auto-Sync Home Screen Icon Color",
-                            "Sinkronkan Warna Icon Home Screen Otomatis"
-                        ),
+                        text = AppLocaleManager.localized("Custom Circular Image", "Gambar Kustom Bulat"),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = AppLocaleManager.localized(
-                            "Updates the phone Home Screen icon when you leave the app to match your theme/logo color",
-                            "Icon aplikasi di layar utama HP mengikuti warna tema/logo (diterapkan saat keluar aplikasi)"
-                        ),
+                        text = if (customIconUri.isNotBlank()) {
+                            AppLocaleManager.localized("Custom image active", "Gambar pilihan aktif")
+                        } else {
+                            AppLocaleManager.localized("Select a photo from gallery", "Pilih foto dari galeri")
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
-                    checked = syncHomeLauncherIcon,
-                    onCheckedChange = onSyncHomeLauncherIconChange,
-                    modifier = Modifier.testTag("sync_home_launcher_icon_switch")
-                )
-            }
-
-            Text(
-                text = AppLocaleManager.localized(
-                    "Or choose a colored Home Screen icon directly:",
-                    "Atau pilih langsung warna icon di Layar Utama HP:"
-                ),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LauncherIconAlias.entries.forEach { alias ->
-                    val isSelected = activeLauncherIconAliasName == alias.name
-                    val onAliasColor = remember(alias.previewColor) { onColorFor(alias.previewColor) }
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
-                            )
-                            .border(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                            .clickable { onSelectLauncherIconAlias(alias) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                            .testTag("launcher_icon_alias_${alias.name.lowercase()}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                Button(
+                    onClick = onPickCustomIconClick,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("pick_custom_icon_image_button")
+                ) {
+                    Text(
+                        text = if (customIconUri.isNotBlank()) {
+                            AppLocaleManager.localized("Change", "Ganti")
+                        } else {
+                            AppLocaleManager.localized("Pick", "Pilih")
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+                if (customIconUri.isNotBlank()) {
+                    TextButton(
+                        onClick = onClearCustomIconClick,
+                        modifier = Modifier.testTag("clear_custom_icon_image_button")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(alias.previewColor)
-                                .border(1.dp, onAliasColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.app_logo),
-                                contentDescription = null,
-                                tint = onAliasColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
                         Text(
-                            text = AppLocaleManager.localized(alias.titleEn, alias.titleId),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
-                            ),
-                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            text = AppLocaleManager.localized("Reset", "Hapus"),
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                 }
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = AppLocaleManager.localized(
-                            "Themed Monochrome Icon (Android 13+)",
-                            "Ikon Adaptif Monokrom (Android 13+)"
-                        ),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = AppLocaleManager.localized(
-                            "Use Material You monochrome icon when default alias is active",
-                            "Gunakan ikon adaptif monokrom Material You pada mode bawaan"
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = enableDynamicIcon,
-                    onCheckedChange = onEnableDynamicIconChange,
-                    modifier = Modifier.testTag("launcher_dynamic_icon_switch")
-                )
-            }
         }
+
+        Text(
+            text = AppLocaleManager.localized(
+                "Tip: To toggle the Home Screen launcher icon style, use Settings > Appearance > Enable Dynamic Icon.",
+                "Info: Pengaturan ikon layar utama HP ada di Pengaturan > Tampilan > Aktifkan ikon dinamis."
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

@@ -46,9 +46,12 @@ fun ConclusionPage(onClose: () -> Unit) {
                 tint = Color.White
             )
             Spacer(modifier = Modifier.height(24.dp))
+            val resolvedUiFont = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily
+            val resolvedDisplayFont = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily
             Text(
                 text = stringResource(R.string.wrapped_thank_you),
                 style = TextStyle(
+                    fontFamily = resolvedDisplayFont,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
@@ -59,6 +62,7 @@ fun ConclusionPage(onClose: () -> Unit) {
             Text(
                 text = stringResource(R.string.wrapped_special_thanks),
                 style = TextStyle(
+                    fontFamily = resolvedUiFont,
                     fontSize = 16.sp,
                     color = Color.White.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center
@@ -74,6 +78,7 @@ fun ConclusionPage(onClose: () -> Unit) {
                 Text(
                     text = stringResource(R.string.wrapped_close),
                     style = TextStyle(
+                        fontFamily = resolvedUiFont,
                         color = Color.Black,
                         fontWeight = FontWeight.Bold
                     )

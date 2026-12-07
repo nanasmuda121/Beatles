@@ -1538,8 +1538,10 @@ private fun VideoLyricsOverlay(
 
     val currentLine = if (currentIndex >= 0) parsedLines[currentIndex].text else null
     val nextLine = if (currentIndex >= 0 && currentIndex + 1 < parsedLines.size) parsedLines[currentIndex + 1].text else null
+    val lyricsFontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.lyrics.fontFamily
 
     val glowStyle = TextStyle(
+        fontFamily = lyricsFontFamily,
         color = Color.White,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
@@ -1607,6 +1609,7 @@ private fun VideoLyricsOverlay(
                     fontSize = 11.sp,
                     textAlign = TextAlign.Center,
                     style = TextStyle(
+                        fontFamily = lyricsFontFamily,
                         shadow = Shadow(
                             color = Color.Black,
                             offset = Offset(0f, 0f),

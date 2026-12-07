@@ -18,6 +18,8 @@ data class DownloadVariantSpec(
     val subset: String,
     val ttfUrl: String,
     val targetFileName: String,
+    val isArchive: Boolean = false,
+    val archiveReferer: String? = null,
 )
 
 class FontDownloadWorker(
@@ -70,7 +72,7 @@ class FontDownloadWorker(
                 val targetFile = File(fontDir, variant.targetFileName)
                 val partFile = File(fontDir, "${variant.targetFileName}.part")
 
-                if (targetFile.exists() && FontFileValidator.verifyFontFile(targetFile)) {
+                if (!variant.isArchive && targetFile.exists() && FontFileValidator.verifyFontFile(targetFile)) {
                     val existingLen = targetFile.length()
                     downloadedBytesTotal += existingLen
                     downloadedRecords += DownloadedFontVariantRecord(
@@ -86,6 +88,9 @@ class FontDownloadWorker(
 
                     val existingPartBytes = if (partFile.exists()) partFile.length() else 0L
                     val reqBuilder = Request.Builder().url(variant.ttfUrl).get()
+                    variant.archiveReferer?.takeIf { it.isNotBlank() }?.let { ref ->
+                        reqBuilder.header("Referer", ref)
+                    }
                     if (existingPartBytes > 0L) {
                         reqBuilder.header("Range", "bytes=$existingPartBytes-")
                     }
@@ -125,9 +130,17 @@ class FontDownloadWorker(
                                     }
                                     val read = input.read(buffer)
                                     if (read == -1) break
-                                    output.write(buffer, 0, read)
                                     fileBytes += read
                                     downloadedBytesTotal += read
+                                    if (fileBytes > FontFileValidator.MAX_FONT_SIZE_BYTES) {
+                                        return failureResult(
+                                            fontId = fontId,
+                                            family = family,
+                                            kind = FontDownloadErrorKind.CLIENT_ERROR,
+                                            message = "Ukuran unduhan melebihi batas maksimal 20 MB.",
+                                        )
+                                    }
+                                    output.write(buffer, 0, read)
 
                                     if (downloadedBytesTotal - lastProgressEmit >= 48_000L) {
                                         lastProgressEmit = downloadedBytesTotal
@@ -148,31 +161,57 @@ class FontDownloadWorker(
                             }
                         }
 
-                        if (!FontFileValidator.verifyFontFile(partFile)) {
-                            runCatching { partFile.delete() }
-                            return failureResult(
-                                fontId = fontId,
-                                family = family,
-                                kind = FontDownloadErrorKind.CORRUPT_FILE,
-                                message = "File font yang diunduh rusak atau bukan TTF valid (${variant.targetFileName}). File telah dihapus otomatis.",
+                        if (variant.isArchive) {
+                            val extracted = try {
+                                FontRepository.extractFontsFromArchiveFile(partFile, fontDir)
+                            } finally {
+                                runCatching { partFile.delete() }
+                            }
+                            if (extracted.isEmpty()) {
+                                return failureResult(
+                                    fontId = fontId,
+                                    family = family,
+                                    kind = FontDownloadErrorKind.CORRUPT_FILE,
+                                    message = "Arsip ZIP tidak berisi file TTF/OTF yang valid (${variant.targetFileName}).",
+                                )
+                            }
+                            extracted.forEach { item ->
+                                downloadedRecords += DownloadedFontVariantRecord(
+                                    weight = item.weight,
+                                    style = item.style,
+                                    subset = variant.subset,
+                                    fileName = item.fileName,
+                                    sizeBytes = item.sizeBytes,
+                                    isVariable = isVariable,
+                                )
+                            }
+                        } else {
+                            if (!FontFileValidator.verifyFontFile(partFile)) {
+                                runCatching { partFile.delete() }
+                                return failureResult(
+                                    fontId = fontId,
+                                    family = family,
+                                    kind = FontDownloadErrorKind.CORRUPT_FILE,
+                                    message = "File font yang diunduh rusak atau bukan TTF valid (${variant.targetFileName}). File telah dihapus otomatis.",
+                                )
+                            }
+
+                            if (targetFile.exists()) targetFile.delete()
+                            if (!partFile.renameTo(targetFile)) {
+                                partFile.copyTo(targetFile, overwrite = true)
+                                partFile.delete()
+                            }
+
+                            val finalSize = targetFile.length()
+                            downloadedRecords += DownloadedFontVariantRecord(
+                                weight = variant.weight,
+                                style = variant.style,
+                                subset = variant.subset,
+                                fileName = variant.targetFileName,
+                                sizeBytes = finalSize,
+                                isVariable = isVariable,
                             )
                         }
-
-                        if (targetFile.exists()) targetFile.delete()
-                        if (!partFile.renameTo(targetFile)) {
-                            partFile.copyTo(targetFile, overwrite = true)
-                            partFile.delete()
-                        }
-
-                        val finalSize = targetFile.length()
-                        downloadedRecords += DownloadedFontVariantRecord(
-                            weight = variant.weight,
-                            style = variant.style,
-                            subset = variant.subset,
-                            fileName = variant.targetFileName,
-                            sizeBytes = finalSize,
-                            isVariable = isVariable,
-                        )
                     }
                 }
 

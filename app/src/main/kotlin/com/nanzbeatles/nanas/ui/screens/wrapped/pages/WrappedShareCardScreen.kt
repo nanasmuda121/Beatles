@@ -96,7 +96,7 @@ fun WrappedShareCardScreen(
                             "Ringkasan ${WrappedConstants.displayMonthYear}"
                         ),
                         style = TextStyle(
-                            fontFamily = bbh_bartle,
+                            fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                             fontSize = 28.sp,
                             color = Color.White,
                             textAlign = TextAlign.Center

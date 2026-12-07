@@ -121,7 +121,7 @@ fun WrappedIntro(onNext: () -> Unit) {
             Spacer(modifier = Modifier.height(24.dp))
             Text(
                 text = "Beatles",
-                fontFamily = bbh_bartle,
+                fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                 fontSize = 64.sp,
                 color = Color.White,
                 textAlign = TextAlign.Center,
@@ -133,7 +133,7 @@ fun WrappedIntro(onNext: () -> Unit) {
                     "${WrappedConstants.displayMonthYear} Recap",
                     "Ringkasan ${WrappedConstants.displayMonthYear}"
                 ),
-                fontFamily = bbh_bartle,
+                fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                 fontSize = 48.sp,
                 color = Color.White,
                 textAlign = TextAlign.Center,

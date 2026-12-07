@@ -389,6 +389,7 @@ fun LockScreenPlayerContent(
             Text(
                 text = dateText,
                 style = TextStyle(
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White.copy(alpha = 0.96f),
@@ -404,6 +405,7 @@ fun LockScreenPlayerContent(
             Text(
                 text = clockText,
                 style = TextStyle(
+                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.display.fontFamily,
                     fontSize = 84.sp,
                     lineHeight = 90.sp,
                     fontWeight = FontWeight.ExtraBold,
