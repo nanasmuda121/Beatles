@@ -88,6 +88,7 @@ fun LyricsMenu(
     mediaMetadataProvider: () -> MediaMetadata,
     onDismiss: () -> Unit,
     onShowOffsetDialog: () -> Unit = {},
+    onOpenLearnChords: () -> Unit = {},
     viewModel: LyricsMenuViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -556,6 +557,29 @@ fun LyricsMenu(
                             },
                             onClick = {
                                 showLyricVideoDialog = true
+                            }
+                        )
+                    )
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Learn Chords", "Pelajari Chords")) },
+                            description = {
+                                Text(
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "View synced chords with lyrics & guitar diagrams",
+                                        "Lihat chord gitar & baris lirik tersinkron",
+                                    )
+                                )
+                            },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.music_note),
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                onOpenLearnChords()
                             }
                         )
                     )

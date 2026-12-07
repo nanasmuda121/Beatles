@@ -560,6 +560,7 @@ fun BottomSheetPlayer(
     var isFullScreen by rememberSaveable { mutableStateOf(false) }
     var showShareSheet by remember { mutableStateOf(false) }
     var showLyricsProviderDialog by rememberSaveable { mutableStateOf(false) }
+    var showLearnChordsDialog by rememberSaveable { mutableStateOf(false) }
 
     val (preferredLyricsProvider, _) = rememberEnumPreference(
         key = com.nanzbeatles.nanas.constants.PreferredLyricsProviderKey,
@@ -584,6 +585,17 @@ fun BottomSheetPlayer(
                 )
             },
             onDismiss = { showLyricsProviderDialog = false }
+        )
+    }
+
+    val activeLearnChordsMetadata = mediaMetadata
+    if (showLearnChordsDialog && activeLearnChordsMetadata != null) {
+        com.nanzbeatles.nanas.chords.LearnChordsDialog(
+            mediaMetadata = activeLearnChordsMetadata,
+            rawLyrics = currentLyrics?.lyrics,
+            lyricsOffsetMs = (currentSong?.song?.lyricsOffset ?: 0).toLong(),
+            playerConnection = playerConnection,
+            onDismiss = { showLearnChordsDialog = false },
         )
     }
 
@@ -665,7 +677,10 @@ fun BottomSheetPlayer(
                             songProvider = { currentSong?.song }
                         )
                     }
-                }
+                },
+                onOpenLearnChords = {
+                    showLearnChordsDialog = true
+                },
             )
         }
     }
