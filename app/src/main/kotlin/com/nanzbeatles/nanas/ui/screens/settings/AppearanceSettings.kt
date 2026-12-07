@@ -186,7 +186,15 @@ fun AppearanceSettings(
 
     fun handleIconChange(enabled: Boolean) {
         onEnableDynamicIconChange(enabled)
-        IconUtils.setIcon(activity, enabled)
+        IconUtils.scheduleIcon(activity, enabled)
+        android.widget.Toast.makeText(
+            activity,
+            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "App icon will update when you leave the app",
+                "Icon aplikasi akan diterapkan saat Anda keluar dari aplikasi"
+            ),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
     }
 
 

@@ -62,6 +62,16 @@ object IconUtils {
     private const val CUSTOM_ICON_FILENAME = "custom_app_icon.png"
     private const val CUSTOM_HOME_SHORTCUT_ID = "beatles_custom_home_icon"
 
+    @Volatile
+    private var pendingLauncherAlias: LauncherIconAlias? = null
+
+    /**
+     * Prevents a brief activity transition (such as Android Photo Picker) from triggering a
+     * background launcher-alias swap that could cause OEM ROMs (MIUI/HyperOS) to kill the task.
+     */
+    @Volatile
+    var suppressNextBackgroundFlush: Boolean = false
+
     fun customIconFile(context: Context): File = File(context.filesDir, CUSTOM_ICON_FILENAME)
 
     /**
@@ -298,6 +308,79 @@ object IconUtils {
     }
 
     /**
+     * Checks if [targetAlias] is already active and all other aliases are disabled.
+     */
+    fun isLauncherIconAliasActive(
+        context: Context,
+        targetAlias: LauncherIconAlias,
+    ): Boolean = runCatching {
+        val pm = context.packageManager
+        val pkg = context.packageName
+        val targetComponent = ComponentName(pkg, "$pkg.${targetAlias.classNameSuffix}")
+        val currentState = pm.getComponentEnabledSetting(targetComponent)
+        val isTargetActive = (currentState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+            (targetAlias == LauncherIconAlias.DEFAULT && currentState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT))
+        if (!isTargetActive) return@runCatching false
+
+        for (alias in LauncherIconAlias.entries) {
+            if (alias == targetAlias) continue
+            val comp = ComponentName(pkg, "$pkg.${alias.classNameSuffix}")
+            val st = pm.getComponentEnabledSetting(comp)
+            if (st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                (alias == LauncherIconAlias.DEFAULT && st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+            ) {
+                return@runCatching false
+            }
+        }
+        true
+    }.getOrDefault(false)
+
+    /**
+     * Schedules a launcher icon alias switch to run only when the app moves to background
+     * (in `MainActivity.onStop`), preventing Android/MIUI from forcefully killing the active
+     * foreground task while the user is customizing themes.
+     */
+    fun scheduleLauncherIconAlias(
+        context: Context,
+        targetAlias: LauncherIconAlias,
+    ) {
+        if (isLauncherIconAliasActive(context, targetAlias)) {
+            if (pendingLauncherAlias != targetAlias) {
+                pendingLauncherAlias = null
+            }
+            return
+        }
+        pendingLauncherAlias = targetAlias
+    }
+
+    fun scheduleLauncherIconWithColor(
+        context: Context,
+        targetColor: Color,
+        useDynamicAdaptiveAlias: Boolean = false,
+    ): LauncherIconAlias {
+        val resolved = resolveAliasForColor(targetColor, useDynamicAdaptiveAlias)
+        scheduleLauncherIconAlias(context, resolved)
+        return resolved
+    }
+
+    fun scheduleIcon(context: Context, enabled: Boolean) {
+        scheduleLauncherIconAlias(
+            context,
+            if (enabled) LauncherIconAlias.DEFAULT else LauncherIconAlias.STATIC
+        )
+    }
+
+    fun flushPendingLauncherIcon(context: Context) {
+        if (suppressNextBackgroundFlush) {
+            suppressNextBackgroundFlush = false
+            return
+        }
+        val alias = pendingLauncherAlias ?: return
+        pendingLauncherAlias = null
+        applyLauncherIconAlias(context.applicationContext, alias)
+    }
+
+    /**
      * Switches the active launcher `<activity-alias>` on the Android Home Screen to [targetAlias].
      * Always enables the new alias FIRST before disabling the previous aliases with [PackageManager.DONT_KILL_APP].
      */
@@ -306,30 +389,12 @@ object IconUtils {
         targetAlias: LauncherIconAlias,
     ) {
         runCatching {
+            if (isLauncherIconAliasActive(context, targetAlias)) {
+                return
+            }
             val pm = context.packageManager
             val pkg = context.packageName
             val targetComponent = ComponentName(pkg, "$pkg.${targetAlias.classNameSuffix}")
-
-            // Check if already enabled to avoid redundant PackageManager broadcasts
-            val currentState = pm.getComponentEnabledSetting(targetComponent)
-            var othersDisabled = true
-            for (alias in LauncherIconAlias.entries) {
-                if (alias == targetAlias) continue
-                val comp = ComponentName(pkg, "$pkg.${alias.classNameSuffix}")
-                val st = pm.getComponentEnabledSetting(comp)
-                if (st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
-                    (alias == LauncherIconAlias.DEFAULT && st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
-                ) {
-                    othersDisabled = false
-                    break
-                }
-            }
-            val isTargetAlreadyActive = (currentState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
-                (targetAlias == LauncherIconAlias.DEFAULT && currentState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT))
-
-            if (isTargetAlreadyActive && othersDisabled) {
-                return
-            }
 
             // 1. Enable the target alias first so the app never disappears from the launcher
             pm.setComponentEnabledSetting(
@@ -374,6 +439,19 @@ object IconUtils {
         )
     }
 
+    @Suppress("DEPRECATION")
+    fun prepareRecentsBitmap(
+        context: Context,
+        primaryColor: Color,
+        customIconUri: String,
+    ): Bitmap? = runCatching {
+        if (customIconUri.isNotBlank() && customIconFile(context).exists()) {
+            BitmapFactory.decodeFile(customIconFile(context).absolutePath)
+        } else {
+            loadCustomOrTintedLauncherBitmap(context, primaryColor)
+        }
+    }.getOrNull()
+
     /**
      * Updates the Android Recents / Overview task icon & header color to reflect the user's
      * custom image or tinted Beatles logo.
@@ -383,13 +461,10 @@ object IconUtils {
         activity: Activity,
         primaryColor: Color,
         customIconUri: String,
+        preloadedBitmap: Bitmap? = null,
     ) {
         runCatching {
-            val bmp = if (customIconUri.isNotBlank() && customIconFile(activity).exists()) {
-                BitmapFactory.decodeFile(customIconFile(activity).absolutePath)
-            } else {
-                loadCustomOrTintedLauncherBitmap(activity, primaryColor)
-            }
+            val bmp = preloadedBitmap ?: prepareRecentsBitmap(activity, primaryColor, customIconUri)
             if (bmp != null) {
                 val taskDesc = ActivityManager.TaskDescription(
                     activity.getString(R.string.app_name),

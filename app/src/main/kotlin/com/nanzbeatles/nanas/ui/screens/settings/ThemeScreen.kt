@@ -221,7 +221,7 @@ fun ThemeScreen(
     )
     val (syncHomeLauncherIcon, onSyncHomeLauncherIconChange) = rememberPreference(
         SyncHomeLauncherIconKey,
-        defaultValue = true
+        defaultValue = false
     )
     val (activeLauncherIconAliasName, onActiveLauncherIconAliasChange) = rememberPreference(
         ActiveLauncherIconAliasKey,
@@ -274,6 +274,7 @@ fun ThemeScreen(
     }
 
     val launchPickCustomIcon: () -> Unit = {
+        IconUtils.suppressNextBackgroundFlush = true
         pickCustomIconLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         )
@@ -360,10 +361,10 @@ fun ThemeScreen(
                 prefs[LogoColorModeKey] = LogoColorMode.FOLLOW_THEME.name
                 prefs[CustomLogoColorKey] = DefaultThemeColor.toArgb()
                 prefs[CustomAppIconUriKey] = ""
-                prefs[SyncHomeLauncherIconKey] = true
+                prefs[SyncHomeLauncherIconKey] = false
                 prefs[ActiveLauncherIconAliasKey] = LauncherIconAlias.DEFAULT.name
             }
-            IconUtils.applyLauncherIconAlias(context, LauncherIconAlias.DEFAULT)
+            IconUtils.scheduleLauncherIconAlias(context, LauncherIconAlias.DEFAULT)
             Toast.makeText(
                 context,
                 AppLocaleManager.localized(
@@ -560,12 +561,12 @@ fun ThemeScreen(
                         onSelectLauncherIconAlias = { alias ->
                             onSyncHomeLauncherIconChange(false)
                             onActiveLauncherIconAliasChange(alias.name)
-                            IconUtils.applyLauncherIconAlias(context, alias)
+                            IconUtils.scheduleLauncherIconAlias(context, alias)
                             Toast.makeText(
                                 context,
                                 AppLocaleManager.localized(
-                                    "Home Screen icon updated to ${alias.titleEn}",
-                                    "Icon Home Screen diubah ke ${alias.titleId}"
+                                    "Home Screen icon (${alias.titleEn}) will update when you leave the app",
+                                    "Icon Home Screen (${alias.titleId}) akan diterapkan saat keluar dari aplikasi"
                                 ),
                                 Toast.LENGTH_SHORT
                             ).show()
@@ -573,7 +574,7 @@ fun ThemeScreen(
                         enableDynamicIcon = enableDynamicIcon,
                         onEnableDynamicIconChange = { enabled ->
                             onEnableDynamicIconChange(enabled)
-                            (context as? Activity)?.let { IconUtils.setIcon(it, enabled) }
+                            IconUtils.scheduleIcon(context, enabled)
                         }
                     )
 
@@ -701,12 +702,12 @@ fun ThemeScreen(
                     onSelectLauncherIconAlias = { alias ->
                         onSyncHomeLauncherIconChange(false)
                         onActiveLauncherIconAliasChange(alias.name)
-                        IconUtils.applyLauncherIconAlias(context, alias)
+                        IconUtils.scheduleLauncherIconAlias(context, alias)
                         Toast.makeText(
                             context,
                             AppLocaleManager.localized(
-                                "Home Screen icon updated to ${alias.titleEn}",
-                                "Icon Home Screen diubah ke ${alias.titleId}"
+                                "Home Screen icon (${alias.titleEn}) will update when you leave the app",
+                                "Icon Home Screen (${alias.titleId}) akan diterapkan saat keluar dari aplikasi"
                             ),
                             Toast.LENGTH_SHORT
                         ).show()
@@ -714,7 +715,7 @@ fun ThemeScreen(
                     enableDynamicIcon = enableDynamicIcon,
                     onEnableDynamicIconChange = { enabled ->
                         onEnableDynamicIconChange(enabled)
-                        (context as? Activity)?.let { IconUtils.setIcon(it, enabled) }
+                        IconUtils.scheduleIcon(context, enabled)
                     }
                 )
 
@@ -1507,8 +1508,8 @@ private fun LogoColorCustomizationCard(
                     )
                     Text(
                         text = AppLocaleManager.localized(
-                            "Automatically updates the phone Home Screen icon to match your theme/logo color",
-                            "Icon aplikasi di layar utama HP ikut berubah warna mengikuti warna tema/logo"
+                            "Updates the phone Home Screen icon when you leave the app to match your theme/logo color",
+                            "Icon aplikasi di layar utama HP mengikuti warna tema/logo (diterapkan saat keluar aplikasi)"
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

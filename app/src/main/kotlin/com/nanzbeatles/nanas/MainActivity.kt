@@ -333,6 +333,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.nanzbeatles.nanas.utils.IconUtils.suppressNextBackgroundFlush = false
         // Automatically pull playlist/favorite changes made on YouTube Music or Spotify web
         syncUtils.tryRealtimeSync(minIntervalMs = 25_000L)
     }
@@ -344,6 +345,9 @@ class MainActivity : ComponentActivity() {
             com.nanzbeatles.nanas.ui.component.DynamicIslandOverlayState.resetOnAppExit(this)
         }
         unbindService(serviceConnection)
+        if (!isChangingConfigurations && (isFinishing || !isCurrentlyPlaying)) {
+            com.nanzbeatles.nanas.utils.IconUtils.flushPendingLauncherIcon(applicationContext)
+        }
         super.onStop()
     }
 
@@ -539,7 +543,7 @@ class MainActivity : ComponentActivity() {
         )
         val (syncHomeLauncherIcon, _) = rememberPreference(
             com.nanzbeatles.nanas.constants.SyncHomeLauncherIconKey,
-            defaultValue = true
+            defaultValue = false
         )
         val (enableDynamicIcon, _) = rememberPreference(
             com.nanzbeatles.nanas.constants.EnableDynamicIconKey,
@@ -614,21 +618,30 @@ class MainActivity : ComponentActivity() {
                 userSeedColor
             }
             if (syncHomeLauncherIcon) {
-                com.nanzbeatles.nanas.utils.IconUtils.syncLauncherIconWithColor(
+                com.nanzbeatles.nanas.utils.IconUtils.scheduleLauncherIconWithColor(
                     context = this@MainActivity,
                     targetColor = targetLauncherColor,
                     useDynamicAdaptiveAlias = enableDynamicIcon,
                 )
             }
+            kotlinx.coroutines.delay(220L)
             val activeCustomUri = if (logoColorMode == com.nanzbeatles.nanas.constants.LogoColorMode.CUSTOM_IMAGE) {
                 customAppIconUri
             } else {
                 ""
             }
+            val recentsBitmap = withContext(Dispatchers.IO) {
+                com.nanzbeatles.nanas.utils.IconUtils.prepareRecentsBitmap(
+                    context = this@MainActivity,
+                    primaryColor = targetLauncherColor,
+                    customIconUri = activeCustomUri,
+                )
+            }
             com.nanzbeatles.nanas.utils.IconUtils.updateRecentsTaskDescription(
                 activity = this@MainActivity,
                 primaryColor = targetLauncherColor,
                 customIconUri = activeCustomUri,
+                preloadedBitmap = recentsBitmap,
             )
         }
 
