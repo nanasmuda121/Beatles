@@ -1789,7 +1789,7 @@ fun PosterContent(
             .fillMaxSize()
             .then(captureModifier)
             .clipToBounds()
-            .background(Color(0xFF101217)),
+            .background(Color.Black),
     ) {
         when (bgMode) {
             BackgroundMode.SOLID -> Box(Modifier.fillMaxSize().background(Color(solidColor)))
@@ -2145,7 +2145,7 @@ fun PosterEditorSurface(
             cutouts = cutouts,
             backgrounds = vm.canvasBackgrounds,
             bgMode = vm.effectiveBgMode,
-            solidColor = vm.solidColor,
+            solidColor = vm.effectiveSolidColor,
             gradient = GRADIENT_BG_PRESETS[vm.gradientIndex.coerceIn(0, GRADIENT_BG_PRESETS.lastIndex)],
             baseSize = vm::baseSize,
             captureLayer = captureLayer,

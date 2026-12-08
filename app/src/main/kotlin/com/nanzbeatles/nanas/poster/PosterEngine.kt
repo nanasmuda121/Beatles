@@ -221,6 +221,33 @@ private object PosterBgCodec {
         }
         return decoded to exactMatch
     }
+
+    fun decodeArgbCapped(bytes: ByteArray, maxSide: Int): Bitmap? {
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        var decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+        if (decoded.config != Bitmap.Config.ARGB_8888) {
+            val copy = decoded.copy(Bitmap.Config.ARGB_8888, false)
+            if (copy != null) {
+                decoded.recycle()
+                decoded = copy
+            }
+        }
+        val longSide = max(decoded.width, decoded.height)
+        if (maxSide > 0 && longSide > maxSide) {
+            val s = maxSide.toFloat() / longSide
+            val scaled = Bitmap.createScaledBitmap(
+                decoded,
+                max(1, (decoded.width * s).toInt()),
+                max(1, (decoded.height * s).toInt()),
+                true,
+            )
+            if (scaled !== decoded) decoded.recycle()
+            decoded = scaled
+        }
+        return decoded
+    }
 }
 
 interface BackgroundRemover {
@@ -475,6 +502,180 @@ class GradioBgClient(
             null
         }
     }
+
+    /**
+     * Memperbesar dan menajamkan foto menjadi HD sebelum pemisahan background
+     * menggunakan endpoint tanpa API key iLoveIMG Upscale (`upscaleimage`).
+     */
+    suspend fun upscaleImage(source: Bitmap, maxResultSide: Int = 2160): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            val session = fetchSession(UPSCALE_PAGE_URL)
+            val orderedServers = rankHealthyServers(session.servers)
+            val srcMax = max(source.width, source.height)
+            val multiplier = if (srcMax < 540) "4" else "2"
+            val uploadCap = if (multiplier == "4") 540 else 1080
+            val jpegBytes = PosterBgCodec.encodeJpeg(source, maxSide = uploadCap, quality = 94)
+
+            for (server in orderedServers.take(3)) {
+                try {
+                    val baseUrl = "https://$server$HOST_SUFFIX"
+                    val serverFilename = uploadImage(baseUrl, UPSCALE_PAGE_URL, session, jpegBytes)
+
+                    val processBody = MultipartBody.Builder()
+                        .setType(MultipartBody.FORM)
+                        .addFormDataPart("task", session.taskId)
+                        .addFormDataPart("tool", "upscaleimage")
+                        .addFormDataPart("files[0][server_filename]", serverFilename)
+                        .addFormDataPart("files[0][filename]", "photo.jpg")
+                        .addFormDataPart("multiplier", multiplier)
+                        .addFormDataPart("v", "web.0")
+                        .build()
+
+                    val processReq = Request.Builder()
+                        .url("$baseUrl/v1/process")
+                        .header("User-Agent", USER_AGENT)
+                        .header("Authorization", "Bearer ${session.token}")
+                        .header("Origin", ORIGIN_URL)
+                        .header("Referer", UPSCALE_PAGE_URL)
+                        .post(processBody)
+                        .build()
+
+                    val statusOk = httpClient.newCall(processReq).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("Upscale gagal HTTP ${resp.code}")
+                        }
+                        val status = JSONObject(resp.body?.string().orEmpty()).optString("status", "")
+                        status == "TaskSuccess" || status.isEmpty()
+                    }
+                    if (!statusOk) throw IllegalStateException("Status upscale iLoveIMG bukan TaskSuccess")
+
+                    val dlReq = Request.Builder()
+                        .url("$baseUrl/v1/download/${session.taskId}")
+                        .header("User-Agent", USER_AGENT)
+                        .header("Authorization", "Bearer ${session.token}")
+                        .header("Origin", ORIGIN_URL)
+                        .header("Referer", UPSCALE_PAGE_URL)
+                        .get()
+                        .build()
+
+                    val resultBytes = httpClient.newCall(dlReq).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("Download upscale HTTP ${resp.code}")
+                        }
+                        resp.body?.bytes() ?: throw IllegalStateException("Body upscale kosong")
+                    }
+
+                    val upscaled = PosterBgCodec.decodeArgbCapped(resultBytes, maxResultSide)
+                    if (upscaled != null && upscaled.width >= source.width && upscaled.height >= source.height) {
+                        Timber.d("iLoveIMG HD Upscale berhasil di $server (${source.width}x${source.height} -> ${upscaled.width}x${upscaled.height})")
+                        return@withContext upscaled
+                    }
+                    upscaled?.recycle()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Throwable) {
+                    Timber.w(e, "iLoveIMG upscale gagal di $server, mencoba server berikutnya...")
+                }
+            }
+            null
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Throwable) {
+            Timber.w(e, "iLoveIMG upscale tidak dapat diakses, memakai peningkat HD lokal")
+            null
+        }
+    }
+}
+
+/**
+ * Mengubah foto menjadi HD sebelum proses penghapusan latar belakang:
+ * 1. Cloud AI HD Upscaler tanpa API key (iLoveIMG Upscale AI).
+ * 2. Fallback lokal on-device: upscale terfilter ke minimal 1600px + penajaman tepi luminance Unsharp Mask.
+ */
+object PosterHdUpscaler {
+    data class HdResult(
+        val bitmap: Bitmap,
+        val engineLabel: String,
+    )
+
+    suspend fun upscaleBeforeCutout(
+        source: Bitmap,
+        targetMaxSide: Int = 2160,
+        onProgress: (String) -> Unit = {},
+    ): HdResult {
+        onProgress("Membuat foto HD (AI Upscaler)...")
+        ILoveImgClient.upscaleImage(source, maxResultSide = targetMaxSide)?.let { aiHd ->
+            return HdResult(bitmap = aiHd, engineLabel = "AI HD Upscaler")
+        }
+
+        onProgress("Meningkatkan ketajaman foto ke HD...")
+        val localHd = withContext(Dispatchers.Default) {
+            localEnhanceToHd(source, targetMaxSide)
+        }
+        return HdResult(bitmap = localHd, engineLabel = "HD Lokal")
+    }
+
+    private fun localEnhanceToHd(source: Bitmap, targetMaxSide: Int): Bitmap {
+        val w = source.width
+        val h = source.height
+        val longSide = max(w, h).coerceAtLeast(1)
+        val desiredLong = if (longSide < 1600) min(targetMaxSide, max(1600, longSide * 2)) else min(targetMaxSide, longSide)
+        val scaled = if (desiredLong != longSide) {
+            val scale = desiredLong.toFloat() / longSide
+            Bitmap.createScaledBitmap(
+                source,
+                max(1, (w * scale).toInt()),
+                max(1, (h * scale).toInt()),
+                true,
+            )
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, true) ?: source
+        }
+
+        val sw = scaled.width
+        val sh = scaled.height
+        if (sw < 3 || sh < 3) return scaled
+        val n = sw * sh
+        val px = IntArray(n)
+        scaled.getPixels(px, 0, sw, 0, 0, sw, sh)
+        val out = px.copyOf()
+
+        // Hitung luminans cepat & terapkan Unsharp Mask bertreshold agar tepi subjek tajam tanpa noise berlebih
+        val luma = FloatArray(n)
+        for (i in 0 until n) {
+            val c = px[i]
+            val r = (c ushr 16) and 255
+            val g = (c ushr 8) and 255
+            val b = c and 255
+            luma[i] = 0.299f * r + 0.587f * g + 0.114f * b
+        }
+
+        val strength = 0.34f
+        val threshold = 4.5f
+        for (y in 1 until sh - 1) {
+            val row = y * sw
+            for (x in 1 until sw - 1) {
+                val i = row + x
+                val blur = (
+                    luma[i - sw - 1] + luma[i - sw] * 2f + luma[i - sw + 1] +
+                        luma[i - 1] * 2f + luma[i] * 4f + luma[i + 1] * 2f +
+                        luma[i + sw - 1] + luma[i + sw] * 2f + luma[i + sw + 1]
+                    ) / 16f
+                val detail = luma[i] - blur
+                if (abs(detail) <= threshold) continue
+                val delta = (detail * strength).coerceIn(-28f, 28f).toInt()
+                val c = px[i]
+                val a = c ushr 24
+                val r = (((c ushr 16) and 255) + delta).coerceIn(0, 255)
+                val g = (((c ushr 8) and 255) + delta).coerceIn(0, 255)
+                val b = ((c and 255) + delta).coerceIn(0, 255)
+                out[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        val sharpened = Bitmap.createBitmap(out, sw, sh, Bitmap.Config.ARGB_8888)
+        if (scaled !== source && scaled !== sharpened) scaled.recycle()
+        return sharpened
+    }
 }
 
 /**
@@ -487,6 +688,8 @@ object ILoveImgClient {
         get() = com.nanzbeatles.nanas.utils.SecurityGuard.bgRemoverPageUrl
     private val ORIGIN_URL: String
         get() = com.nanzbeatles.nanas.utils.SecurityGuard.bgRemoverOrigin
+    private val UPSCALE_PAGE_URL: String
+        get() = "$ORIGIN_URL/upscale-image"
     private val HOST_SUFFIX: String
         get() = com.nanzbeatles.nanas.utils.SecurityGuard.bgRemoverHostSuffix
     private const val USER_AGENT =
@@ -545,9 +748,9 @@ object ILoveImgClient {
         val servers: List<String>,
     )
 
-    private fun fetchSession(): SessionConfig {
+    private fun fetchSession(pageUrl: String = PAGE_URL): SessionConfig {
         val req = Request.Builder()
-            .url(PAGE_URL)
+            .url(pageUrl)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
             .get()
@@ -571,6 +774,45 @@ object ILoveImgClient {
 
             return SessionConfig(token = token, taskId = taskId, servers = servers)
         }
+    }
+
+    private fun uploadImage(
+        baseUrl: String,
+        pageUrl: String,
+        session: SessionConfig,
+        jpegBytes: ByteArray,
+    ): String {
+        val uploadBody = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("task", session.taskId)
+            .addFormDataPart("v", "web.0")
+            .addFormDataPart(
+                "file",
+                "photo.jpg",
+                jpegBytes.toRequestBody("image/jpeg".toMediaType())
+            )
+            .build()
+
+        val uploadReq = Request.Builder()
+            .url("$baseUrl/v1/upload")
+            .header("User-Agent", USER_AGENT)
+            .header("Authorization", "Bearer ${session.token}")
+            .header("Origin", ORIGIN_URL)
+            .header("Referer", pageUrl)
+            .post(uploadBody)
+            .build()
+
+        val serverFilename = httpClient.newCall(uploadReq).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("Upload gagal HTTP ${resp.code}")
+            }
+            val bodyStr = resp.body?.string().orEmpty()
+            JSONObject(bodyStr).optString("server_filename", "")
+        }
+        if (serverFilename.isBlank()) {
+            throw IllegalStateException("server_filename kosong dari iLoveIMG")
+        }
+        return serverFilename
     }
 
     private suspend fun rankHealthyServers(servers: List<String>): List<String> = coroutineScope {
@@ -609,36 +851,7 @@ object ILoveImgClient {
                     val baseUrl = "https://$server$HOST_SUFFIX"
 
                     // 1. Upload file ke /v1/upload
-                    val uploadBody = MultipartBody.Builder()
-                        .setType(MultipartBody.FORM)
-                        .addFormDataPart("task", session.taskId)
-                        .addFormDataPart("v", "web.0")
-                        .addFormDataPart(
-                            "file",
-                            "photo.jpg",
-                            jpegBytes.toRequestBody("image/jpeg".toMediaType())
-                        )
-                        .build()
-
-                    val uploadReq = Request.Builder()
-                        .url("$baseUrl/v1/upload")
-                        .header("User-Agent", USER_AGENT)
-                        .header("Authorization", "Bearer ${session.token}")
-                        .header("Origin", ORIGIN_URL)
-                        .header("Referer", PAGE_URL)
-                        .post(uploadBody)
-                        .build()
-
-                    val serverFilename = httpClient.newCall(uploadReq).execute().use { resp ->
-                        if (!resp.isSuccessful) {
-                            throw IllegalStateException("Upload gagal HTTP ${resp.code}")
-                        }
-                        val bodyStr = resp.body?.string().orEmpty()
-                        JSONObject(bodyStr).optString("server_filename", "")
-                    }
-                    if (serverFilename.isBlank()) {
-                        throw IllegalStateException("server_filename kosong dari iLoveIMG")
-                    }
+                    val serverFilename = uploadImage(baseUrl, PAGE_URL, session, jpegBytes)
 
                     // 2. Proses hapus background di /v1/removebackground
                     val processBody = MultipartBody.Builder()
@@ -689,6 +902,180 @@ object ILoveImgClient {
             Timber.w(e, "iLoveIMG tidak dapat diakses, beralih ke fallback berikutnya")
             null
         }
+    }
+
+    /**
+     * Memperbesar dan menajamkan foto menjadi HD sebelum pemisahan background
+     * menggunakan endpoint tanpa API key iLoveIMG Upscale (`upscaleimage`).
+     */
+    suspend fun upscaleImage(source: Bitmap, maxResultSide: Int = 2160): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            val session = fetchSession(UPSCALE_PAGE_URL)
+            val orderedServers = rankHealthyServers(session.servers)
+            val srcMax = max(source.width, source.height)
+            val multiplier = if (srcMax < 540) "4" else "2"
+            val uploadCap = if (multiplier == "4") 540 else 1080
+            val jpegBytes = PosterBgCodec.encodeJpeg(source, maxSide = uploadCap, quality = 94)
+
+            for (server in orderedServers.take(3)) {
+                try {
+                    val baseUrl = "https://$server$HOST_SUFFIX"
+                    val serverFilename = uploadImage(baseUrl, UPSCALE_PAGE_URL, session, jpegBytes)
+
+                    val processBody = MultipartBody.Builder()
+                        .setType(MultipartBody.FORM)
+                        .addFormDataPart("task", session.taskId)
+                        .addFormDataPart("tool", "upscaleimage")
+                        .addFormDataPart("files[0][server_filename]", serverFilename)
+                        .addFormDataPart("files[0][filename]", "photo.jpg")
+                        .addFormDataPart("multiplier", multiplier)
+                        .addFormDataPart("v", "web.0")
+                        .build()
+
+                    val processReq = Request.Builder()
+                        .url("$baseUrl/v1/process")
+                        .header("User-Agent", USER_AGENT)
+                        .header("Authorization", "Bearer ${session.token}")
+                        .header("Origin", ORIGIN_URL)
+                        .header("Referer", UPSCALE_PAGE_URL)
+                        .post(processBody)
+                        .build()
+
+                    val statusOk = httpClient.newCall(processReq).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("Upscale gagal HTTP ${resp.code}")
+                        }
+                        val status = JSONObject(resp.body?.string().orEmpty()).optString("status", "")
+                        status == "TaskSuccess" || status.isEmpty()
+                    }
+                    if (!statusOk) throw IllegalStateException("Status upscale iLoveIMG bukan TaskSuccess")
+
+                    val dlReq = Request.Builder()
+                        .url("$baseUrl/v1/download/${session.taskId}")
+                        .header("User-Agent", USER_AGENT)
+                        .header("Authorization", "Bearer ${session.token}")
+                        .header("Origin", ORIGIN_URL)
+                        .header("Referer", UPSCALE_PAGE_URL)
+                        .get()
+                        .build()
+
+                    val resultBytes = httpClient.newCall(dlReq).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("Download upscale HTTP ${resp.code}")
+                        }
+                        resp.body?.bytes() ?: throw IllegalStateException("Body upscale kosong")
+                    }
+
+                    val upscaled = PosterBgCodec.decodeArgbCapped(resultBytes, maxResultSide)
+                    if (upscaled != null && upscaled.width >= source.width && upscaled.height >= source.height) {
+                        Timber.d("iLoveIMG HD Upscale berhasil di $server (${source.width}x${source.height} -> ${upscaled.width}x${upscaled.height})")
+                        return@withContext upscaled
+                    }
+                    upscaled?.recycle()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Throwable) {
+                    Timber.w(e, "iLoveIMG upscale gagal di $server, mencoba server berikutnya...")
+                }
+            }
+            null
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Throwable) {
+            Timber.w(e, "iLoveIMG upscale tidak dapat diakses, memakai peningkat HD lokal")
+            null
+        }
+    }
+}
+
+/**
+ * Mengubah foto menjadi HD sebelum proses penghapusan latar belakang:
+ * 1. Cloud AI HD Upscaler tanpa API key (iLoveIMG Upscale AI).
+ * 2. Fallback lokal on-device: upscale terfilter ke minimal 1600px + penajaman tepi luminance Unsharp Mask.
+ */
+object PosterHdUpscaler {
+    data class HdResult(
+        val bitmap: Bitmap,
+        val engineLabel: String,
+    )
+
+    suspend fun upscaleBeforeCutout(
+        source: Bitmap,
+        targetMaxSide: Int = 2160,
+        onProgress: (String) -> Unit = {},
+    ): HdResult {
+        onProgress("Membuat foto HD (AI Upscaler)...")
+        ILoveImgClient.upscaleImage(source, maxResultSide = targetMaxSide)?.let { aiHd ->
+            return HdResult(bitmap = aiHd, engineLabel = "AI HD Upscaler")
+        }
+
+        onProgress("Meningkatkan ketajaman foto ke HD...")
+        val localHd = withContext(Dispatchers.Default) {
+            localEnhanceToHd(source, targetMaxSide)
+        }
+        return HdResult(bitmap = localHd, engineLabel = "HD Lokal")
+    }
+
+    private fun localEnhanceToHd(source: Bitmap, targetMaxSide: Int): Bitmap {
+        val w = source.width
+        val h = source.height
+        val longSide = max(w, h).coerceAtLeast(1)
+        val desiredLong = if (longSide < 1600) min(targetMaxSide, max(1600, longSide * 2)) else min(targetMaxSide, longSide)
+        val scaled = if (desiredLong != longSide) {
+            val scale = desiredLong.toFloat() / longSide
+            Bitmap.createScaledBitmap(
+                source,
+                max(1, (w * scale).toInt()),
+                max(1, (h * scale).toInt()),
+                true,
+            )
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, true) ?: source
+        }
+
+        val sw = scaled.width
+        val sh = scaled.height
+        if (sw < 3 || sh < 3) return scaled
+        val n = sw * sh
+        val px = IntArray(n)
+        scaled.getPixels(px, 0, sw, 0, 0, sw, sh)
+        val out = px.copyOf()
+
+        // Hitung luminans cepat & terapkan Unsharp Mask bertreshold agar tepi subjek tajam tanpa noise berlebih
+        val luma = FloatArray(n)
+        for (i in 0 until n) {
+            val c = px[i]
+            val r = (c ushr 16) and 255
+            val g = (c ushr 8) and 255
+            val b = c and 255
+            luma[i] = 0.299f * r + 0.587f * g + 0.114f * b
+        }
+
+        val strength = 0.34f
+        val threshold = 4.5f
+        for (y in 1 until sh - 1) {
+            val row = y * sw
+            for (x in 1 until sw - 1) {
+                val i = row + x
+                val blur = (
+                    luma[i - sw - 1] + luma[i - sw] * 2f + luma[i - sw + 1] +
+                        luma[i - 1] * 2f + luma[i] * 4f + luma[i + 1] * 2f +
+                        luma[i + sw - 1] + luma[i + sw] * 2f + luma[i + sw + 1]
+                    ) / 16f
+                val detail = luma[i] - blur
+                if (abs(detail) <= threshold) continue
+                val delta = (detail * strength).coerceIn(-28f, 28f).toInt()
+                val c = px[i]
+                val a = c ushr 24
+                val r = (((c ushr 16) and 255) + delta).coerceIn(0, 255)
+                val g = (((c ushr 8) and 255) + delta).coerceIn(0, 255)
+                val b = ((c and 255) + delta).coerceIn(0, 255)
+                out[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        val sharpened = Bitmap.createBitmap(out, sw, sh, Bitmap.Config.ARGB_8888)
+        if (scaled !== source && scaled !== sharpened) scaled.recycle()
+        return sharpened
     }
 }
 

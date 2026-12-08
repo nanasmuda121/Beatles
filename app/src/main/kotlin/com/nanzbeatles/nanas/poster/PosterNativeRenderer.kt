@@ -209,12 +209,12 @@ class PosterNativeRenderer(
                     bitmapPaint.alpha = 255
                     canvas.drawBitmap(gradBmp, 0f, 0f, bitmapPaint)
                 } else {
-                    canvas.drawColor(Color.rgb(16, 18, 23))
+                    canvas.drawColor(Color.BLACK)
                 }
             }
             BackgroundMode.PHOTO -> {
                 if (elements.none { it.kind == ElementKind.BACKGROUND }) {
-                    canvas.drawColor(Color.rgb(16, 18, 23))
+                    canvas.drawColor(Color.BLACK)
                 }
             }
         }

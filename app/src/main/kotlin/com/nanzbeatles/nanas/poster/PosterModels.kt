@@ -76,6 +76,14 @@ enum class PosterAspect(val label: String, val ratio: Float) {
 
 enum class BackgroundMode { PHOTO, SOLID, GRADIENT }
 
+enum class Mode2BackgroundChoice {
+    BLACK_DEFAULT,
+    ORIGINAL_PHOTO,
+    CUSTOM_PHOTO,
+    SOLID_COLOR,
+    GRADIENT,
+}
+
 enum class ElementKind { BACKGROUND, CARD, CUTOUT, STICKER }
 
 val STAR_STICKER_RES = listOf(
@@ -250,6 +258,8 @@ class PhotoSlot(val id: String, val uri: android.net.Uri) {
     var engineLabel by mutableStateOf<String?>(null)
     var isCloudCutout by mutableStateOf(false)
     var statusMessage by mutableStateOf<String?>(null)
+    var hdEnhanced by mutableStateOf(false)
+    var hdEngineLabel by mutableStateOf<String?>(null)
     var original: Bitmap? = null
     var editor by mutableStateOf<CutoutEditor?>(null)
     var keepOriginal by mutableStateOf(false)
@@ -267,8 +277,8 @@ val CARD_COLOR_PRESETS: List<Int> = listOf(
 )
 
 val SOLID_BG_PRESETS: List<Int> = listOf(
-    0xFF101217.toInt(), 0xFF1F3B5C.toInt(), 0xFF5E2227.toInt(), 0xFF2B2B2B.toInt(),
-    0xFFE8DCC8.toInt(), 0xFF3D2B56.toInt(),
+    0xFF000000.toInt(), 0xFF101217.toInt(), 0xFF1F3B5C.toInt(), 0xFF5E2227.toInt(),
+    0xFF2B2B2B.toInt(), 0xFFE8DCC8.toInt(), 0xFF3D2B56.toInt(),
 )
 
 val GRADIENT_BG_PRESETS: List<Pair<Int, Int>> = listOf(

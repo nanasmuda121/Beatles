@@ -491,6 +491,14 @@ private fun ModeStep(vm: PosterViewModel) {
                             },
                             label = { Text(theme.label) },
                         )
+                        if ((vm.mode == PosterMode.PHOTO3D && vm.mode2BgChoice == Mode2BackgroundChoice.GRADIENT) ||
+                            (vm.mode != PosterMode.PHOTO3D && vm.bgMode == BackgroundMode.GRADIENT)
+                        ) {
+                            GradientPresetRow(
+                                selectedIndex = vm.gradientIndex,
+                                onSelect = { vm.gradientIndex = it },
+                            )
+                        }
                     }
                 }
             }
@@ -638,10 +646,10 @@ private fun PhotosStep(vm: PosterViewModel) {
     ) {
         Text(
             if (single) {
-                "Pilih 1 foto terbaik. Karakter dan background akan dipisahkan otomatis agar bisa digeser terpisah di editor."
+                "Pilih 1 foto terbaik. Foto akan ditingkatkan ke HD terlebih dahulu, lalu karakter dan background dipisahkan otomatis."
             } else {
-                "Tambahkan minimal 1 foto (maksimal ${PosterMetrics.MAX_PHOTOS} foto untuk 3 kartu lagu). " +
-                    "Karakter akan dipisahkan otomatis dari objek sekitar."
+                "Tambahkan minimal 1 foto (maksimal ${PosterMetrics.MAX_PHOTOS} foto). " +
+                    "Foto otomatis dibuat HD terlebih dahulu sebelum penghapusan background."
             },
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -711,13 +719,18 @@ private fun PhotosStep(vm: PosterViewModel) {
         }
         if (loading) {
             val activeMsg = vm.photos.firstOrNull { it.status == SlotStatus.LOADING }?.statusMessage
-                ?: "Memproses pemisahan karakter presisi tinggi... mohon tunggu sebentar."
+                ?: "Membuat foto HD & memproses pemisahan karakter... mohon tunggu sebentar."
             Text(activeMsg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         } else {
-            val engines = vm.photos.mapNotNull { it.engineLabel }.distinct()
-            if (engines.isNotEmpty()) {
+            val hdEngines = vm.photos.mapNotNull { it.hdEngineLabel }.distinct()
+            val cutoutEngines = vm.photos.mapNotNull { it.engineLabel }.distinct()
+            if (hdEngines.isNotEmpty() || cutoutEngines.isNotEmpty()) {
+                val summary = buildList {
+                    if (hdEngines.isNotEmpty()) add("HD: ${hdEngines.joinToString(", ")}")
+                    if (cutoutEngines.isNotEmpty()) add("Potong: ${cutoutEngines.joinToString(", ")}")
+                }.joinToString(" • ")
                 Text(
-                    text = "Engine AI: ${engines.joinToString(", ")}",
+                    text = summary,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -1122,6 +1135,9 @@ private fun BackgroundStep(vm: PosterViewModel) {
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(PosterMetrics.MAX_BACKGROUNDS)
     ) { uris -> vm.addBackgrounds(uris) }
+    val singleBgPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) vm.setCustomMode2Background(uri) }
     var blur by remember { mutableFloatStateOf(vm.bgBlur) }
 
     Column(
@@ -1131,124 +1147,282 @@ private fun BackgroundStep(vm: PosterViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = vm.bgMode == BackgroundMode.PHOTO,
-                onClick = { vm.bgMode = BackgroundMode.PHOTO },
-                label = { Text("Foto") },
-            )
-            FilterChip(
-                selected = vm.bgMode == BackgroundMode.SOLID,
-                onClick = { vm.bgMode = BackgroundMode.SOLID },
-                label = { Text("Warna polos") },
-            )
-            FilterChip(
-                selected = vm.bgMode == BackgroundMode.GRADIENT,
-                onClick = { vm.bgMode = BackgroundMode.GRADIENT },
-                label = { Text("Gradasi") },
-            )
-        }
+        Text(
+            "Background foto bersifat opsional. Jika tidak menambahkan foto, poster memakai background bawaan hitam (#000000).",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
-        when (vm.bgMode) {
-            BackgroundMode.PHOTO -> {
-                Text(
-                    "Pilih 1 sampai ${PosterMetrics.MAX_BACKGROUNDS} foto. Jika memilih 3 foto, tampil sebagai " +
-                        "3 pita kolase buram bertingkat persis seperti referensi Mode 1.",
-                    style = MaterialTheme.typography.bodyMedium,
+        if (vm.mode == PosterMode.PHOTO3D) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.BLACK_DEFAULT,
+                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.BLACK_DEFAULT) },
+                    label = { Text("Bawaan Hitam") },
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    vm.bgBlurred.forEachIndexed { i, bmp ->
-                        Box(
-                            Modifier
-                                .size(100.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                        ) {
-                            androidx.compose.foundation.Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            IconButton(
-                                onClick = { vm.removeBackgroundPhoto(i) },
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(32.dp),
-                            ) { Icon(Icons.Rounded.Close, contentDescription = "Hapus", tint = Color.White) }
-                        }
+                FilterChip(
+                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.CUSTOM_PHOTO,
+                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.CUSTOM_PHOTO) },
+                    label = { Text("Foto (Opsional)") },
+                )
+                FilterChip(
+                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO,
+                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.ORIGINAL_PHOTO) },
+                    label = { Text("Latar Foto Asli") },
+                )
+                FilterChip(
+                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.SOLID_COLOR,
+                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.SOLID_COLOR) },
+                    label = { Text("Warna polos") },
+                )
+                FilterChip(
+                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.GRADIENT,
+                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.GRADIENT) },
+                    label = { Text("Gradasi") },
+                )
+            }
+
+            when (vm.mode2BgChoice) {
+                Mode2BackgroundChoice.BLACK_DEFAULT -> {
+                    Text(
+                        "Memakai latar belakang bawaan Hitam Murni (#000000).",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                Mode2BackgroundChoice.ORIGINAL_PHOTO -> {
+                    val previewBmp = vm.readyPhotos.firstOrNull()?.let { it.cleanBackground ?: it.original }
+                    if (previewBmp != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = previewBmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(120.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                        )
                     }
-                    if (vm.bgCount < PosterMetrics.MAX_BACKGROUNDS) {
+                    Text(
+                        "Memakai latar foto asli yang sudah dibersihkan dari subjek.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Mode2BackgroundChoice.CUSTOM_PHOTO -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val customBmp = vm.customMode2Bg
+                        if (customBmp != null) {
+                            Box(
+                                Modifier
+                                    .size(104.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = customBmp.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                IconButton(
+                                    onClick = { vm.clearCustomMode2Background() },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(32.dp),
+                                ) { Icon(Icons.Rounded.Close, contentDescription = "Hapus", tint = Color.White) }
+                            }
+                        }
                         Box(
                             Modifier
-                                .size(100.dp)
+                                .size(104.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .border(BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(12.dp))
                                 .clickable {
-                                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    singleBgPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
                                 },
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Rounded.Add, contentDescription = "Tambah background") }
+                        ) { Icon(Icons.Rounded.Add, contentDescription = "Pilih foto background") }
+                    }
+                    if (vm.customMode2Bg == null) {
+                        Text(
+                            "Belum memilih foto background — akan memakai Hitam (#000000) bawaan jika langsung lanjut.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
-                Text("Tingkat blur", style = MaterialTheme.typography.labelMedium)
-                Slider(
-                    value = blur,
-                    onValueChange = { blur = it },
-                    onValueChangeFinished = { vm.applyBlur(blur) },
+                Mode2BackgroundChoice.SOLID_COLOR -> SolidColorPresetRow(
+                    selectedColor = vm.solidColor,
+                    onSelect = { vm.solidColor = it },
                 )
-                if (vm.bgLoading) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Memproses background...", style = MaterialTheme.typography.bodySmall)
+                Mode2BackgroundChoice.GRADIENT -> GradientPresetRow(
+                    selectedIndex = vm.gradientIndex,
+                    onSelect = { vm.gradientIndex = it },
+                )
+            }
+        } else {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = vm.bgMode == BackgroundMode.SOLID && vm.solidColor == SOLID_BG_PRESETS[0],
+                    onClick = { vm.useDefaultBlackBackground() },
+                    label = { Text("Bawaan Hitam") },
+                )
+                FilterChip(
+                    selected = vm.bgMode == BackgroundMode.PHOTO,
+                    onClick = { vm.bgMode = BackgroundMode.PHOTO },
+                    label = { Text("Foto (Opsional)") },
+                )
+                FilterChip(
+                    selected = vm.bgMode == BackgroundMode.SOLID && vm.solidColor != SOLID_BG_PRESETS[0],
+                    onClick = { vm.bgMode = BackgroundMode.SOLID },
+                    label = { Text("Warna polos") },
+                )
+                FilterChip(
+                    selected = vm.bgMode == BackgroundMode.GRADIENT,
+                    onClick = { vm.bgMode = BackgroundMode.GRADIENT },
+                    label = { Text("Gradasi") },
+                )
+            }
+
+            when (vm.bgMode) {
+                BackgroundMode.PHOTO -> {
+                    Text(
+                        "Opsional: pilih 1 sampai ${PosterMetrics.MAX_BACKGROUNDS} foto untuk kolase background, " +
+                            "atau langsung lanjut menggunakan background hitam bawaan.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        vm.bgBlurred.forEachIndexed { i, bmp ->
+                            Box(
+                                Modifier
+                                    .size(100.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                IconButton(
+                                    onClick = { vm.removeBackgroundPhoto(i) },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(32.dp),
+                                ) { Icon(Icons.Rounded.Close, contentDescription = "Hapus", tint = Color.White) }
+                            }
+                        }
+                        if (vm.bgCount < PosterMetrics.MAX_BACKGROUNDS) {
+                            Box(
+                                Modifier
+                                    .size(100.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Rounded.Add, contentDescription = "Tambah background") }
+                        }
+                    }
+                    if (vm.bgCount > 0) {
+                        Text("Tingkat blur", style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = blur,
+                            onValueChange = { blur = it },
+                            onValueChangeFinished = { vm.applyBlur(blur) },
+                        )
+                    }
+                    if (vm.bgLoading) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Memproses background...", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
-            }
-            BackgroundMode.SOLID -> Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SOLID_BG_PRESETS.forEach { c ->
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Color(c))
-                            .border(
-                                if (vm.solidColor == c) 3.dp else 1.dp,
-                                if (vm.solidColor == c) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                CircleShape,
-                            )
-                            .clickable { vm.solidColor = c }
-                    )
-                }
-            }
-            BackgroundMode.GRADIENT -> Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GRADIENT_BG_PRESETS.forEachIndexed { i, (a, b) ->
-                    Box(
-                        Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Brush.verticalGradient(listOf(Color(a), Color(b))))
-                            .border(
-                                if (vm.gradientIndex == i) 3.dp else 1.dp,
-                                if (vm.gradientIndex == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                CircleShape,
-                            )
-                            .clickable { vm.gradientIndex = i }
-                    )
-                }
+                BackgroundMode.SOLID -> SolidColorPresetRow(
+                    selectedColor = vm.solidColor,
+                    onSelect = { vm.solidColor = it },
+                )
+                BackgroundMode.GRADIENT -> GradientPresetRow(
+                    selectedIndex = vm.gradientIndex,
+                    onSelect = { vm.gradientIndex = it },
+                )
             }
         }
 
+        val ctaText = if (vm.effectiveBgMode == BackgroundMode.SOLID && vm.effectiveSolidColor == SOLID_BG_PRESETS[0]) {
+            "Lanjut (Background Hitam)"
+        } else {
+            "Lanjut ke editor"
+        }
         Button(
             onClick = { vm.enterEditor() },
             enabled = vm.canContinueFromBackground() && !vm.bgLoading,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Lanjut ke editor") }
+        ) { Text(ctaText) }
+    }
+}
+
+@Composable
+private fun SolidColorPresetRow(
+    selectedColor: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SOLID_BG_PRESETS.forEach { c ->
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(c))
+                    .border(
+                        if (selectedColor == c) 3.dp else 1.dp,
+                        if (selectedColor == c) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        CircleShape,
+                    )
+                    .clickable { onSelect(c) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun GradientPresetRow(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        GRADIENT_BG_PRESETS.forEachIndexed { i, (a, b) ->
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(Color(a), Color(b))))
+                    .border(
+                        if (selectedIndex == i) 3.dp else 1.dp,
+                        if (selectedIndex == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        CircleShape,
+                    )
+                    .clickable { onSelect(i) }
+            )
+        }
     }
 }
 
@@ -3335,8 +3509,41 @@ private fun EditorPanel(
                             }
                         }
 
+                        Text("Background (Opsional)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         if (vm.mode == PosterMode.PHOTO3D) {
-                            Text("Background Foto", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilterChip(
+                                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.BLACK_DEFAULT,
+                                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.BLACK_DEFAULT) },
+                                    label = { Text("Bawaan Hitam") },
+                                )
+                                FilterChip(
+                                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.CUSTOM_PHOTO,
+                                    onClick = {
+                                        if (vm.customMode2Bg != null) {
+                                            vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.CUSTOM_PHOTO)
+                                        } else {
+                                            customBgPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }
+                                    },
+                                    label = { Text("Pilih Foto") },
+                                )
+                                FilterChip(
+                                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO,
+                                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.ORIGINAL_PHOTO) },
+                                    label = { Text("Latar Foto Asli") },
+                                )
+                                FilterChip(
+                                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.GRADIENT,
+                                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.GRADIENT) },
+                                    label = { Text("Gradasi") },
+                                )
+                            }
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3350,14 +3557,55 @@ private fun EditorPanel(
                                     },
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Text("Ganti Background")
+                                    Text(if (vm.customMode2Bg == null) "Tambah Foto Background" else "Ganti Foto Background")
                                 }
-                                if (vm.customMode2Bg != null) {
-                                    TextButton(onClick = { vm.clearCustomMode2Background() }) {
-                                        Text("Background Asli")
+                                if (vm.mode2BgChoice != Mode2BackgroundChoice.BLACK_DEFAULT) {
+                                    TextButton(onClick = { vm.useDefaultBlackBackground() }) {
+                                        Text("Hitam")
                                     }
                                 }
                             }
+                        } else {
+                            Row(
+                                Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilterChip(
+                                    selected = vm.bgMode == BackgroundMode.SOLID && vm.solidColor == SOLID_BG_PRESETS[0],
+                                    onClick = { vm.useDefaultBlackBackground() },
+                                    label = { Text("Bawaan Hitam") },
+                                )
+                                FilterChip(
+                                    selected = vm.bgMode == BackgroundMode.PHOTO,
+                                    onClick = {
+                                        if (vm.bgBlurred.isNotEmpty()) {
+                                            vm.bgMode = BackgroundMode.PHOTO
+                                            vm.syncMode1BackgroundLayers()
+                                        } else {
+                                            customBgPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }
+                                    },
+                                    label = { Text("Foto Background") },
+                                )
+                                FilterChip(
+                                    selected = vm.bgMode == BackgroundMode.GRADIENT,
+                                    onClick = {
+                                        vm.bgMode = BackgroundMode.GRADIENT
+                                        vm.syncMode1BackgroundLayers()
+                                    },
+                                    label = { Text("Gradasi") },
+                                )
+                            }
+                        }
+                        if ((vm.mode == PosterMode.PHOTO3D && vm.mode2BgChoice == Mode2BackgroundChoice.GRADIENT) ||
+                            (vm.mode != PosterMode.PHOTO3D && vm.bgMode == BackgroundMode.GRADIENT)
+                        ) {
+                            GradientPresetRow(
+                                selectedIndex = vm.gradientIndex,
+                                onSelect = { vm.gradientIndex = it },
+                            )
                         }
                     }
                 }

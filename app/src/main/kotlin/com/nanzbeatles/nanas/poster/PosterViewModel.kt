@@ -109,12 +109,7 @@ class PosterViewModel @Inject constructor(
             PosterStep.PHOTOS -> PosterStep.SONGS
             PosterStep.CUTOUT -> PosterStep.PHOTOS
             PosterStep.BACKGROUND -> PosterStep.CUTOUT
-            PosterStep.EDITOR ->
-                when {
-                    mode != PosterMode.PHOTO3D -> PosterStep.BACKGROUND
-                    readyPhotos.isEmpty() -> PosterStep.PHOTOS
-                    else -> PosterStep.CUTOUT
-                }
+            PosterStep.EDITOR -> PosterStep.BACKGROUND
         }
         step = prev
         return true
@@ -196,6 +191,12 @@ class PosterViewModel @Inject constructor(
             photos.clear()
             currentPhoto = 0
             customMode2Bg = null
+            mode2BgChoice = Mode2BackgroundChoice.BLACK_DEFAULT
+            bgMode = BackgroundMode.SOLID
+            solidColor = SOLID_BG_PRESETS[0]
+            bgRaw.clear()
+            bgBlurred = emptyList()
+            bgCount = 0
             videoAudioSong = null
             videoAudioStartSec = 0f
             videoAudioEndSec = 15f
@@ -496,16 +497,38 @@ class PosterViewModel @Inject constructor(
         return mapped to false
     }
 
+    /** Pilihan background Mode 2 (opsional — bawaan default hitam murni #000000). */
+    var mode2BgChoice by mutableStateOf(Mode2BackgroundChoice.BLACK_DEFAULT)
+        private set
+
     /** Background kustom foto opsional untuk Mode 2 jika user ingin mengganti background dengan foto lain. */
     var customMode2Bg by mutableStateOf<Bitmap?>(null)
         private set
+
+    fun selectMode2BackgroundChoice(choice: Mode2BackgroundChoice) {
+        mode2BgChoice = choice
+        if (choice == Mode2BackgroundChoice.BLACK_DEFAULT) {
+            solidColor = SOLID_BG_PRESETS[0]
+        }
+        syncMode2BackgroundLayer()
+    }
 
     fun setCustomMode2Background(uri: Uri) {
         viewModelScope.launch {
             try {
                 val bmp = PosterImageLoader.decode(context, uri, 1920)
                 customMode2Bg = bmp
-                ensureBackgroundElementPresent()
+                if (mode == PosterMode.PHOTO3D) {
+                    mode2BgChoice = Mode2BackgroundChoice.CUSTOM_PHOTO
+                    syncMode2BackgroundLayer()
+                } else {
+                    bgRaw.clear()
+                    bgRaw.add(bmp)
+                    bgCount = bgRaw.size
+                    bgMode = BackgroundMode.PHOTO
+                    rebuildBlur()
+                    syncMode1BackgroundLayers()
+                }
             } catch (_: Exception) {
             }
         }
@@ -513,6 +536,43 @@ class PosterViewModel @Inject constructor(
 
     fun clearCustomMode2Background() {
         customMode2Bg = null
+        if (mode2BgChoice == Mode2BackgroundChoice.CUSTOM_PHOTO) {
+            mode2BgChoice = Mode2BackgroundChoice.BLACK_DEFAULT
+        }
+        syncMode2BackgroundLayer()
+    }
+
+    private fun syncMode2BackgroundLayer() {
+        if (mode != PosterMode.PHOTO3D || elements.isEmpty()) return
+        val wantsPhotoBg = (mode2BgChoice == Mode2BackgroundChoice.CUSTOM_PHOTO && customMode2Bg != null) ||
+            (mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO &&
+                (readyPhotos.firstOrNull()?.cleanBackground ?: readyPhotos.firstOrNull()?.original) != null)
+        if (wantsPhotoBg) {
+            ensureBackgroundElementPresent()
+        } else {
+            elements = elements.filterNot { it.kind == ElementKind.BACKGROUND }
+        }
+    }
+
+    fun syncMode1BackgroundLayers() {
+        if (mode != PosterMode.COLLAGE || elements.isEmpty()) return
+        val withoutBg = elements.filterNot { it.kind == ElementKind.BACKGROUND }
+        elements = if (bgMode == BackgroundMode.PHOTO && bgBlurred.isNotEmpty()) {
+            val n = bgBlurred.size
+            val bgEls = (0 until n).map { i ->
+                PosterElement(
+                    id = UUID.randomUUID().toString(),
+                    kind = ElementKind.BACKGROUND,
+                    refIndex = i,
+                    cx = 0.5f,
+                    cy = (i + 0.5f) / n,
+                    bgCount = n,
+                )
+            }
+            bgEls + withoutBg
+        } else {
+            withoutBg
+        }
     }
 
     private fun ensureBackgroundElementPresent() {
@@ -530,24 +590,49 @@ class PosterViewModel @Inject constructor(
         }
     }
 
-    /** Background yang dikirim ke kanvas: background foto bersih (Mode 2) atau kolase blur (Mode 1). */
+    /** Background yang dikirim ke kanvas: background opsional (foto asli / kustom di Mode 2, atau kolase blur di Mode 1). */
     val canvasBackgrounds: List<Bitmap>
         get() = if (mode == PosterMode.PHOTO3D) {
-            val slot = readyPhotos.firstOrNull()
-            listOfNotNull(customMode2Bg ?: slot?.cleanBackground ?: slot?.original)
+            when (mode2BgChoice) {
+                Mode2BackgroundChoice.CUSTOM_PHOTO -> listOfNotNull(customMode2Bg)
+                Mode2BackgroundChoice.ORIGINAL_PHOTO -> {
+                    val slot = readyPhotos.firstOrNull()
+                    listOfNotNull(slot?.cleanBackground ?: slot?.original)
+                }
+                else -> emptyList()
+            }
         } else {
             bgBlurred
         }
 
     val effectiveBgMode: BackgroundMode
-        get() = if (mode == PosterMode.PHOTO3D) BackgroundMode.PHOTO else bgMode
+        get() = if (mode == PosterMode.PHOTO3D) {
+            when (mode2BgChoice) {
+                Mode2BackgroundChoice.BLACK_DEFAULT,
+                Mode2BackgroundChoice.SOLID_COLOR -> BackgroundMode.SOLID
+                Mode2BackgroundChoice.GRADIENT -> BackgroundMode.GRADIENT
+                Mode2BackgroundChoice.ORIGINAL_PHOTO,
+                Mode2BackgroundChoice.CUSTOM_PHOTO -> {
+                    if (canvasBackgrounds.isNotEmpty()) BackgroundMode.PHOTO else BackgroundMode.SOLID
+                }
+            }
+        } else {
+            if (bgMode == BackgroundMode.PHOTO && bgBlurred.isEmpty()) BackgroundMode.SOLID else bgMode
+        }
+
+    val effectiveSolidColor: Int
+        get() = if (mode == PosterMode.PHOTO3D && mode2BgChoice == Mode2BackgroundChoice.BLACK_DEFAULT) {
+            SOLID_BG_PRESETS[0]
+        } else {
+            solidColor
+        }
 
     /** Rasio kanvas efektif (lebar / tinggi). Jika ORIGINAL, mengikuti rasio foto yang dipilih. */
     val effectiveAspectRatio: Float
         get() {
             if (aspect == PosterAspect.ORIGINAL) {
                 val refBmp = if (mode == PosterMode.PHOTO3D) {
-                    customMode2Bg ?: readyPhotos.firstOrNull()?.original
+                    canvasBackgrounds.firstOrNull() ?: readyPhotos.firstOrNull()?.original
                 } else {
                     bgBlurred.firstOrNull() ?: readyPhotos.firstOrNull()?.original
                 }
@@ -753,9 +838,21 @@ class PosterViewModel @Inject constructor(
         viewModelScope.launch {
             processMutex.withLock {
                 try {
-                    val decodeMax = if (mode == PosterMode.PHOTO3D) 1920 else 1280
-                    val original = slot.original ?: PosterImageLoader.decode(context, slot.uri, decodeMax)
-                    slot.original = original
+                    val decodeMax = if (mode == PosterMode.PHOTO3D) 1920 else 1440
+                    val hdMax = if (mode == PosterMode.PHOTO3D) 2160 else 1920
+                    if (!slot.hdEnhanced || slot.original == null) {
+                        val decoded = PosterImageLoader.decode(context, slot.uri, decodeMax)
+                        val hdResult = PosterHdUpscaler.upscaleBeforeCutout(
+                            source = decoded,
+                            targetMaxSide = hdMax,
+                            onProgress = { msg -> slot.statusMessage = msg },
+                        )
+                        if (hdResult.bitmap !== decoded) decoded.recycle()
+                        slot.original = hdResult.bitmap
+                        slot.hdEngineLabel = hdResult.engineLabel
+                        slot.hdEnhanced = true
+                    }
+                    val original = slot.original!!
                     try {
                         val outcome = CutoutEditor.create(
                             original = original,
@@ -810,7 +907,7 @@ class PosterViewModel @Inject constructor(
                             slot.cutoutBoundsInOriginal = null
                         }
                         slot.keepOriginal || editor == null -> {
-                            slot.finalBitmap = if (isMode2) null else slot.original
+                            slot.finalBitmap = if (isMode2 && mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO) null else slot.original
                             slot.cleanBackground = slot.original
                             slot.cutoutBoundsInOriginal = null
                         }
@@ -827,14 +924,14 @@ class PosterViewModel @Inject constructor(
                     }
                 }
             }
-            if (isMode2) enterEditor() else step = PosterStep.BACKGROUND
+            step = PosterStep.BACKGROUND
         }
     }
 
     val readyPhotos: List<PhotoSlot> get() = photos.filter { it.status == SlotStatus.DONE }
 
     // ------------------------------------------------------------------ background
-    var bgMode by mutableStateOf(BackgroundMode.PHOTO)
+    var bgMode by mutableStateOf(BackgroundMode.SOLID)
     var bgBlur by mutableFloatStateOf(0.72f)
     var solidColor by mutableIntStateOf(SOLID_BG_PRESETS[0])
     var gradientIndex by mutableIntStateOf(0)
@@ -851,6 +948,7 @@ class PosterViewModel @Inject constructor(
     fun addBackgrounds(uris: List<Uri>) {
         val room = PosterMetrics.MAX_BACKGROUNDS - bgRaw.size
         if (room <= 0 || uris.isEmpty()) return
+        bgMode = BackgroundMode.PHOTO
         bgLoading = true
         viewModelScope.launch {
             uris.take(room).forEach { uri ->
@@ -862,6 +960,7 @@ class PosterViewModel @Inject constructor(
             }
             bgCount = bgRaw.size
             rebuildBlur()
+            syncMode1BackgroundLayers()
         }
     }
 
@@ -869,8 +968,24 @@ class PosterViewModel @Inject constructor(
         if (index !in bgRaw.indices) return
         bgRaw.removeAt(index)
         bgCount = bgRaw.size
+        if (bgRaw.isEmpty() && bgMode == BackgroundMode.PHOTO) {
+            bgMode = BackgroundMode.SOLID
+        }
         bgLoading = true
-        viewModelScope.launch { rebuildBlur() }
+        viewModelScope.launch {
+            rebuildBlur()
+            syncMode1BackgroundLayers()
+        }
+    }
+
+    fun useDefaultBlackBackground() {
+        solidColor = SOLID_BG_PRESETS[0]
+        if (mode == PosterMode.PHOTO3D) {
+            selectMode2BackgroundChoice(Mode2BackgroundChoice.BLACK_DEFAULT)
+        } else {
+            bgMode = BackgroundMode.SOLID
+            syncMode1BackgroundLayers()
+        }
     }
 
     fun applyBlur(level: Float) {
@@ -891,12 +1006,11 @@ class PosterViewModel @Inject constructor(
         job.join()
     }
 
-    fun canContinueFromBackground(): Boolean =
-        bgMode != BackgroundMode.PHOTO || bgRaw.isNotEmpty()
+    fun canContinueFromBackground(): Boolean = true
 
     fun enterEditor() {
         val hasCutout = readyPhotos.firstOrNull()?.finalBitmap != null
-        val sig = "$mode|$bgMode|${bgBlurred.size}|${readyPhotos.size}|$hasCutout|${cards.joinToString(",") { it.song.id }}"
+        val sig = "$mode|$effectiveBgMode|$mode2BgChoice|${canvasBackgrounds.size}|${readyPhotos.size}|$hasCutout|${cards.joinToString(",") { it.song.id }}"
         if (elements.isEmpty() || sig != layoutSignature) {
             buildDefaultLayout()
             layoutSignature = sig
@@ -1058,7 +1172,7 @@ class PosterViewModel @Inject constructor(
      */
     private fun buildPhoto3dLayout() {
         val list = ArrayList<PosterElement>()
-        val hasBg = readyPhotos.firstOrNull()?.original != null || customMode2Bg != null
+        val hasBg = effectiveBgMode == BackgroundMode.PHOTO && canvasBackgrounds.isNotEmpty()
         val hasCutout = readyPhotos.firstOrNull()?.finalBitmap != null
         if (hasBg) {
             list.add(
@@ -1491,7 +1605,7 @@ class PosterViewModel @Inject constructor(
     fun targetExportResolution(): Pair<Int, Int> {
         val rawPair = run {
             val refBmp = if (mode == PosterMode.PHOTO3D) {
-                customMode2Bg ?: readyPhotos.firstOrNull()?.original
+                canvasBackgrounds.firstOrNull() ?: readyPhotos.firstOrNull()?.original
             } else {
                 bgBlurred.firstOrNull() ?: readyPhotos.firstOrNull()?.original
             }
@@ -1633,7 +1747,7 @@ class PosterViewModel @Inject constructor(
             cutouts = cutoutsSnapshot,
             backgrounds = backgroundsSnapshot,
             bgMode = effectiveBgMode,
-            solidColor = solidColor,
+            solidColor = effectiveSolidColor,
             gradient = GRADIENT_BG_PRESETS[gradientIndex.coerceIn(0, GRADIENT_BG_PRESETS.lastIndex)],
             baseSize = pureBaseSize,
             mode = currentMode,
