@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -194,7 +195,8 @@ fun LearnChordsDialog(
                             else -> userSettings.transpose
                         }
                         val simplify = userSettings.simplify || userSettings.displayMode == ChordDisplayMode.EASY
-                        val shapeKey = analysis.key.transpose(resolvedTranspose - userSettings.capo)
+                        val effectiveCapo = if (userSettings.instrument == ChordInstrument.PIANO) 0 else userSettings.capo
+                        val shapeKey = analysis.key.transpose(resolvedTranspose - effectiveCapo)
                         val soundingKey = analysis.key.transpose(resolvedTranspose)
 
                         val displayChords = remember(analysis, userSettings) {
@@ -220,6 +222,8 @@ fun LearnChordsDialog(
                             displayChords = displayChords,
                             alignedSheet = alignedSheet,
                             positionMs = positionMs,
+                            onSelectInstrument = viewModel::selectInstrument,
+                            onCyclePianoInversion = viewModel::cyclePianoInversion,
                             onSelectMode = viewModel::selectDisplayMode,
                             onAdjustCapo = viewModel::adjustCapo,
                             onAdjustTranspose = viewModel::adjustTranspose,
@@ -250,19 +254,20 @@ fun LearnChordsDialog(
 
     editingSegment?.let { seg ->
         val ready = uiState as? ChordUiState.Ready
+        val effectiveCapo = if (userSettings.instrument == ChordInstrument.PIANO) 0 else userSettings.capo
         val shapeKey = ready?.let {
             val t = when (userSettings.displayMode) {
                 ChordDisplayMode.KEY_C -> CapoOptimizer.keyCTargetTranspose(it.analysis.key) + userSettings.transpose
                 else -> userSettings.transpose
             }
-            it.analysis.key.transpose(t - userSettings.capo)
+            it.analysis.key.transpose(t - effectiveCapo)
         }
         val currentOffset = ready?.let {
             val t = when (userSettings.displayMode) {
                 ChordDisplayMode.KEY_C -> CapoOptimizer.keyCTargetTranspose(it.analysis.key) + userSettings.transpose
                 else -> userSettings.transpose
             }
-            t - userSettings.capo
+            t - effectiveCapo
         } ?: 0
 
         ChordEditorDialog(
@@ -433,6 +438,8 @@ private fun LearnChordsReadyContent(
     displayChords: List<DisplayChord>,
     alignedSheet: AlignedChordSheet,
     positionMs: Long,
+    onSelectInstrument: (ChordInstrument) -> Unit,
+    onCyclePianoInversion: () -> Unit,
     onSelectMode: (ChordDisplayMode) -> Unit,
     onAdjustCapo: (Int) -> Unit,
     onAdjustTranspose: (Int) -> Unit,
@@ -488,7 +495,7 @@ private fun LearnChordsReadyContent(
 
     Box(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Live active chord + Guitar Fingering + Mode/Capo/Transpose summary
+            // 1. Live active chord + Guitar/Piano Fingering + Mode/Capo/Transpose summary
             ActiveChordDashboardCard(
                 analysis = analysis,
                 userSettings = userSettings,
@@ -500,6 +507,8 @@ private fun LearnChordsReadyContent(
                 shownDiagramLabel = shownDiagramLabel,
                 isDiagramPinned = pinnedInspectChord != null,
                 onClearPin = { pinnedInspectChord = null },
+                onSelectInstrument = onSelectInstrument,
+                onCyclePianoInversion = onCyclePianoInversion,
                 onSelectMode = onSelectMode,
                 onAdjustCapo = onAdjustCapo,
                 onAdjustTranspose = onAdjustTranspose,
@@ -509,8 +518,13 @@ private fun LearnChordsReadyContent(
 
             // 2. Used Chords strip
             if (usedChords.isNotEmpty()) {
+                val isPiano = userSettings.instrument == ChordInstrument.PIANO
                 Text(
-                    text = AppLocaleManager.localized("Chords in song (tap to preview fingering)", "Chord dalam lagu (ketuk untuk lihat jari)"),
+                    text = if (isPiano) {
+                        AppLocaleManager.localized("Chords in song (tap to preview piano keys)", "Chord dalam lagu (ketuk untuk lihat tuts)")
+                    } else {
+                        AppLocaleManager.localized("Chords in song (tap to preview fingering)", "Chord dalam lagu (ketuk untuk lihat jari)")
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -538,13 +552,28 @@ private fun LearnChordsReadyContent(
                                     pinnedInspectChord = if (pinnedInspectChord == chordObj) null else chordObj
                                 },
                         ) {
-                            GuitarChordDiagram(
-                                chord = chordObj,
-                                chordLabel = label,
-                                width = 62.dp,
-                                height = 66.dp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            )
+                            if (isPiano) {
+                                PianoChordDiagram(
+                                    chord = chordObj,
+                                    chordLabel = label,
+                                    keyContext = shapeKey,
+                                    inversion = userSettings.pianoInversion,
+                                    showLeftHandBass = false,
+                                    showHeaderAndNotes = false,
+                                    keyboardHeight = 36.dp,
+                                    modifier = Modifier
+                                        .width(114.dp)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                )
+                            } else {
+                                GuitarChordDiagram(
+                                    chord = chordObj,
+                                    chordLabel = label,
+                                    width = 62.dp,
+                                    height = 66.dp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -642,12 +671,15 @@ private fun ActiveChordDashboardCard(
     shownDiagramLabel: String,
     isDiagramPinned: Boolean,
     onClearPin: () -> Unit,
+    onSelectInstrument: (ChordInstrument) -> Unit,
+    onCyclePianoInversion: () -> Unit,
     onSelectMode: (ChordDisplayMode) -> Unit,
     onAdjustCapo: (Int) -> Unit,
     onAdjustTranspose: (Int) -> Unit,
     onToggleSimplify: () -> Unit,
     onEditActive: () -> Unit,
 ) {
+    val isPiano = userSettings.instrument == ChordInstrument.PIANO
     val activeShapeLabel = activeSegment?.shapeChord?.format(key = shapeKey, simplify = simplify) ?: "N.C."
     val activeSoundLabel = activeSegment?.soundingChord?.format(key = soundingKey, simplify = simplify)
 
@@ -701,7 +733,7 @@ private fun ActiveChordDashboardCard(
                                 text = buildString {
                                     append(AppLocaleManager.localized("Orig: ${analysis.key.format()}", "Asli: ${analysis.key.format()}"))
                                     append(" • $tuningStr")
-                                    if (userSettings.capo > 0 && activeSoundLabel != null) {
+                                    if (!isPiano && userSettings.capo > 0 && activeSoundLabel != null) {
                                         append(" • ${AppLocaleManager.localized("Sound", "Bunyi")}: $activeSoundLabel")
                                     }
                                 },
@@ -715,64 +747,117 @@ private fun ActiveChordDashboardCard(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Version switcher: Easy / Key C / Original
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ChordModePill(
-                            selected = userSettings.displayMode == ChordDisplayMode.EASY,
-                            label = AppLocaleManager.localized("Easy", "Mudah"),
-                            onClick = { onSelectMode(ChordDisplayMode.EASY) },
-                        )
-                        ChordModePill(
-                            selected = userSettings.displayMode == ChordDisplayMode.KEY_C,
-                            label = AppLocaleManager.localized("Key C", "Kunci C"),
-                            onClick = { onSelectMode(ChordDisplayMode.KEY_C) },
-                        )
-                        ChordModePill(
-                            selected = userSettings.displayMode == ChordDisplayMode.ORIGINAL,
-                            label = AppLocaleManager.localized("Original", "Asli"),
-                            onClick = { onSelectMode(ChordDisplayMode.ORIGINAL) },
-                        )
+                    // Version switcher: Easy / Key C / Original (+ Instrument switch for Piano width)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ChordModePill(
+                                selected = userSettings.displayMode == ChordDisplayMode.EASY,
+                                label = AppLocaleManager.localized("Easy", "Mudah"),
+                                onClick = { onSelectMode(ChordDisplayMode.EASY) },
+                            )
+                            ChordModePill(
+                                selected = userSettings.displayMode == ChordDisplayMode.KEY_C,
+                                label = AppLocaleManager.localized("Key C", "Kunci C"),
+                                onClick = { onSelectMode(ChordDisplayMode.KEY_C) },
+                            )
+                            ChordModePill(
+                                selected = userSettings.displayMode == ChordDisplayMode.ORIGINAL,
+                                label = AppLocaleManager.localized("Original", "Asli"),
+                                onClick = { onSelectMode(ChordDisplayMode.ORIGINAL) },
+                            )
+                        }
+                        if (isPiano && isDiagramPinned) {
+                            Text(
+                                text = "$shownDiagramLabel • ${AppLocaleManager.localized("Live", "Live")}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onClearPin)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                if (!isPiano) {
+                    Spacer(modifier = Modifier.width(8.dp))
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    GuitarChordDiagram(
-                        chord = shownDiagramChord,
-                        chordLabel = shownDiagramLabel,
-                        width = 74.dp,
-                        height = 78.dp,
-                    )
-                    if (isDiagramPinned) {
-                        Text(
-                            text = AppLocaleManager.localized("Auto", "Live"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onClearPin)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        GuitarChordDiagram(
+                            chord = shownDiagramChord,
+                            chordLabel = shownDiagramLabel,
+                            width = 74.dp,
+                            height = 78.dp,
                         )
+                        if (isDiagramPinned) {
+                            Text(
+                                text = AppLocaleManager.localized("Auto", "Live"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onClearPin)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
             }
 
+            if (isPiano) {
+                Spacer(modifier = Modifier.height(8.dp))
+                PianoChordDiagram(
+                    chord = shownDiagramChord,
+                    chordLabel = shownDiagramLabel,
+                    keyContext = shapeKey,
+                    inversion = userSettings.pianoInversion,
+                    showLeftHandBass = true,
+                    showHeaderAndNotes = true,
+                    keyboardHeight = 66.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Capo / Transpose / Simplify controls
+            // Instrument switcher (Guitar / Piano) + Capo / Inversi / Transpose / Simplify controls
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                StepperControlChip(
-                    title = "Capo ${userSettings.capo}",
-                    onMinus = { onAdjustCapo(-1) },
-                    onPlus = { onAdjustCapo(1) },
-                    minusEnabled = userSettings.capo > 0,
-                    plusEnabled = userSettings.capo < 11,
+                InstrumentSwitchBar(
+                    selected = userSettings.instrument,
+                    onSelect = onSelectInstrument,
                 )
+                if (isPiano) {
+                    val invLabel = when (userSettings.pianoInversion) {
+                        PianoVoicings.INVERSION_AUTO_SMOOTH -> AppLocaleManager.localized("Smooth", "Auto Mulus")
+                        0 -> AppLocaleManager.localized("Root Pos", "Posisi Dasar")
+                        1 -> AppLocaleManager.localized("1st Inv", "Inversi 1")
+                        else -> AppLocaleManager.localized("2nd Inv", "Inversi 2")
+                    }
+                    ChordModePill(
+                        selected = userSettings.pianoInversion != 0,
+                        label = invLabel,
+                        onClick = onCyclePianoInversion,
+                    )
+                } else {
+                    StepperControlChip(
+                        title = "Capo ${userSettings.capo}",
+                        onMinus = { onAdjustCapo(-1) },
+                        onPlus = { onAdjustCapo(1) },
+                        minusEnabled = userSettings.capo > 0,
+                        plusEnabled = userSettings.capo < 11,
+                    )
+                }
                 val trText = when {
                     userSettings.transpose > 0 -> "+${userSettings.transpose}"
                     else -> "${userSettings.transpose}"
@@ -799,6 +884,48 @@ private fun ActiveChordDashboardCard(
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstrumentSwitchBar(
+    selected: ChordInstrument,
+    onSelect: (ChordInstrument) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ChordInstrument.entries.forEach { inst ->
+                val active = selected == inst
+                val label = when (inst) {
+                    ChordInstrument.GUITAR -> AppLocaleManager.localized("Guitar", "Gitar")
+                    ChordInstrument.PIANO -> "Piano"
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onSelect(inst) },
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
+                }
             }
         }
     }

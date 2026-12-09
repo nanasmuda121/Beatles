@@ -160,6 +160,12 @@ enum class ChordDisplayMode {
     ORIGINAL,
 }
 
+@Serializable
+enum class ChordInstrument {
+    GUITAR,
+    PIANO,
+}
+
 @Immutable
 @Serializable
 data class ChordUserEdit(
@@ -175,6 +181,8 @@ data class ChordUserSettings(
     val transpose: Int = 0,
     val capo: Int = 0,
     val simplify: Boolean = false,
+    val instrument: ChordInstrument = ChordInstrument.GUITAR,
+    val pianoInversion: Int = 0,
     val edits: List<ChordUserEdit> = emptyList(),
 )
 
@@ -307,7 +315,11 @@ object CapoOptimizer {
             ChordDisplayMode.KEY_C -> keyCTargetTranspose(analysis.key) + settings.transpose
             else -> settings.transpose
         }
-        val resolvedCapo = settings.capo.coerceIn(0, 11)
+        val resolvedCapo = if (settings.instrument == ChordInstrument.PIANO) {
+            0
+        } else {
+            settings.capo.coerceIn(0, 11)
+        }
         val simplify = settings.simplify || settings.displayMode == ChordDisplayMode.EASY
 
         // Merge baseline segments with user edits matching boundaries

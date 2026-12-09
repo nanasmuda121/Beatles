@@ -150,4 +150,65 @@ class ChordEngineTest {
         val decoded = json.decodeFromString<ChordAnalysis>(json.encodeToString(analysis))
         assertEquals(analysis, decoded)
     }
+
+    @Test
+    fun pianoVoicings_computesRootInversionsAndSlashBass() {
+        // C major: LH C3 (48), RH C4-E4-G4 (60, 64, 67)
+        val cRoot = PianoVoicings.voicingFor(Chord(0, ChordQuality.MAJ), inversion = 0)!!
+        assertEquals(48, cRoot.leftHandBassMidi)
+        assertEquals(listOf(60, 64, 67), cRoot.rightHandMidis.toList())
+
+        // C major 1st inversion: RH E4-G4-C5 (64, 67, 72)
+        val cInv1 = PianoVoicings.voicingFor(Chord(0, ChordQuality.MAJ), inversion = 1)!!
+        assertEquals(listOf(64, 67, 72), cInv1.rightHandMidis.toList())
+
+        // B major 1st inversion shifts neatly down into Octave 4 (D#4-F#4-B4 = 63, 66, 71)
+        val bInv1 = PianoVoicings.voicingFor(Chord(11, ChordQuality.MAJ), inversion = 1)!!
+        assertEquals(listOf(63, 66, 71), bInv1.rightHandMidis.toList())
+
+        // Slash chord F/A: LH A3 (57), RH F4-A4-C5 (65, 69, 72)
+        val fOverA = PianoVoicings.voicingFor(Chord(5, ChordQuality.MAJ, bass = 9), inversion = 0)!!
+        assertEquals(57, fOverA.leftHandBassMidi)
+        assertEquals(listOf(65, 69, 72), fOverA.rightHandMidis.toList())
+
+        // All qualities stay strictly within playable C3..B5 keyboard bounds
+        for (root in 0 until 12) {
+            for (q in ChordQuality.entries) {
+                for (inv in listOf(-1, 0, 1, 2)) {
+                    val v = PianoVoicings.voicingFor(Chord(root, q), inversion = inv)!!
+                    assertTrue(v.leftHandBassMidi in PianoVoicings.OCTAVE3_BASE_MIDI until PianoVoicings.OCTAVE4_BASE_MIDI)
+                    assertTrue(v.rightHandMidis.all { it in PianoVoicings.OCTAVE4_BASE_MIDI..PianoVoicings.OCTAVE5_TOP_MIDI })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun buildDisplayChords_ignoresGuitarCapoWhenInstrumentIsPiano() {
+        val analysis = ChordAnalysis(
+            durationMs = 4000L,
+            key = MusicalKey(8, false),
+            segments = listOf(ChordSegment(0L, 4000L, Chord(8, ChordQuality.MAJ))),
+        )
+        val guitarChords = CapoOptimizer.buildDisplayChords(
+            analysis,
+            ChordUserSettings(instrument = ChordInstrument.GUITAR, capo = 1),
+        )
+        val pianoChords = CapoOptimizer.buildDisplayChords(
+            analysis,
+            ChordUserSettings(instrument = ChordInstrument.PIANO, capo = 1),
+        )
+        assertEquals("G", guitarChords.first().shapeChord?.format(analysis.key.transpose(-1)))
+        assertEquals("Ab", pianoChords.first().shapeChord?.format(analysis.key))
+    }
+
+    @Test
+    fun legacyUserSettingsJson_defaultsToGuitarInstrument() {
+        val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+        val legacyJson = """{"displayMode":"EASY","transpose":0,"capo":2,"simplify":true}"""
+        val decoded = json.decodeFromString<ChordUserSettings>(legacyJson)
+        assertEquals(ChordInstrument.GUITAR, decoded.instrument)
+        assertEquals(0, decoded.pianoInversion)
+        assertEquals(2, decoded.capo)
+    }
 }

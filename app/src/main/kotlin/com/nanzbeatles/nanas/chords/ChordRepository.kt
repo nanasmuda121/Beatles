@@ -81,6 +81,20 @@ constructor(
     private fun userSettingsFile(mediaId: String): File =
         File(chordsDir, "${safeId(mediaId)}_user.json")
 
+    private fun preferredInstrumentFile(): File =
+        File(chordsDir, "preferred_instrument.txt")
+
+    private fun loadPreferredInstrument(): ChordInstrument {
+        val file = preferredInstrumentFile()
+        if (!file.exists()) return ChordInstrument.GUITAR
+        return runCatching { ChordInstrument.valueOf(file.readText().trim()) }
+            .getOrDefault(ChordInstrument.GUITAR)
+    }
+
+    private fun savePreferredInstrument(instrument: ChordInstrument) {
+        runCatching { preferredInstrumentFile().writeText(instrument.name) }
+    }
+
     fun stateFlow(mediaId: String): StateFlow<ChordUiState> =
         stateFlows.getOrPut(mediaId) {
             val cached = getCachedAnalysis(mediaId)
@@ -111,13 +125,17 @@ constructor(
             runCatching { json.decodeFromString<ChordUserSettings>(file.readText()) }.getOrNull()
         } else {
             null
-        } ?: ChordUserSettings()
+        } ?: ChordUserSettings(instrument = loadPreferredInstrument())
         settingsCache[mediaId] = loaded
         return loaded
     }
 
     fun updateUserSettings(mediaId: String, transform: (ChordUserSettings) -> ChordUserSettings) {
-        val next = transform(getUserSettings(mediaId))
+        val prev = getUserSettings(mediaId)
+        val next = transform(prev)
+        if (next.instrument != prev.instrument) {
+            savePreferredInstrument(next.instrument)
+        }
         settingsCache[mediaId] = next
         settingsFlows.getOrPut(mediaId) { MutableStateFlow(next) }.value = next
         runCatching {

@@ -73,7 +73,7 @@ constructor(
         repository.updateUserSettings(mediaId) { prev ->
             when (mode) {
                 ChordDisplayMode.EASY -> {
-                    val rec = if (analysis != null) {
+                    val rec = if (prev.instrument == ChordInstrument.GUITAR && analysis != null) {
                         CapoOptimizer.recommendBestCapo(
                             segments = analysis.segments,
                             baseTranspose = 0,
@@ -83,22 +83,36 @@ constructor(
                     prev.copy(
                         displayMode = ChordDisplayMode.EASY,
                         transpose = 0,
-                        capo = rec?.capo ?: prev.capo,
+                        capo = if (prev.instrument == ChordInstrument.GUITAR) (rec?.capo ?: prev.capo) else prev.capo,
                         simplify = true,
                     )
                 }
                 ChordDisplayMode.KEY_C -> prev.copy(
                     displayMode = ChordDisplayMode.KEY_C,
                     transpose = 0,
-                    capo = 0,
+                    capo = if (prev.instrument == ChordInstrument.GUITAR) 0 else prev.capo,
                 )
                 ChordDisplayMode.ORIGINAL -> prev.copy(
                     displayMode = ChordDisplayMode.ORIGINAL,
                     transpose = 0,
-                    capo = 0,
+                    capo = if (prev.instrument == ChordInstrument.GUITAR) 0 else prev.capo,
                     simplify = false,
                 )
             }
+        }
+    }
+
+    fun selectInstrument(instrument: ChordInstrument) {
+        val mediaId = activeMediaId ?: return
+        repository.updateUserSettings(mediaId) { prev ->
+            prev.copy(instrument = instrument)
+        }
+    }
+
+    fun cyclePianoInversion() {
+        val mediaId = activeMediaId ?: return
+        repository.updateUserSettings(mediaId) { prev ->
+            prev.copy(pianoInversion = PianoVoicings.nextInversion(prev.pianoInversion))
         }
     }
 
