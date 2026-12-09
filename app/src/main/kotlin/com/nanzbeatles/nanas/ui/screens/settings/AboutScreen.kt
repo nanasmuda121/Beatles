@@ -440,105 +440,9 @@ fun AboutScreen(
                             }
 
                             // Featured Buy Me A Coffee Support Card
-                            val coffeeContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
-                            val coffeeBadgeBg = Color(0xFFFFDD00)
-                            Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = coffeeContainerColor,
-                                border = BorderStroke(
-                                    1.2.dp,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("developer_buymeacoffee_card")
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = coffeeBadgeBg,
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Image(
-                                                    painter = painterResource(R.drawable.buymeacoffee),
-                                                    contentDescription = "Buy Me A Coffee",
-                                                    modifier = Modifier.size(26.dp)
-                                                )
-                                            }
-                                        }
-
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = "Buy Me A Coffee",
-                                                style = MaterialTheme.typography.titleMedium.copy(
-                                                    fontWeight = FontWeight.ExtraBold
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = AppLocaleManager.localized(
-                                                    "Support Beatles Music development",
-                                                    "Dukung pengembangan aplikasi Beatles Music"
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                text = DEVELOPER_BUY_ME_A_COFFEE_DISPLAY,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.SemiBold
-                                                ),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-
-                                    Button(
-                                        onClick = { openLinkSafely(DEVELOPER_BUY_ME_A_COFFEE_URL) },
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = onColorFor(MaterialTheme.colorScheme.primary)
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                            .testTag("developer_buymeacoffee_button")
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.favorite),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = AppLocaleManager.localized(
-                                                "Buy Me A Coffee",
-                                                "Traktir Kopi / Dukung"
-                                            ),
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        )
-                                    }
-                                }
-                            }
+                            BuyMeACoffeeSupportCard(
+                                onOpenUrl = openLinkSafely,
+                            )
                         }
                     }
 
@@ -673,4 +577,132 @@ private fun LoopingRawVideoBanner(
             }
         }
     )
+}
+
+/**
+ * Shared Featured Buy Me A Coffee support card displayed in both About Developer and Profile screens.
+ */
+@Composable
+fun BuyMeACoffeeSupportCard(
+    modifier: Modifier = Modifier,
+    cardTestTag: String = "developer_buymeacoffee_card",
+    buttonTestTag: String = "developer_buymeacoffee_button",
+    onOpenUrl: ((String) -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val haptic = LocalHapticFeedback.current
+
+    val handleOpen: (String) -> Unit = onOpenUrl ?: { url ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        runCatching {
+            uriHandler.openUri(url)
+        }.onFailure {
+            Toast.makeText(
+                context,
+                AppLocaleManager.localized("Could not open link", "Tidak dapat membuka tautan"),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val coffeeContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+    val coffeeBadgeBg = Color(0xFFFFDD00)
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = coffeeContainerColor,
+        border = BorderStroke(
+            1.2.dp,
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(cardTestTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = coffeeBadgeBg,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(R.drawable.buymeacoffee),
+                            contentDescription = "Buy Me A Coffee",
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Buy Me A Coffee",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = AppLocaleManager.localized(
+                            "Support Beatles Music development",
+                            "Dukung pengembangan aplikasi Beatles Music"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = DEVELOPER_BUY_ME_A_COFFEE_DISPLAY,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Button(
+                onClick = { handleOpen(DEVELOPER_BUY_ME_A_COFFEE_URL) },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = onColorFor(MaterialTheme.colorScheme.primary)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag(buttonTestTag)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.favorite),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = AppLocaleManager.localized(
+                        "Buy Me A Coffee",
+                        "Traktir Kopi / Dukung"
+                    ),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+        }
+    }
 }
