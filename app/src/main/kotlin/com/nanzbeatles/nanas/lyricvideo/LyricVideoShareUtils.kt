@@ -855,6 +855,7 @@ object LyricVideoShareUtils {
                         context = context,
                         sizePx = 128,
                         backgroundForContrast = androidx.compose.ui.graphics.Color(0xFF0A1622),
+                        followThemeTint = false,
                     )
                 }
 

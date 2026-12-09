@@ -217,12 +217,17 @@ fun LyricVideoCreationDialog(
             null
         }
     }
-    val appLogoBitmap = remember {
-        try {
-            ContextCompat.getDrawable(context, R.drawable.app_logo)?.toBitmap(128, 128)
-        } catch (_: Exception) {
-            null
-        }
+    val activeIconRes = com.nanzbeatles.nanas.ui.theme.BeatlesThemeRuntimeState.activeIconDrawableRes
+    val activeCustomIcon = com.nanzbeatles.nanas.ui.theme.BeatlesThemeRuntimeState.customIconUri
+    val activeLogoMode = com.nanzbeatles.nanas.ui.theme.BeatlesThemeRuntimeState.logoColorMode
+    val activeCustomLogoCol = com.nanzbeatles.nanas.ui.theme.BeatlesThemeRuntimeState.customLogoColor
+    val appLogoBitmap = remember(activeIconRes, activeCustomIcon, activeLogoMode, activeCustomLogoCol) {
+        com.nanzbeatles.nanas.ui.component.loadTintedBeatlesLogoBitmap(
+            context = context,
+            sizePx = 128,
+            backgroundForContrast = Color(0xFF0A1622),
+            followThemeTint = false,
+        )
     }
 
     LaunchedEffect(mediaMetadata.thumbnailUrl) {

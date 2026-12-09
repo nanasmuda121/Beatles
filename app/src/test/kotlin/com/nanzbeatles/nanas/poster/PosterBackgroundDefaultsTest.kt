@@ -19,4 +19,10 @@ class PosterBackgroundDefaultsTest {
     fun mode2DefaultChoice_startsAtBlackDefault() {
         assertEquals(Mode2BackgroundChoice.BLACK_DEFAULT, Mode2BackgroundChoice.entries.first())
     }
+
+    @Test
+    fun originalAspectFallback_matchesNineBySixteenWithoutPhoto() {
+        val defaultHeight = Math.round(1080f / PosterAspect.ORIGINAL.ratio)
+        assertEquals(1920, defaultHeight)
+    }
 }

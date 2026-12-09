@@ -1080,6 +1080,8 @@ private fun PosterCardVerticalGlassmorphism(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        val extColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+                        val hasUserRasterIcon = extColors.iconStyleDrawableRes != null || extColors.customIconUri.isNotBlank()
                         Box(
                             modifier = Modifier
                                 .size(dp(0.064f))
@@ -1089,10 +1091,11 @@ private fun PosterCardVerticalGlassmorphism(
                             contentAlignment = Alignment.Center,
                         ) {
                             com.nanzbeatles.nanas.ui.component.BeatlesLogo(
-                                tint = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.logoColor,
                                 backgroundForContrast = Color(0xFF141820),
+                                followThemeTint = false,
+                                shape = RoundedCornerShape(dp(0.018f)),
                                 contentDescription = null,
-                                modifier = Modifier.size(dp(0.046f)),
+                                modifier = Modifier.size(if (hasUserRasterIcon) dp(0.064f) else dp(0.046f)),
                             )
                         }
                         Spacer(Modifier.width(dp(0.020f)))
@@ -2074,6 +2077,8 @@ private fun BoxScope.WatermarkMode2(cw: Float, ch: Float) {
             .padding(bottom = padBottom),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val extColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+        val hasUserRasterIcon = extColors.iconStyleDrawableRes != null || extColors.customIconUri.isNotBlank()
         Box(
             modifier = Modifier
                 .size(badgeDp)
@@ -2088,10 +2093,11 @@ private fun BoxScope.WatermarkMode2(cw: Float, ch: Float) {
             contentAlignment = Alignment.Center,
         ) {
             com.nanzbeatles.nanas.ui.component.BeatlesLogo(
-                tint = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.logoColor,
                 backgroundForContrast = Color(0xFF0A1622),
+                followThemeTint = false,
+                shape = badgeShape,
                 contentDescription = null,
-                modifier = Modifier.size(badgeDp * 0.72f),
+                modifier = Modifier.size(if (hasUserRasterIcon) badgeDp else badgeDp * 0.72f),
             )
         }
         Spacer(Modifier.width(badgeDp * 0.28f))

@@ -404,7 +404,7 @@ fun LyricsImageCard(
                     BeatlesLogoBadge(
                         size = 24.dp,
                         containerColor = badgeBg,
-                        logoTint = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.logoColor,
+                        followThemeTint = false,
                     )
 
                     Spacer(modifier = Modifier.width(8.dp))

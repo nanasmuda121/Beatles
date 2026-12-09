@@ -76,6 +76,7 @@ fun BeatlesLogo(
     backgroundForContrast: Color? = null,
     customIconUri: String = LocalExtendedThemeColors.current.customIconUri,
     iconStyleDrawableRes: Int? = LocalExtendedThemeColors.current.iconStyleDrawableRes,
+    followThemeTint: Boolean = true,
     shape: Shape = CircleShape,
     contentDescription: String? = "Beatles Logo",
 ) {
@@ -101,11 +102,20 @@ fun BeatlesLogo(
         return
     }
 
-    val effectiveTint = remember(tint, backgroundForContrast) {
+    val desiredVectorTint = if (followThemeTint) {
+        tint
+    } else if (BeatlesThemeRuntimeState.logoColorMode == LogoColorMode.CUSTOM) {
+        BeatlesThemeRuntimeState.customLogoColor
+    } else {
+        // Default / Static launcher icon emblem is crisp white (#FFFFFF), never tinted pink by app theme.
+        Color.White
+    }
+
+    val effectiveTint = remember(desiredVectorTint, backgroundForContrast) {
         if (backgroundForContrast != null) {
-            resolveReadableLogoColor(tint, backgroundForContrast)
+            resolveReadableLogoColor(desiredVectorTint, backgroundForContrast)
         } else {
-            tint
+            desiredVectorTint
         }
     }
 
@@ -131,12 +141,20 @@ fun BeatlesLogoBadge(
     logoTint: Color = LocalExtendedThemeColors.current.logoColor,
     customIconUri: String = LocalExtendedThemeColors.current.customIconUri,
     iconStyleDrawableRes: Int? = LocalExtendedThemeColors.current.iconStyleDrawableRes,
+    followThemeTint: Boolean = true,
     borderWidth: Dp = 1.dp,
     borderColor: Color? = null,
     contentDescription: String? = "Beatles Logo",
 ) {
-    val readableTint = remember(logoTint, containerColor) {
-        resolveReadableLogoColor(logoTint, containerColor)
+    val effectiveVectorTint = if (followThemeTint) {
+        logoTint
+    } else if (BeatlesThemeRuntimeState.logoColorMode == LogoColorMode.CUSTOM) {
+        BeatlesThemeRuntimeState.customLogoColor
+    } else {
+        Color.White
+    }
+    val readableTint = remember(effectiveVectorTint, containerColor) {
+        resolveReadableLogoColor(effectiveVectorTint, containerColor)
     }
     val resolvedBorder = borderColor ?: readableTint.copy(alpha = 0.32f)
 
@@ -179,6 +197,7 @@ fun BeatlesLogoBadge(
                 backgroundForContrast = containerColor,
                 customIconUri = "",
                 iconStyleDrawableRes = null,
+                followThemeTint = followThemeTint,
                 contentDescription = contentDescription,
                 modifier = Modifier.size(size * logoSizeFraction),
             )
@@ -188,13 +207,15 @@ fun BeatlesLogoBadge(
 
 /**
  * Loads an off-screen [Bitmap] of the user's selected HD icon style, custom image, or the
- * Beatles vector logo tinted with the active theme logo color for native Canvas renderers.
+ * Beatles vector logo for native Canvas renderers. When [followThemeTint] is false (watermarks),
+ * it follows ONLY the user's selected app icon and never takes pink/theme accent tinting.
  */
 fun loadTintedBeatlesLogoBitmap(
     context: Context,
     sizePx: Int = 128,
     backgroundForContrast: Color = Color(0xFF0A1622),
     explicitTint: Color? = null,
+    followThemeTint: Boolean = true,
 ): Bitmap? {
     return runCatching {
         val activeStyleRes = BeatlesThemeRuntimeState.activeIconDrawableRes
@@ -233,7 +254,12 @@ fun loadTintedBeatlesLogoBitmap(
 
         val rawDrawable = ContextCompat.getDrawable(context, R.drawable.app_logo) ?: return null
         val drawable = DrawableCompat.wrap(rawDrawable.mutate())
-        val baseTint = explicitTint ?: BeatlesThemeRuntimeState.resolvedLogoColor
+        val baseTint = when {
+            explicitTint != null -> explicitTint
+            followThemeTint -> BeatlesThemeRuntimeState.resolvedLogoColor
+            BeatlesThemeRuntimeState.logoColorMode == LogoColorMode.CUSTOM -> BeatlesThemeRuntimeState.customLogoColor
+            else -> Color.White
+        }
         val readableTint = resolveReadableLogoColor(baseTint, backgroundForContrast)
         DrawableCompat.setTint(drawable, readableTint.toArgb())
         drawable.toBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)

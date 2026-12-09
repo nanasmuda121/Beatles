@@ -57,8 +57,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -83,6 +85,8 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -93,6 +97,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -491,14 +496,6 @@ private fun ModeStep(vm: PosterViewModel) {
                             },
                             label = { Text(theme.label) },
                         )
-                        if ((vm.mode == PosterMode.PHOTO3D && vm.mode2BgChoice == Mode2BackgroundChoice.GRADIENT) ||
-                            (vm.mode != PosterMode.PHOTO3D && vm.bgMode == BackgroundMode.GRADIENT)
-                        ) {
-                            GradientPresetRow(
-                                selectedIndex = vm.gradientIndex,
-                                onSelect = { vm.gradientIndex = it },
-                            )
-                        }
                     }
                 }
             }
@@ -609,7 +606,7 @@ private fun SongsStep(vm: PosterViewModel) {
             if (vm.cardsLoading) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             } else {
-                Text("Lanjut")
+                Text(if (vm.mode == PosterMode.PHOTO3D) "Lanjut ke Editor" else "Lanjut")
             }
         }
     }
@@ -803,12 +800,16 @@ private fun PhotosStep(vm: PosterViewModel) {
 
         Button(
             onClick = {
-                vm.currentPhoto = 0
-                vm.goTo(PosterStep.CUTOUT)
+                if (ready >= 1) {
+                    vm.currentPhoto = 0
+                    vm.goTo(PosterStep.CUTOUT)
+                } else {
+                    vm.goTo(PosterStep.BACKGROUND)
+                }
             },
-            enabled = ready >= 1 && !loading,
+            enabled = !loading,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Lanjut") }
+        ) { Text(if (ready >= 1) "Lanjut" else "Lanjut (Tanpa foto)") }
     }
 }
 
@@ -820,8 +821,14 @@ private fun PhotosStep(vm: PosterViewModel) {
 private fun CutoutStep(vm: PosterViewModel) {
     val ready = vm.photos.filter { it.original != null }
     if (ready.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Column(
+            Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text("Belum ada foto yang siap. Kembali dan tambahkan foto.")
+            OutlinedButton(onClick = { vm.back() }) {
+                Text("Kembali")
+            }
         }
         return
     }
@@ -974,7 +981,15 @@ private fun CutoutStep(vm: PosterViewModel) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
-        ) { Text("Lanjut") }
+        ) {
+            Text(
+                if (vm.mode == PosterMode.PHOTO3D || vm.returnToEditorFromCutout) {
+                    "Terapkan ke Editor"
+                } else {
+                    "Lanjut"
+                }
+            )
+        }
     }
 }
 
@@ -2030,6 +2045,57 @@ private fun EditorStep(vm: PosterViewModel) {
             )
         }
 
+        val processingPhoto = vm.photos.firstOrNull { it.status == SlotStatus.LOADING }
+        val failedPhoto = vm.photos.firstOrNull { it.status == SlotStatus.ERROR }
+        if (processingPhoto != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = processingPhoto.statusMessage ?: "Memproses foto...",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                }
+            }
+        } else if (failedPhoto != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = failedPhoto.error ?: "Foto gagal diproses",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = { vm.retry(failedPhoto) }) { Text("Coba Lagi") }
+                    TextButton(
+                        onClick = {
+                            vm.removePhotoFromEditor(vm.photos.indexOf(failedPhoto).coerceAtLeast(0))
+                        },
+                    ) { Text("Hapus") }
+                }
+            }
+        }
+
         EditorPanel(
             vm = vm,
             onReplayPreview = ::playLivePhotoPreview,
@@ -3030,6 +3096,16 @@ private fun EditorPanel(
     ) { uri ->
         if (uri != null) vm.setCustomMode2Background(uri)
     }
+    val editorPhotoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) vm.addPhotosFromEditor(listOf(uri))
+    }
+    val editorOriginalBgPhotoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) vm.setAndAttachPhotoInEditor(uri, useOriginalAsBg = true)
+    }
 
     Column(
         Modifier
@@ -3079,13 +3155,21 @@ private fun EditorPanel(
         ) {
             when (selectedTab) {
                 EditorTab.EDIT -> {
+                    val hasReadyPhoto = vm.photos.any { it.original != null }
+                    val isPhotoLoading = vm.photos.any { it.status == SlotStatus.LOADING }
+                    val cutoutElements = vm.elements.filter { it.kind == ElementKind.CUTOUT }
+                    val activeCutoutIndex = if (sel?.kind == ElementKind.CUTOUT) sel.refIndex else 0
+                    val canAddPhoto = !isPhotoLoading && (
+                        (vm.mode == PosterMode.PHOTO3D && (!hasReadyPhoto || cutoutElements.isEmpty())) ||
+                            (vm.mode != PosterMode.PHOTO3D && vm.photos.size < vm.maxPhotos)
+                    )
                     Column(
                         Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        // Layer switcher pills + tombol aksi ringkas di satu baris
+                        // Layer switcher pills + aksi foto opsional di satu baris
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -3093,13 +3177,67 @@ private fun EditorPanel(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val cutoutElements = vm.elements.filter { it.kind == ElementKind.CUTOUT }
+                            if (canAddPhoto) {
+                                AssistChip(
+                                    onClick = {
+                                        editorPhotoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.AddPhotoAlternate,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                    label = { Text("Tambah Foto", maxLines = 1) },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        leadingIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    ),
+                                )
+                            } else if (hasReadyPhoto && !isPhotoLoading && vm.mode == PosterMode.PHOTO3D) {
+                                AssistChip(
+                                    onClick = {
+                                        editorPhotoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.AddPhotoAlternate,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                    label = { Text("Ganti Foto", maxLines = 1) },
+                                )
+                            }
                             cutoutElements.forEachIndexed { idx, el ->
                                 val label = if (cutoutElements.size == 1) "Karakter" else "Karakter ${idx + 1}"
                                 FilterChip(
                                     selected = sel?.id == el.id,
                                     onClick = { vm.select(el.id) },
                                     label = { Text(label, maxLines = 1) },
+                                )
+                            }
+                            if (hasReadyPhoto && !isPhotoLoading) {
+                                AssistChip(
+                                    onClick = { vm.openCutoutEditorFromEditor(activeCutoutIndex) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.AutoFixHigh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                    label = { Text("Kuas Cutout", maxLines = 1) },
+                                )
+                                AssistChip(
+                                    onClick = { vm.removePhotoFromEditor(activeCutoutIndex) },
+                                    label = { Text("Hapus Foto", maxLines = 1) },
                                 )
                             }
                             val bgElements = vm.elements.filter { it.kind == ElementKind.BACKGROUND }
@@ -3132,17 +3270,39 @@ private fun EditorPanel(
                         }
 
                         if (sel == null) {
-                            Box(
+                            Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 18.dp),
-                                contentAlignment = Alignment.Center,
+                                    .padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    "Ketuk elemen di poster (atau pilih layer di atas) untuk mengatur ukuran, putaran, dan warna.",
+                                    text = if (!hasReadyPhoto && !isPhotoLoading) {
+                                        "Ketuk kartu di poster untuk mengatur posisi & rotasi, atau tambahkan foto karakter jika diinginkan."
+                                    } else {
+                                        "Ketuk elemen di poster (atau pilih layer di atas) untuk mengatur ukuran, putaran, dan warna."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (canAddPhoto) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            editorPhotoPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.AddPhotoAlternate,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Tambah Foto (HD + Hapus BG)")
+                                    }
+                                }
                             }
                         } else {
                             Row(
@@ -3535,8 +3695,24 @@ private fun EditorPanel(
                                 )
                                 FilterChip(
                                     selected = vm.mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO,
-                                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.ORIGINAL_PHOTO) },
-                                    label = { Text("Latar Foto Asli") },
+                                    onClick = {
+                                        if (vm.readyPhotos.isNotEmpty()) {
+                                            vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.ORIGINAL_PHOTO)
+                                        } else {
+                                            editorOriginalBgPhotoPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            if (vm.readyPhotos.isNotEmpty()) {
+                                                "Latar Foto Asli"
+                                            } else {
+                                                "Latar Foto Asli (+Foto)"
+                                            }
+                                        )
+                                    },
                                 )
                                 FilterChip(
                                     selected = vm.mode2BgChoice == Mode2BackgroundChoice.GRADIENT,

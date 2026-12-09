@@ -498,8 +498,8 @@ fun NanzBeatlesTheme(
 
     val targetLogoColor = remember(isLegacyKlasik, logoColorMode, customLogoColor, colorScheme.primary) {
         when {
-            !isLegacyKlasik -> colorScheme.primary
             logoColorMode == LogoColorMode.CUSTOM -> customLogoColor
+            !isLegacyKlasik -> colorScheme.primary
             else -> colorScheme.primary
         }
     }

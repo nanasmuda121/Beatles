@@ -66,10 +66,15 @@ class PosterNativeRenderer(
 ) {
     private val cw = width.toFloat()
     private val ch = height.toFloat()
+    private val hasUserRasterIcon: Boolean =
+        com.nanzbeatles.nanas.ui.theme.BeatlesThemeRuntimeState.activeIconDrawableRes != null ||
+            (com.nanzbeatles.nanas.ui.theme.BeatlesThemeRuntimeState.logoColorMode == com.nanzbeatles.nanas.constants.LogoColorMode.CUSTOM_IMAGE &&
+                com.nanzbeatles.nanas.ui.theme.BeatlesThemeRuntimeState.customIconUri.isNotBlank())
     private val appLogoBitmap: Bitmap? = com.nanzbeatles.nanas.ui.component.loadTintedBeatlesLogoBitmap(
         context = context,
         sizePx = 128,
         backgroundForContrast = androidx.compose.ui.graphics.Color(0xFF0A1622),
+        followThemeTint = false,
     )
 
     private val stickerBitmaps = HashMap<Int, Bitmap?>()
@@ -938,7 +943,7 @@ class PosterNativeRenderer(
             canvas.drawRoundRect(logoRect, wf * 0.018f, wf * 0.018f, logoBg)
             canvas.drawRoundRect(logoRect, wf * 0.018f, wf * 0.018f, logoBorder)
             appLogoBitmap?.let { logo ->
-                val pad = logoSz * 0.14f
+                val pad = if (hasUserRasterIcon) 0f else logoSz * 0.14f
                 canvas.drawBitmap(logo, null, RectF(logoRect.left + pad, logoRect.top + pad, logoRect.right - pad, logoRect.bottom - pad), bitmapPaint)
             }
             val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1234,7 +1239,7 @@ class PosterNativeRenderer(
             canvas.drawRoundRect(badgeRect, badgeR, badgeR, borderPaint)
 
             appLogoBitmap?.let { logo ->
-                val lp = badgeSz * 0.14f
+                val lp = if (hasUserRasterIcon) 0f else badgeSz * 0.14f
                 canvas.drawBitmap(logo, null, RectF(badgeRect.left + lp, badgeRect.top + lp, badgeRect.right - lp, badgeRect.bottom - lp), bitmapPaint)
             }
 

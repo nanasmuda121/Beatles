@@ -96,6 +96,8 @@ class PosterViewModel @Inject constructor(
     // ------------------------------------------------------------------ navigasi wizard
     var step by mutableStateOf(PosterStep.MODE)
         private set
+    var returnToEditorFromCutout by mutableStateOf(false)
+        private set
 
     fun goTo(target: PosterStep) {
         step = target
@@ -107,9 +109,20 @@ class PosterViewModel @Inject constructor(
             PosterStep.MODE -> return false
             PosterStep.SONGS -> PosterStep.MODE
             PosterStep.PHOTOS -> PosterStep.SONGS
-            PosterStep.CUTOUT -> PosterStep.PHOTOS
-            PosterStep.BACKGROUND -> PosterStep.CUTOUT
-            PosterStep.EDITOR -> PosterStep.BACKGROUND
+            PosterStep.CUTOUT -> if (returnToEditorFromCutout) {
+                returnToEditorFromCutout = false
+                PosterStep.EDITOR
+            } else {
+                PosterStep.PHOTOS
+            }
+            PosterStep.BACKGROUND -> {
+                if (readyPhotos.isNotEmpty() || photos.any { it.original != null }) {
+                    PosterStep.CUTOUT
+                } else {
+                    PosterStep.PHOTOS
+                }
+            }
+            PosterStep.EDITOR -> if (mode == PosterMode.PHOTO3D) PosterStep.SONGS else PosterStep.BACKGROUND
         }
         step = prev
         return true
@@ -210,6 +223,7 @@ class PosterViewModel @Inject constructor(
             videoLyricsJob?.cancel()
             waveSpeed = 1.0f
             flipSpeed = 1.0f
+            returnToEditorFromCutout = false
             elements = emptyList()
             selectedId = null
             undoStack.clear()
@@ -552,6 +566,7 @@ class PosterViewModel @Inject constructor(
         } else {
             elements = elements.filterNot { it.kind == ElementKind.BACKGROUND }
         }
+        layoutSignature = computeLayoutSignature()
     }
 
     fun syncMode1BackgroundLayers() {
@@ -573,6 +588,7 @@ class PosterViewModel @Inject constructor(
         } else {
             withoutBg
         }
+        layoutSignature = computeLayoutSignature()
     }
 
     private fun ensureBackgroundElementPresent() {
@@ -758,7 +774,12 @@ class PosterViewModel @Inject constructor(
                 loadLyricsForVideoSong(videoAudioSong)
             }
             cardsLoading = false
-            step = PosterStep.PHOTOS
+            if (mode == PosterMode.PHOTO3D) {
+                // Mode 2 langsung masuk ke Editor tanpa foto (hitam default + kartu); foto opsional ditambah dari Editor.
+                enterEditor()
+            } else {
+                step = PosterStep.PHOTOS
+            }
         }
     }
 
@@ -828,9 +849,75 @@ class PosterViewModel @Inject constructor(
         if (currentPhoto >= photos.size) currentPhoto = (photos.size - 1).coerceAtLeast(0)
     }
 
-    fun retry(slot: PhotoSlot) = process(slot)
+    fun retry(slot: PhotoSlot) = process(slot, autoAttachToEditor = step == PosterStep.EDITOR)
 
-    private fun process(slot: PhotoSlot) {
+    fun setAndAttachPhotoInEditor(uri: Uri, useOriginalAsBg: Boolean = false) {
+        photoValidationMessage = null
+        photos.clear()
+        currentPhoto = 0
+        if (useOriginalAsBg && mode == PosterMode.PHOTO3D) {
+            mode2BgChoice = Mode2BackgroundChoice.ORIGINAL_PHOTO
+        }
+        val slot = PhotoSlot(UUID.randomUUID().toString(), uri)
+        photos.add(slot)
+        process(slot, autoAttachToEditor = true)
+    }
+
+    fun addPhotosFromEditor(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        photoValidationMessage = null
+        if (mode == PosterMode.PHOTO3D) {
+            setAndAttachPhotoInEditor(uris.first())
+            return
+        }
+        val room = maxPhotos - photos.size
+        if (room <= 0) return
+        uris.take(room).forEach { uri ->
+            val slot = PhotoSlot(UUID.randomUUID().toString(), uri)
+            photos.add(slot)
+            process(slot, autoAttachToEditor = true)
+        }
+    }
+
+    fun openCutoutEditorFromEditor(photoIndex: Int = 0) {
+        val readyCount = photos.count { it.original != null }
+        if (readyCount == 0) return
+        currentPhoto = photoIndex.coerceIn(0, readyCount - 1)
+        returnToEditorFromCutout = true
+        step = PosterStep.CUTOUT
+    }
+
+    fun removePhotoFromEditor(photoIndex: Int = 0) {
+        if (photos.isEmpty() && elements.none { it.kind == ElementKind.CUTOUT }) return
+        pushHistory()
+        if (mode == PosterMode.PHOTO3D) {
+            photos.clear()
+            currentPhoto = 0
+            elements = elements.filterNot { it.kind == ElementKind.CUTOUT }
+            if (mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO) {
+                mode2BgChoice = Mode2BackgroundChoice.BLACK_DEFAULT
+                solidColor = SOLID_BG_PRESETS[0]
+            }
+            syncMode2BackgroundLayer()
+        } else {
+            if (photoIndex in photos.indices) {
+                photos.removeAt(photoIndex)
+            }
+            if (currentPhoto >= photos.size) currentPhoto = (photos.size - 1).coerceAtLeast(0)
+            elements = elements.mapNotNull { el ->
+                if (el.kind != ElementKind.CUTOUT) el
+                else when {
+                    el.refIndex == photoIndex -> null
+                    el.refIndex > photoIndex -> el.copy(refIndex = el.refIndex - 1)
+                    else -> el
+                }
+            }
+        }
+        if (selected == null) selectedId = null
+        layoutSignature = computeLayoutSignature()
+    }
+
+    private fun process(slot: PhotoSlot, autoAttachToEditor: Boolean = false) {
         slot.status = SlotStatus.LOADING
         slot.error = null
         slot.notice = null
@@ -875,6 +962,18 @@ class PosterViewModel @Inject constructor(
                     }
                     slot.statusMessage = null
                     slot.status = SlotStatus.DONE
+                    if (autoAttachToEditor || step == PosterStep.EDITOR) {
+                        slot.statusMessage = "Menyiapkan karakter ke editor..."
+                        withContext(Dispatchers.Default) {
+                            finalizeSlot(slot, isMode2 = mode == PosterMode.PHOTO3D)
+                        }
+                        slot.statusMessage = null
+                        if (elements.isNotEmpty()) {
+                            syncCutoutsIntoEditor(preserveCutoutTransform = false)
+                        } else if (step == PosterStep.EDITOR) {
+                            enterEditor()
+                        }
+                    }
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     throw ce
                 } catch (e: OutOfMemoryError) {
@@ -890,6 +989,32 @@ class PosterViewModel @Inject constructor(
         }
     }
 
+    private fun finalizeSlot(slot: PhotoSlot, isMode2: Boolean) {
+        val editor = slot.editor
+        when {
+            slot.status != SlotStatus.DONE -> {
+                slot.finalBitmap = null
+                slot.cleanBackground = null
+                slot.cutoutBoundsInOriginal = null
+            }
+            slot.keepOriginal || editor == null -> {
+                slot.finalBitmap = if (isMode2 && mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO) null else slot.original
+                slot.cleanBackground = slot.original
+                slot.cutoutBoundsInOriginal = null
+            }
+            else -> {
+                val (cropped, bounds) = editor.finalCroppedWithBounds()
+                slot.finalBitmap = cropped
+                slot.cutoutBoundsInOriginal = bounds
+                slot.cleanBackground = if (isMode2) {
+                    editor.buildCleanBackground()
+                } else {
+                    slot.original
+                }
+            }
+        }
+    }
+
     /**
      * Pangkas cutout karakter rapat ke batas tubuh & siapkan background bersih (inpainted)
      * agar di Mode 2 karakter dan background benar-benar terpisah dan bisa digerakkan masing-masing.
@@ -898,33 +1023,19 @@ class PosterViewModel @Inject constructor(
         viewModelScope.launch {
             val isMode2 = mode == PosterMode.PHOTO3D
             withContext(Dispatchers.Default) {
-                photos.forEach { slot ->
-                    val editor = slot.editor
-                    when {
-                        slot.status != SlotStatus.DONE -> {
-                            slot.finalBitmap = null
-                            slot.cleanBackground = null
-                            slot.cutoutBoundsInOriginal = null
-                        }
-                        slot.keepOriginal || editor == null -> {
-                            slot.finalBitmap = if (isMode2 && mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO) null else slot.original
-                            slot.cleanBackground = slot.original
-                            slot.cutoutBoundsInOriginal = null
-                        }
-                        else -> {
-                            val (cropped, bounds) = editor.finalCroppedWithBounds()
-                            slot.finalBitmap = cropped
-                            slot.cutoutBoundsInOriginal = bounds
-                            slot.cleanBackground = if (isMode2) {
-                                editor.buildCleanBackground()
-                            } else {
-                                slot.original
-                            }
-                        }
-                    }
-                }
+                photos.forEach { slot -> finalizeSlot(slot, isMode2 = isMode2) }
             }
-            step = PosterStep.BACKGROUND
+            if (isMode2 || returnToEditorFromCutout) {
+                returnToEditorFromCutout = false
+                if (elements.isNotEmpty()) {
+                    syncCutoutsIntoEditor(preserveCutoutTransform = true)
+                    step = PosterStep.EDITOR
+                } else {
+                    enterEditor()
+                }
+            } else {
+                step = PosterStep.BACKGROUND
+            }
         }
     }
 
@@ -1008,9 +1119,88 @@ class PosterViewModel @Inject constructor(
 
     fun canContinueFromBackground(): Boolean = true
 
-    fun enterEditor() {
+    private fun computeLayoutSignature(): String {
         val hasCutout = readyPhotos.firstOrNull()?.finalBitmap != null
-        val sig = "$mode|$effectiveBgMode|$mode2BgChoice|${canvasBackgrounds.size}|${readyPhotos.size}|$hasCutout|${cards.joinToString(",") { it.song.id }}"
+        return "$mode|$effectiveBgMode|$mode2BgChoice|${canvasBackgrounds.size}|${readyPhotos.size}|$hasCutout|${cards.joinToString(",") { it.song.id }}"
+    }
+
+    private fun syncCutoutsIntoEditor(preserveCutoutTransform: Boolean) {
+        pushHistory()
+        val ready = readyPhotos
+        val oldCutouts = elements.filter { it.kind == ElementKind.CUTOUT }.associateBy { it.refIndex }
+        val withoutCutouts = elements.filterNot { it.kind == ElementKind.CUTOUT }
+        val stickers = withoutCutouts.filter { it.kind == ElementKind.STICKER }
+        val baseLayers = withoutCutouts.filterNot { it.kind == ElementKind.STICKER }
+        val newCutouts = ArrayList<PosterElement>()
+
+        if (mode == PosterMode.PHOTO3D) {
+            val hasCutout = ready.firstOrNull()?.finalBitmap != null
+            if (hasCutout) {
+                val prev = oldCutouts[0]
+                val cutoutEl = if (preserveCutoutTransform && prev != null) {
+                    prev.copy()
+                } else {
+                    val (initCx, initCy) = characterInitialCenterMode2(0)
+                    PosterElement(
+                        id = prev?.id ?: UUID.randomUUID().toString(),
+                        kind = ElementKind.CUTOUT,
+                        refIndex = 0,
+                        cx = initCx,
+                        cy = initCy,
+                        group = null,
+                        fill = false,
+                    )
+                }
+                newCutouts.add(cutoutEl)
+            }
+            elements = baseLayers + newCutouts + stickers
+            syncMode2BackgroundLayer()
+        } else {
+            val ratio = effectiveAspectRatio
+            val canvasH = 1f / ratio
+            val cardH = PosterMetrics.CARD_W * PosterMetrics.CARD_ASPECT
+            val cardSlots = listOf(0.54f to 0.217f, 0.35f to 0.515f, 0.54f to 0.815f)
+            ready.forEachIndexed { idx, slot ->
+                if (slot.finalBitmap != null) {
+                    val prev = oldCutouts[idx]
+                    if (preserveCutoutTransform && prev != null) {
+                        newCutouts.add(prev.copy())
+                    } else {
+                        val probe = PosterElement(
+                            id = "probe",
+                            kind = ElementKind.CUTOUT,
+                            refIndex = idx,
+                            cx = 0f,
+                            cy = 0f,
+                        )
+                        val (cutW, cutH) = baseSize(probe, 1f, canvasH)
+                        val (cardCx, cardCy) = cardSlots[idx % cardSlots.size]
+                        val cardBottom = cardCy * canvasH + cardH / 2f
+                        val cutCenterY = ((cardBottom - cutH / 2f) / canvasH).coerceIn(0.15f, 0.88f)
+                        val lo = cutW / 2f
+                        val hi = 1f - cutW / 2f
+                        val rawX = cardCx + 0.118f
+                        val cutCenterX = if (lo <= hi) rawX.coerceIn(lo, hi) else 0.5f
+                        newCutouts.add(
+                            PosterElement(
+                                id = prev?.id ?: UUID.randomUUID().toString(),
+                                kind = ElementKind.CUTOUT,
+                                refIndex = idx,
+                                cx = cutCenterX,
+                                cy = cutCenterY,
+                            )
+                        )
+                    }
+                }
+            }
+            elements = baseLayers + newCutouts + stickers
+        }
+        newCutouts.lastOrNull()?.let { selectedId = it.id }
+        layoutSignature = computeLayoutSignature()
+    }
+
+    fun enterEditor() {
+        val sig = computeLayoutSignature()
         if (elements.isEmpty() || sig != layoutSignature) {
             buildDefaultLayout()
             layoutSignature = sig
@@ -1609,8 +1799,9 @@ class PosterViewModel @Inject constructor(
             } else {
                 bgBlurred.firstOrNull() ?: readyPhotos.firstOrNull()?.original
             }
+            val defaultH = (1080f / PosterAspect.ORIGINAL.ratio).roundToInt()
             val origW = refBmp?.width?.takeIf { it > 0 } ?: 1080
-            val origH = refBmp?.height?.takeIf { it > 0 } ?: 1350
+            val origH = refBmp?.height?.takeIf { it > 0 } ?: defaultH
             if (aspect == PosterAspect.ORIGINAL) {
                 origW.coerceAtLeast(320) to origH.coerceAtLeast(320)
             } else {
