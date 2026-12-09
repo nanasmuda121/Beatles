@@ -675,7 +675,7 @@ private fun LearnChordsReadyContent(
                 }
             }
 
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = !autoFollow,
                 enter = fadeIn(),
                 exit = fadeOut(),

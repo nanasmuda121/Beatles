@@ -310,7 +310,7 @@ object InstrumentAudioEngine {
                     .build()
             )
             .setAudioFormat(
-                AudioFormat.AudioFormat.Builder()
+                AudioFormat.Builder()
                     .setSampleRate(SAMPLE_RATE)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
