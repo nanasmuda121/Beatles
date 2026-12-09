@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -357,101 +359,13 @@ fun OnlineSearchResult(
                 }
         )
 
-        // Main content area below search bar
-        Box(modifier = Modifier.weight(1f)) {
-            Column(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-            ChipsRow(
-                chips = listOf(
-                    null to stringResource(R.string.filter_all),
-                    FILTER_SONG to stringResource(R.string.filter_songs),
-                    FILTER_VIDEO to stringResource(R.string.filter_videos),
-                    FILTER_ALBUM to stringResource(R.string.filter_albums),
-                    FILTER_ARTIST to stringResource(R.string.filter_artists),
-                    FILTER_COMMUNITY_PLAYLIST to stringResource(R.string.filter_community_playlists),
-                    FILTER_FEATURED_PLAYLIST to stringResource(R.string.filter_featured_playlists),
-                    FILTER_PODCAST to stringResource(R.string.podcasts),
-                ),
-                currentValue = searchFilter,
-                onValueUpdate = {
-                    if (viewModel.filter.value != it) {
-                        viewModel.filter.value = it
-                    }
-                    coroutineScope.launch {
-                        lazyListState.animateScrollToItem(0)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            LazyColumn(
-                state = lazyListState,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (searchFilter == null) {
-                    searchSummary?.summaries?.forEach { summary ->
-                        item {
-                            NavigationTitle(summary.title)
-                        }
-
-                        items(
-                            items = summary.items,
-                            key = { "${summary.title}/${it.id}/${summary.items.indexOf(it)}" },
-                            itemContent = ytItemContent,
-                        )
-                    }
-
-                    if (searchSummary?.summaries?.isEmpty() == true) {
-                        item {
-                            EmptyPlaceholder(
-                                icon = R.drawable.search,
-                                text = stringResource(R.string.no_results_found),
-                            )
-                        }
-                    }
-                } else {
-                    items(
-                        items = itemsPage?.items.orEmpty().distinctBy { it.id },
-                        key = { "filtered_${it.id}" },
-                        itemContent = ytItemContent,
-                    )
-
-                    if (itemsPage?.continuation != null) {
-                        item(key = "loading") {
-                            ShimmerHost {
-                                repeat(3) {
-                                    ListItemPlaceHolder()
-                                }
-                            }
-                        }
-                    }
-
-                    if (itemsPage?.items?.isEmpty() == true) {
-                        item {
-                            EmptyPlaceholder(
-                                icon = R.drawable.search,
-                                text = stringResource(R.string.no_results_found),
-                            )
-                        }
-                    }
-                }
-
-                if (searchFilter == null && searchSummary == null || searchFilter != null && itemsPage == null) {
-                    item {
-                        ShimmerHost {
-                            repeat(8) {
-                                ListItemPlaceHolder()
-                            }
-                        }
-                    }
-                }
-
-                item(key = "bottom_spacer") {
-                    Spacer(modifier = Modifier.height(MiniPlayerHeight + MiniPlayerBottomSpacing + NavigationBarHeight))
-                }
-            }
-        }
+        // Main content area below search bar (mutually exclusive to prevent header/list overlap)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clipToBounds()
+        ) {
             if (isSearchFocused) {
                 OnlineSearchScreen(
                     query = query.text,
@@ -464,6 +378,105 @@ fun OnlineSearchResult(
                     },
                     pureBlack = pureBlack
                 )
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    ChipsRow(
+                        chips = listOf(
+                            null to stringResource(R.string.filter_all),
+                            FILTER_SONG to stringResource(R.string.filter_songs),
+                            FILTER_VIDEO to stringResource(R.string.filter_videos),
+                            FILTER_ALBUM to stringResource(R.string.filter_albums),
+                            FILTER_ARTIST to stringResource(R.string.filter_artists),
+                            FILTER_COMMUNITY_PLAYLIST to stringResource(R.string.filter_community_playlists),
+                            FILTER_FEATURED_PLAYLIST to stringResource(R.string.filter_featured_playlists),
+                            FILTER_PODCAST to stringResource(R.string.podcasts),
+                        ),
+                        currentValue = searchFilter,
+                        onValueUpdate = {
+                            if (viewModel.filter.value != it) {
+                                viewModel.filter.value = it
+                            }
+                            coroutineScope.launch {
+                                lazyListState.animateScrollToItem(0)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    LazyColumn(
+                        state = lazyListState,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
+                            .clipToBounds()
+                    ) {
+                        if (searchFilter == null) {
+                            searchSummary?.summaries?.forEach { summary ->
+                                item {
+                                    NavigationTitle(summary.title)
+                                }
+
+                                items(
+                                    items = summary.items,
+                                    key = { "${summary.title}/${it.id}/${summary.items.indexOf(it)}" },
+                                    itemContent = ytItemContent,
+                                )
+                            }
+
+                            if (searchSummary?.summaries?.isEmpty() == true) {
+                                item {
+                                    EmptyPlaceholder(
+                                        icon = R.drawable.search,
+                                        text = stringResource(R.string.no_results_found),
+                                    )
+                                }
+                            }
+                        } else {
+                            items(
+                                items = itemsPage?.items.orEmpty().distinctBy { it.id },
+                                key = { "filtered_${it.id}" },
+                                itemContent = ytItemContent,
+                            )
+
+                            if (itemsPage?.continuation != null) {
+                                item(key = "loading") {
+                                    ShimmerHost {
+                                        repeat(3) {
+                                            ListItemPlaceHolder()
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (itemsPage?.items?.isEmpty() == true) {
+                                item {
+                                    EmptyPlaceholder(
+                                        icon = R.drawable.search,
+                                        text = stringResource(R.string.no_results_found),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (searchFilter == null && searchSummary == null || searchFilter != null && itemsPage == null) {
+                            item {
+                                ShimmerHost {
+                                    repeat(8) {
+                                        ListItemPlaceHolder()
+                                    }
+                                }
+                            }
+                        }
+
+                        item(key = "bottom_spacer") {
+                            Spacer(modifier = Modifier.height(MiniPlayerHeight + MiniPlayerBottomSpacing + NavigationBarHeight))
+                        }
+                    }
+                }
             }
         }
     }

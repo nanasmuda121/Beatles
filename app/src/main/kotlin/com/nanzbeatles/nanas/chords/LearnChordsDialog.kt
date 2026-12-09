@@ -20,20 +20,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -70,7 +64,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,136 +138,54 @@ fun LearnChordsDialog(
     }
 
     var editingSegment by remember { mutableStateOf<DisplayChord?>(null) }
-    var playModeEnabled by rememberSaveable { mutableStateOf(false) }
 
     Dialog(
-        onDismissRequest = {
-            if (playModeEnabled) playModeEnabled = false else onDismiss()
-        },
+        onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
         ),
     ) {
-        ImmersiveLandscapeEffect(enabled = playModeEnabled)
-
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .then(
-                    if (playModeEnabled) {
-                        Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                    } else {
-                        Modifier.systemBarsPadding()
-                    }
-                ),
+                .systemBarsPadding(),
             color = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground,
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                if (!playModeEnabled) {
-                    LearnChordsTopBar(
-                        mediaMetadata = mediaMetadata,
-                        hasEdits = userSettings.edits.isNotEmpty(),
-                        playModeEnabled = false,
-                        onTogglePlayMode = { playModeEnabled = true },
-                        onReanalyze = { viewModel.retry(mediaMetadata.id, mediaMetadata.duration) },
-                        onResetEdits = { viewModel.resetAllEdits() },
-                        onDismiss = onDismiss,
-                    )
+                LearnChordsTopBar(
+                    mediaMetadata = mediaMetadata,
+                    hasEdits = userSettings.edits.isNotEmpty(),
+                    onReanalyze = { viewModel.retry(mediaMetadata.id, mediaMetadata.duration) },
+                    onResetEdits = { viewModel.resetAllEdits() },
+                    onDismiss = onDismiss,
+                )
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
                 when (val state = uiState) {
                     is ChordUiState.Idle,
                     is ChordUiState.Analyzing -> {
                         val analyzing = state as? ChordUiState.Analyzing
-                        if (playModeEnabled) {
-                            LandscapeFallbackPlayBar(
-                                title = mediaMetadata.title,
-                                statusText = analyzing?.statusText
-                                    ?: AppLocaleManager.localized("Analyzing song...", "Menganalisis lagu..."),
-                                instrument = userSettings.instrument,
-                                pianoInversion = userSettings.pianoInversion,
-                                onSelectInstrument = viewModel::selectInstrument,
-                                onCyclePianoInversion = viewModel::cyclePianoInversion,
-                                onExitPlayMode = { playModeEnabled = false },
-                                onDismiss = onDismiss,
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                            Column(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                            ) {
-                                if (userSettings.instrument == ChordInstrument.PIANO) {
-                                    PlayablePianoKeyboard(
-                                        inversion = userSettings.pianoInversion,
-                                        fillKeyboardHeight = true,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    PlayableGuitarBoard(
-                                        fillBoardHeight = true,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                        } else {
-                            ChordAnalysisProgressView(
-                                progress = analyzing?.progress ?: 0.05f,
-                                statusText = analyzing?.statusText
-                                    ?: AppLocaleManager.localized("Starting chord detection...", "Memulai deteksi chord..."),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                            )
-                        }
+                        ChordAnalysisProgressView(
+                            progress = analyzing?.progress ?: 0.05f,
+                            statusText = analyzing?.statusText
+                                ?: AppLocaleManager.localized("Starting chord detection...", "Memulai deteksi chord..."),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
                     }
 
                     is ChordUiState.Error -> {
-                        if (playModeEnabled) {
-                            LandscapeFallbackPlayBar(
-                                title = mediaMetadata.title,
-                                statusText = state.message,
-                                instrument = userSettings.instrument,
-                                pianoInversion = userSettings.pianoInversion,
-                                onSelectInstrument = viewModel::selectInstrument,
-                                onCyclePianoInversion = viewModel::cyclePianoInversion,
-                                onExitPlayMode = { playModeEnabled = false },
-                                onDismiss = onDismiss,
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                            Column(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                            ) {
-                                if (userSettings.instrument == ChordInstrument.PIANO) {
-                                    PlayablePianoKeyboard(
-                                        inversion = userSettings.pianoInversion,
-                                        fillKeyboardHeight = true,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    PlayableGuitarBoard(
-                                        fillBoardHeight = true,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                        } else {
-                            ChordAnalysisErrorView(
-                                message = state.message,
-                                onRetry = { viewModel.retry(mediaMetadata.id, mediaMetadata.duration) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                            )
-                        }
+                        ChordAnalysisErrorView(
+                            message = state.message,
+                            onRetry = { viewModel.retry(mediaMetadata.id, mediaMetadata.duration) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
                     }
 
                     is ChordUiState.Ready -> {
@@ -302,69 +213,39 @@ fun LearnChordsDialog(
                             )
                         }
 
-                        if (playModeEnabled) {
-                            LearnChordsLandscapePlayLayout(
-                                analysis = analysis,
-                                userSettings = userSettings,
-                                shapeKey = shapeKey,
-                                simplify = simplify,
-                                displayChords = displayChords,
-                                alignedSheet = alignedSheet,
-                                positionMs = positionMs,
-                                durationMs = max(analysis.durationMs, mediaMetadata.duration * 1000L).coerceAtLeast(1000L),
-                                isPlaying = isPlaying,
-                                onTogglePlayPause = { playerConnection.togglePlayPause() },
-                                onSeekTo = { targetMs ->
-                                    positionMs = targetMs
-                                    playerConnection.seekTo(targetMs)
-                                },
-                                onSelectInstrument = viewModel::selectInstrument,
-                                onCyclePianoInversion = viewModel::cyclePianoInversion,
-                                onSelectMode = viewModel::selectDisplayMode,
-                                onAdjustCapo = viewModel::adjustCapo,
-                                onAdjustTranspose = viewModel::adjustTranspose,
-                                onToggleSimplify = viewModel::toggleSimplify,
-                                onEditChord = { chordSeg -> editingSegment = chordSeg },
-                                onExitPlayMode = { playModeEnabled = false },
-                                onDismiss = onDismiss,
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            LearnChordsReadyContent(
-                                analysis = analysis,
-                                userSettings = userSettings,
-                                shapeKey = shapeKey,
-                                soundingKey = soundingKey,
-                                simplify = simplify,
-                                playModeEnabled = false,
-                                displayChords = displayChords,
-                                alignedSheet = alignedSheet,
-                                positionMs = positionMs,
-                                onSelectInstrument = viewModel::selectInstrument,
-                                onCyclePianoInversion = viewModel::cyclePianoInversion,
-                                onSelectMode = viewModel::selectDisplayMode,
-                                onAdjustCapo = viewModel::adjustCapo,
-                                onAdjustTranspose = viewModel::adjustTranspose,
-                                onToggleSimplify = viewModel::toggleSimplify,
-                                onSeekTo = { targetMs ->
-                                    positionMs = targetMs
-                                    playerConnection.seekTo(targetMs)
-                                },
-                                onEditChord = { chordSeg -> editingSegment = chordSeg },
-                                modifier = Modifier.weight(1f),
-                            )
+                        LearnChordsReadyContent(
+                            analysis = analysis,
+                            userSettings = userSettings,
+                            shapeKey = shapeKey,
+                            soundingKey = soundingKey,
+                            simplify = simplify,
+                            displayChords = displayChords,
+                            alignedSheet = alignedSheet,
+                            positionMs = positionMs,
+                            onSelectInstrument = viewModel::selectInstrument,
+                            onCyclePianoInversion = viewModel::cyclePianoInversion,
+                            onSelectMode = viewModel::selectDisplayMode,
+                            onAdjustCapo = viewModel::adjustCapo,
+                            onAdjustTranspose = viewModel::adjustTranspose,
+                            onToggleSimplify = viewModel::toggleSimplify,
+                            onSeekTo = { targetMs ->
+                                positionMs = targetMs
+                                playerConnection.seekTo(targetMs)
+                            },
+                            onEditChord = { chordSeg -> editingSegment = chordSeg },
+                            modifier = Modifier.weight(1f),
+                        )
 
-                            LearnChordsMiniPlayerBar(
-                                isPlaying = isPlaying,
-                                positionMs = positionMs,
-                                durationMs = max(analysis.durationMs, mediaMetadata.duration * 1000L).coerceAtLeast(1000L),
-                                onTogglePlayPause = { playerConnection.togglePlayPause() },
-                                onSeekTo = { targetMs ->
-                                    positionMs = targetMs
-                                    playerConnection.seekTo(targetMs)
-                                },
-                            )
-                        }
+                        LearnChordsMiniPlayerBar(
+                            isPlaying = isPlaying,
+                            positionMs = positionMs,
+                            durationMs = max(analysis.durationMs, mediaMetadata.duration * 1000L).coerceAtLeast(1000L),
+                            onTogglePlayPause = { playerConnection.togglePlayPause() },
+                            onSeekTo = { targetMs ->
+                                positionMs = targetMs
+                                playerConnection.seekTo(targetMs)
+                            },
+                        )
                     }
                 }
             }
@@ -412,8 +293,6 @@ fun LearnChordsDialog(
 private fun LearnChordsTopBar(
     mediaMetadata: MediaMetadata,
     hasEdits: Boolean,
-    playModeEnabled: Boolean,
-    onTogglePlayMode: () -> Unit,
     onReanalyze: () -> Unit,
     onResetEdits: () -> Unit,
     onDismiss: () -> Unit,
@@ -449,35 +328,6 @@ private fun LearnChordsTopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = if (playModeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(onClick = onTogglePlayMode),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.music_note),
-                    contentDescription = null,
-                    tint = if (playModeEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = if (playModeEnabled) {
-                        AppLocaleManager.localized("Playing", "Mainkan ✓")
-                    } else {
-                        AppLocaleManager.localized("Play", "Mainkan")
-                    },
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (playModeEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
         }
         if (hasEdits) {
             TextButton(onClick = onResetEdits) {
@@ -585,7 +435,6 @@ private fun LearnChordsReadyContent(
     shapeKey: MusicalKey,
     soundingKey: MusicalKey,
     simplify: Boolean,
-    playModeEnabled: Boolean,
     displayChords: List<DisplayChord>,
     alignedSheet: AlignedChordSheet,
     positionMs: Long,
@@ -644,513 +493,118 @@ private fun LearnChordsReadyContent(
         }
     }
 
-    val isPiano = userSettings.instrument == ChordInstrument.PIANO
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        // 1. Live active chord + Guitar/Piano Fingering + Mode/Capo/Transpose summary
-        ActiveChordDashboardCard(
-            analysis = analysis,
-            userSettings = userSettings,
-            shapeKey = shapeKey,
-            soundingKey = soundingKey,
-            simplify = simplify,
-            compactForPlayMode = playModeEnabled,
-            activeSegment = activeSegment,
-            shownDiagramChord = shownDiagramChord,
-            shownDiagramLabel = shownDiagramLabel,
-            isDiagramPinned = pinnedInspectChord != null,
-            onClearPin = { pinnedInspectChord = null },
-            onSelectInstrument = onSelectInstrument,
-            onCyclePianoInversion = onCyclePianoInversion,
-            onSelectMode = onSelectMode,
-            onAdjustCapo = onAdjustCapo,
-            onAdjustTranspose = onAdjustTranspose,
-            onToggleSimplify = onToggleSimplify,
-            onEditActive = { activeSegment?.let(onEditChord) },
-        )
-
-        // 2. Used Chords strip (shown when static diagram view is active; in Play mode the playable board includes chord pads)
-        if (!playModeEnabled && usedChords.isNotEmpty()) {
-            Text(
-                text = if (isPiano) {
-                    AppLocaleManager.localized("Chords in song (tap to preview piano keys)", "Chord dalam lagu (ketuk untuk lihat tuts)")
-                } else {
-                    AppLocaleManager.localized("Chords in song (tap to preview fingering)", "Chord dalam lagu (ketuk untuk lihat jari)")
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    Box(modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Live active chord + Guitar/Piano Fingering + Mode/Capo/Transpose summary
+            ActiveChordDashboardCard(
+                analysis = analysis,
+                userSettings = userSettings,
+                shapeKey = shapeKey,
+                soundingKey = soundingKey,
+                simplify = simplify,
+                activeSegment = activeSegment,
+                shownDiagramChord = shownDiagramChord,
+                shownDiagramLabel = shownDiagramLabel,
+                isDiagramPinned = pinnedInspectChord != null,
+                onClearPin = { pinnedInspectChord = null },
+                onSelectInstrument = onSelectInstrument,
+                onCyclePianoInversion = onCyclePianoInversion,
+                onSelectMode = onSelectMode,
+                onAdjustCapo = onAdjustCapo,
+                onAdjustTranspose = onAdjustTranspose,
+                onToggleSimplify = onToggleSimplify,
+                onEditActive = { activeSegment?.let(onEditChord) },
             )
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(usedChords, key = { it.second }) { (chordObj, label) ->
-                    val isActive = activeSegment?.shapeChord?.format(shapeKey, simplify) == label
-                    val isPinned = pinnedInspectChord?.format(shapeKey, simplify) == label
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = when {
-                            isPinned -> MaterialTheme.colorScheme.secondaryContainer
-                            isActive -> MaterialTheme.colorScheme.primaryContainer
-                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                        },
-                        border = if (isActive || isPinned) {
-                            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                        } else null,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                pinnedInspectChord = if (pinnedInspectChord == chordObj) null else chordObj
-                            },
-                    ) {
-                        if (isPiano) {
-                            PianoChordDiagram(
-                                chord = chordObj,
-                                chordLabel = label,
-                                keyContext = shapeKey,
-                                inversion = userSettings.pianoInversion,
-                                showLeftHandBass = false,
-                                showHeaderAndNotes = false,
-                                keyboardHeight = 36.dp,
-                                modifier = Modifier
-                                    .width(114.dp)
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                            )
-                        } else {
-                            GuitarChordDiagram(
-                                chord = chordObj,
-                                chordLabel = label,
-                                width = 62.dp,
-                                height = 66.dp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
 
-        if (alignedSheet.mode == LyricsChordAlignmentMode.UNSYNCED_ESTIMATED) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-            ) {
+            // 2. Used Chords strip
+            if (usedChords.isNotEmpty()) {
+                val isPiano = userSettings.instrument == ChordInstrument.PIANO
                 Text(
-                    text = AppLocaleManager.localized(
-                        "Lyrics are not time-synced — chord placement along lines is estimated",
-                        "Lirik belum tersinkron waktu — posisi chord per baris bersifat perkiraan",
-                    ),
+                    text = if (isPiano) {
+                        AppLocaleManager.localized("Chords in song (tap to preview piano keys)", "Chord dalam lagu (ketuk untuk lihat tuts)")
+                    } else {
+                        AppLocaleManager.localized("Chords in song (tap to preview fingering)", "Chord dalam lagu (ketuk untuk lihat jari)")
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
-            }
-        }
-
-        // 3. Synchronized Lyrics + Chords list
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = if (playModeEnabled) 16.dp else 72.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                itemsIndexed(alignedSheet.lines, key = { _, item -> item.id }) { idx, line ->
-                    val isLineActive = idx == activeLineIdx
-                    LyricChordRowCard(
-                        line = line,
-                        isLineActive = isLineActive,
-                        positionMs = positionMs,
-                        onSeekTo = onSeekTo,
-                        onEditChord = onEditChord,
-                    )
-                }
-            }
-
-            androidx.compose.animation.AnimatedVisibility(
-                visible = !autoFollow,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 14.dp),
-            ) {
-                SmallFloatingActionButton(
-                    onClick = {
-                        autoFollow = true
-                        scope.launch {
-                            if (activeLineIdx in alignedSheet.lines.indices) {
-                                listState.animateScrollToItem(activeLineIdx, scrollOffset = -80)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(usedChords, key = { it.second }) { (chordObj, label) ->
+                        val isActive = activeSegment?.shapeChord?.format(shapeKey, simplify) == label
+                        val isPinned = pinnedInspectChord?.format(shapeKey, simplify) == label
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = when {
+                                isPinned -> MaterialTheme.colorScheme.secondaryContainer
+                                isActive -> MaterialTheme.colorScheme.primaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            },
+                            border = if (isActive || isPinned) {
+                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                            } else null,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    pinnedInspectChord = if (pinnedInspectChord == chordObj) null else chordObj
+                                },
+                        ) {
+                            if (isPiano) {
+                                PianoChordDiagram(
+                                    chord = chordObj,
+                                    chordLabel = label,
+                                    keyContext = shapeKey,
+                                    inversion = userSettings.pianoInversion,
+                                    showLeftHandBass = false,
+                                    showHeaderAndNotes = false,
+                                    keyboardHeight = 36.dp,
+                                    modifier = Modifier
+                                        .width(114.dp)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                )
+                            } else {
+                                GuitarChordDiagram(
+                                    chord = chordObj,
+                                    chordLabel = label,
+                                    width = 62.dp,
+                                    height = 66.dp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                )
                             }
                         }
-                    },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.lyrics),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = AppLocaleManager.localized("Follow", "Ikuti"),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
                     }
                 }
             }
-        }
 
-        // 4. Docked interactive Piano keyboard / Guitar board fallback if ever opened without landscape mode
-        if (playModeEnabled) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                if (isPiano) {
-                    PlayablePianoKeyboard(
-                        activeChord = shownDiagramChord,
-                        activeChordLabel = shownDiagramLabel,
-                        quickChords = usedChords,
-                        keyContext = shapeKey,
-                        inversion = userSettings.pianoInversion,
-                        keyboardHeight = 146.dp,
-                    )
-                } else {
-                    PlayableGuitarBoard(
-                        activeChord = shownDiagramChord,
-                        activeChordLabel = shownDiagramLabel,
-                        quickChords = usedChords,
-                        keyContext = shapeKey,
-                        simplify = simplify,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LandscapeFallbackPlayBar(
-    title: String,
-    statusText: String,
-    instrument: ChordInstrument,
-    pianoInversion: Int,
-    onSelectInstrument: (ChordInstrument) -> Unit,
-    onCyclePianoInversion: () -> Unit,
-    onExitPlayMode: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        IconButton(onClick = onExitPlayMode, modifier = Modifier.size(32.dp)) {
-            Icon(
-                painter = painterResource(R.drawable.arrow_back),
-                contentDescription = AppLocaleManager.localized("Back to Portrait", "Kembali ke Potret"),
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        InstrumentSwitchBar(selected = instrument, onSelect = onSelectInstrument)
-        if (instrument == ChordInstrument.PIANO) {
-            val invLabel = when (pianoInversion) {
-                PianoVoicings.INVERSION_AUTO_SMOOTH -> AppLocaleManager.localized("Smooth", "Auto Mulus")
-                0 -> AppLocaleManager.localized("Root Pos", "Posisi Dasar")
-                1 -> AppLocaleManager.localized("1st Inv", "Inversi 1")
-                else -> AppLocaleManager.localized("2nd Inv", "Inversi 2")
-            }
-            ChordModePill(selected = pianoInversion != 0, label = invLabel, onClick = onCyclePianoInversion)
-        }
-        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-            Icon(
-                painter = painterResource(R.drawable.close),
-                contentDescription = AppLocaleManager.localized("Close", "Tutup"),
-                modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun LearnChordsLandscapePlayLayout(
-    analysis: ChordAnalysis,
-    userSettings: ChordUserSettings,
-    shapeKey: MusicalKey,
-    simplify: Boolean,
-    displayChords: List<DisplayChord>,
-    alignedSheet: AlignedChordSheet,
-    positionMs: Long,
-    durationMs: Long,
-    isPlaying: Boolean,
-    onTogglePlayPause: () -> Unit,
-    onSeekTo: (Long) -> Unit,
-    onSelectInstrument: (ChordInstrument) -> Unit,
-    onCyclePianoInversion: () -> Unit,
-    onSelectMode: (ChordDisplayMode) -> Unit,
-    onAdjustCapo: (Int) -> Unit,
-    onAdjustTranspose: (Int) -> Unit,
-    onToggleSimplify: () -> Unit,
-    onEditChord: (DisplayChord) -> Unit,
-    onExitPlayMode: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val isPiano = userSettings.instrument == ChordInstrument.PIANO
-    val activeSegment = remember(displayChords, positionMs) {
-        displayChords.firstOrNull { positionMs in it.startMs until it.endMs }
-            ?: displayChords.lastOrNull { it.startMs <= positionMs }
-    }
-    val shownChord = activeSegment?.shapeChord
-    val shownLabel = shownChord?.format(key = shapeKey, simplify = simplify) ?: "N.C."
-
-    val usedChords = remember(displayChords, shapeKey, simplify) {
-        val durationByChord = LinkedHashMap<Chord, Long>()
-        for (seg in displayChords) {
-            val c = seg.shapeChord ?: continue
-            val keyChord = if (simplify) c.simplify() else c
-            durationByChord[keyChord] = (durationByChord[keyChord] ?: 0L) + (seg.endMs - seg.startMs)
-        }
-        durationByChord.entries
-            .sortedByDescending { it.value }
-            .map { it.key to it.key.format(key = shapeKey, simplify = simplify) }
-            .distinctBy { it.second }
-    }
-
-    val listState = rememberLazyListState()
-    val activeLineIdx = remember(alignedSheet, positionMs) {
-        val lines = alignedSheet.lines
-        val direct = lines.indexOfFirst { positionMs in it.startMs until it.endMs }
-        if (direct >= 0) direct
-        else lines.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0)
-    }
-
-    LaunchedEffect(activeLineIdx) {
-        if (alignedSheet.lines.isNotEmpty() && activeLineIdx in alignedSheet.lines.indices) {
-            listState.animateScrollToItem(activeLineIdx, scrollOffset = -8)
-        }
-    }
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        // 1. Slim Single-Row Landscape Play HUD (Exit Play, Playback, Mode, Instrument, Inversi/Capo, Tr)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onExitPlayMode),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.arrow_back),
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = AppLocaleManager.localized("Lyrics", "Lirik"),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    )
-                }
-            }
-
-            // Compact inline audio transport (Play/Pause + -5s / +5s + time)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = "-5s",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+            if (alignedSheet.mode == LyricsChordAlignmentMode.UNSYNCED_ESTIMATED) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onSeekTo((positionMs - 5000L).coerceAtLeast(0L)) }
-                        .padding(horizontal = 5.dp, vertical = 4.dp),
-                )
-                FilledIconButton(
-                    onClick = onTogglePlayPause,
-                    modifier = Modifier.size(30.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Text(
-                    text = "+5s",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onSeekTo((positionMs + 5000L).coerceAtMost(durationMs)) }
-                        .padding(horizontal = 5.dp, vertical = 4.dp),
-                )
-                Text(
-                    text = ChordLyricsAligner.formatMmSs(positionMs),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                InstrumentSwitchBar(selected = userSettings.instrument, onSelect = onSelectInstrument)
-                ChordModePill(
-                    selected = userSettings.displayMode == ChordDisplayMode.EASY,
-                    label = AppLocaleManager.localized("Easy", "Mudah"),
-                    onClick = { onSelectMode(ChordDisplayMode.EASY) },
-                )
-                ChordModePill(
-                    selected = userSettings.displayMode == ChordDisplayMode.KEY_C,
-                    label = AppLocaleManager.localized("Key C", "Kunci C"),
-                    onClick = { onSelectMode(ChordDisplayMode.KEY_C) },
-                )
-                ChordModePill(
-                    selected = userSettings.displayMode == ChordDisplayMode.ORIGINAL,
-                    label = AppLocaleManager.localized("Orig", "Asli"),
-                    onClick = { onSelectMode(ChordDisplayMode.ORIGINAL) },
-                )
-                if (isPiano) {
-                    val invLabel = when (userSettings.pianoInversion) {
-                        PianoVoicings.INVERSION_AUTO_SMOOTH -> AppLocaleManager.localized("Smooth", "Mulus")
-                        0 -> AppLocaleManager.localized("Root", "Dasar")
-                        1 -> AppLocaleManager.localized("Inv 1", "Inv 1")
-                        else -> AppLocaleManager.localized("Inv 2", "Inv 2")
-                    }
-                    ChordModePill(
-                        selected = userSettings.pianoInversion != 0,
-                        label = invLabel,
-                        onClick = onCyclePianoInversion,
-                    )
-                } else {
-                    StepperControlChip(
-                        title = "Capo ${userSettings.capo}",
-                        onMinus = { onAdjustCapo(-1) },
-                        onPlus = { onAdjustCapo(1) },
-                        minusEnabled = userSettings.capo > 0,
-                        plusEnabled = userSettings.capo < 11,
-                    )
-                }
-                val trText = if (userSettings.transpose > 0) "+${userSettings.transpose}" else "${userSettings.transpose}"
-                StepperControlChip(
-                    title = "Tr $trText",
-                    onMinus = { onAdjustTranspose(-1) },
-                    onPlus = { onAdjustTranspose(1) },
-                    minusEnabled = userSettings.transpose > -11,
-                    plusEnabled = userSettings.transpose < 11,
-                )
-                ChordModePill(
-                    selected = simplify,
-                    label = AppLocaleManager.localized("Simple", "Sederhana"),
-                    onClick = onToggleSimplify,
-                )
-            }
-
-            IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                Icon(
-                    painter = painterResource(R.drawable.close),
-                    contentDescription = AppLocaleManager.localized("Close", "Tutup"),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
-        // 2. Compact Top Strip: Live Active Chord Pill (Left) + Auto-scrolling Lyrics & Chords (Right)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(90.dp)
-                .padding(horizontal = 10.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .widthIn(min = 106.dp, max = 148.dp)
-                    .clickable(enabled = activeSegment != null) { activeSegment?.let(onEditChord) },
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        text = shownLabel,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = FontFamily.Monospace,
+                        text = AppLocaleManager.localized(
+                            "Lyrics are not time-synced — chord placement along lines is estimated",
+                            "Lirik belum tersinkron waktu — posisi chord per baris bersifat perkiraan",
                         ),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = "${shapeKey.format()} • ${analysis.bpm.roundToInt()} BPM",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-                        maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
             }
 
+            // 3. Synchronized Lyrics + Chords list
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(vertical = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 72.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
             ) {
                 itemsIndexed(alignedSheet.lines, key = { _, item -> item.id }) { idx, line ->
                     val isLineActive = idx == activeLineIdx
@@ -1165,33 +619,41 @@ private fun LearnChordsLandscapePlayLayout(
             }
         }
 
-        // 3. Fullscreen Landscape Interactive Play Area (fills ALL remaining width & height!)
-        Column(
+        AnimatedVisibility(
+            visible = !autoFollow,
+            enter = fadeIn(),
+            exit = fadeOut(),
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 14.dp),
         ) {
-            if (isPiano) {
-                PlayablePianoKeyboard(
-                    activeChord = shownChord,
-                    activeChordLabel = shownLabel,
-                    quickChords = usedChords,
-                    keyContext = shapeKey,
-                    inversion = userSettings.pianoInversion,
-                    fillKeyboardHeight = true,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                PlayableGuitarBoard(
-                    activeChord = shownChord,
-                    activeChordLabel = shownLabel,
-                    quickChords = usedChords,
-                    keyContext = shapeKey,
-                    simplify = simplify,
-                    fillBoardHeight = true,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            SmallFloatingActionButton(
+                onClick = {
+                    autoFollow = true
+                    scope.launch {
+                        if (activeLineIdx in alignedSheet.lines.indices) {
+                            listState.animateScrollToItem(activeLineIdx, scrollOffset = -80)
+                        }
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.lyrics),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = AppLocaleManager.localized("Follow", "Ikuti"),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
     }
@@ -1204,7 +666,6 @@ private fun ActiveChordDashboardCard(
     shapeKey: MusicalKey,
     soundingKey: MusicalKey,
     simplify: Boolean,
-    compactForPlayMode: Boolean,
     activeSegment: DisplayChord?,
     shownDiagramChord: Chord?,
     shownDiagramLabel: String,
@@ -1323,7 +784,7 @@ private fun ActiveChordDashboardCard(
                     }
                 }
 
-                if (!isPiano && !compactForPlayMode) {
+                if (!isPiano) {
                     Spacer(modifier = Modifier.width(8.dp))
 
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1348,7 +809,7 @@ private fun ActiveChordDashboardCard(
                 }
             }
 
-            if (isPiano && !compactForPlayMode) {
+            if (isPiano) {
                 Spacer(modifier = Modifier.height(8.dp))
                 PianoChordDiagram(
                     chord = shownDiagramChord,
@@ -1429,7 +890,7 @@ private fun ActiveChordDashboardCard(
 }
 
 @Composable
-internal fun InstrumentSwitchBar(
+private fun InstrumentSwitchBar(
     selected: ChordInstrument,
     onSelect: (ChordInstrument) -> Unit,
 ) {

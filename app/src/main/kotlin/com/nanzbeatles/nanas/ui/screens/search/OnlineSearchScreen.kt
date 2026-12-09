@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -119,10 +120,12 @@ fun OnlineSearchScreen(
 
     LazyColumn(
         state = lazyListState,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         contentPadding = WindowInsets.systemBars.only(WindowInsetsSides.Bottom).asPaddingValues(),
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
+            .clipToBounds()
             .testTag("online_search_history_list")
     ) {
         if (query.isEmpty() && viewState.history.isEmpty() && viewState.suggestions.isEmpty() && viewState.items.isEmpty()) {
@@ -146,6 +149,7 @@ fun OnlineSearchScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                         .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -379,7 +383,7 @@ fun OnlineSearchScreen(
                             }
                         }
                     )
-                    .background(if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface)
+                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                     .animateItem()
             )
         }

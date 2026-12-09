@@ -544,7 +544,6 @@ fun ProfileScreen(
     var showListeningDetailModal by rememberSaveable { mutableStateOf(false) }
     var showTopSongsModal by rememberSaveable { mutableStateOf(false) }
     var showQuickToolsSheet by rememberSaveable { mutableStateOf(false) }
-    var showInstrumentStudioDialog by rememberSaveable { mutableStateOf(false) }
     var showDynamicIslandDialog by rememberSaveable { mutableStateOf(false) }
     var showShareCanvasDialog by rememberSaveable { mutableStateOf(false) }
     var selectedPeriod by rememberSaveable { mutableStateOf(SummaryPeriodFilter.ALL) }
@@ -2105,10 +2104,6 @@ fun ProfileScreen(
                 showQuickToolsSheet = false
                 showDynamicIslandDialog = true
             },
-            onOpenInstrumentStudio = {
-                showQuickToolsSheet = false
-                showInstrumentStudioDialog = true
-            },
             onNavigateTheme = {
                 showQuickToolsSheet = false
                 navController.navigate("settings/appearance/theme")
@@ -2132,12 +2127,6 @@ fun ProfileScreen(
     if (showDynamicIslandDialog) {
         DynamicIslandSettingsDialog(
             onDismiss = { showDynamicIslandDialog = false }
-        )
-    }
-
-    if (showInstrumentStudioDialog) {
-        com.nanzbeatles.nanas.chords.PlayableInstrumentStudioDialog(
-            onDismiss = { showInstrumentStudioDialog = false }
         )
     }
 }
@@ -4791,7 +4780,6 @@ private fun QuickProfileToolsDialog(
     onNavigateHistory: () -> Unit,
     onNavigateStats: () -> Unit,
     onOpenDynamicIsland: () -> Unit,
-    onOpenInstrumentStudio: () -> Unit,
     onNavigateTheme: () -> Unit,
     onNavigateBackupRestore: () -> Unit,
     onNavigateSettings: () -> Unit,
@@ -4842,12 +4830,6 @@ private fun QuickProfileToolsDialog(
                     title = "Dynamic Island",
                     subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Configure floating music pill overlay", "Atur kapsul visualisasi musik di atas layar"),
                     onClick = onOpenDynamicIsland
-                )
-                QuickToolItemRow(
-                    iconRes = R.drawable.music_note,
-                    title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Piano & Guitar Studio", "Studio Piano & Gitar"),
-                    subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Play interactive piano keys & 6-string guitar live", "Mainkan keyboard piano & gitar 6 senar langsung"),
-                    onClick = onOpenInstrumentStudio
                 )
                 QuickToolItemRow(
                     iconRes = R.drawable.contrast,

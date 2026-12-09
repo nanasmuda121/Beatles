@@ -37,7 +37,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -153,7 +152,6 @@ import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.constants.AudioStyleMode
 import com.nanzbeatles.nanas.constants.CropAlbumArtKey
-import com.nanzbeatles.nanas.constants.DarkModeKey
 import com.nanzbeatles.nanas.constants.HidePlayerThumbnailKey
 import com.nanzbeatles.nanas.constants.KeepScreenOn
 import com.nanzbeatles.nanas.constants.PlayerBackgroundStyle
@@ -191,7 +189,7 @@ import com.nanzbeatles.nanas.ui.component.WavySlider
 import com.nanzbeatles.nanas.ui.component.rememberBottomSheetState
 import com.nanzbeatles.nanas.ui.menu.LyricsMenu
 import com.nanzbeatles.nanas.ui.menu.PlayerMenu
-import com.nanzbeatles.nanas.ui.screens.settings.DarkMode
+import com.nanzbeatles.nanas.ui.theme.onColorFor
 import com.nanzbeatles.nanas.ui.theme.PlayerColorExtractor
 import com.nanzbeatles.nanas.ui.theme.PlayerSliderColors
 import com.nanzbeatles.nanas.ui.utils.ShowMediaInfo
@@ -243,11 +241,7 @@ fun BottomSheetPlayer(
         defaultValue = PlayerButtonsStyle.DEFAULT
     )
 
-    val isSystemInDarkTheme = isSystemInDarkTheme()
-    val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.ON)
-    val useDarkTheme = remember(darkTheme, isSystemInDarkTheme) {
-        if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
-    }
+    val useDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
     val effectivePlayerBackground = if (isEditorial) PlayerBackgroundStyle.DEFAULT else playerBackground
 
@@ -282,10 +276,8 @@ fun BottomSheetPlayer(
         else -> MaterialTheme.colorScheme.onSurface
     }
     val useBlackBackground =
-        remember(isSystemInDarkTheme, darkTheme, pureBlack) {
-            val useDark =
-                if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
-            useDark && pureBlack
+        remember(useDarkTheme, pureBlack) {
+            useDarkTheme && pureBlack
         }
 
     val playbackState by playerConnection.playbackState.collectAsState()
@@ -478,28 +470,28 @@ fun BottomSheetPlayer(
                 PlayerButtonsStyle.DEFAULT -> Pair(Color.White, Color.Black)
                 PlayerButtonsStyle.PRIMARY -> Pair(
                     MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.onPrimary
+                    onColorFor(MaterialTheme.colorScheme.primary, minContrast = 4.5f)
                 )
                 PlayerButtonsStyle.TERTIARY -> Pair(
                     MaterialTheme.colorScheme.tertiary,
-                    MaterialTheme.colorScheme.onTertiary
+                    onColorFor(MaterialTheme.colorScheme.tertiary, minContrast = 4.5f)
                 )
             }
         }
         isEditorial -> {
             if (useDarkTheme) Pair(Color(0xFFF5F2EB), Color(0xFF08080A))
-            else Pair(Color(0xFF18181A), MaterialTheme.colorScheme.background)
+            else Pair(Color(0xFF18181A), Color(0xFFF5F2EB))
         }
         !useDarkTheme -> {
             when (playerButtonsStyle) {
-                PlayerButtonsStyle.DEFAULT -> Pair(Color(0xFF181B22), MaterialTheme.colorScheme.background)
+                PlayerButtonsStyle.DEFAULT -> Pair(Color(0xFF181B22), Color.White)
                 PlayerButtonsStyle.PRIMARY -> Pair(
                     MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.onPrimary
+                    onColorFor(MaterialTheme.colorScheme.primary, minContrast = 4.5f)
                 )
                 PlayerButtonsStyle.TERTIARY -> Pair(
                     MaterialTheme.colorScheme.tertiary,
-                    MaterialTheme.colorScheme.onTertiary
+                    onColorFor(MaterialTheme.colorScheme.tertiary, minContrast = 4.5f)
                 )
             }
         }
@@ -510,11 +502,11 @@ fun BottomSheetPlayer(
                 PlayerButtonsStyle.DEFAULT -> Pair(Color.White, Color.Black)
                 PlayerButtonsStyle.PRIMARY -> Pair(
                     MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.onPrimary
+                    onColorFor(MaterialTheme.colorScheme.primary, minContrast = 4.5f)
                 )
                 PlayerButtonsStyle.TERTIARY -> Pair(
                     MaterialTheme.colorScheme.tertiary,
-                    MaterialTheme.colorScheme.onTertiary
+                    onColorFor(MaterialTheme.colorScheme.tertiary, minContrast = 4.5f)
                 )
             }
         }
@@ -522,14 +514,14 @@ fun BottomSheetPlayer(
             when (playerButtonsStyle) {
                 PlayerButtonsStyle.DEFAULT ->
                     if (useDarkTheme) Pair(Color.White, Color.Black)
-                    else Pair(Color(0xFF181B22), MaterialTheme.colorScheme.background)
+                    else Pair(Color(0xFF181B22), Color.White)
                 PlayerButtonsStyle.PRIMARY -> Pair(
                     MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.onPrimary
+                    onColorFor(MaterialTheme.colorScheme.primary, minContrast = 4.5f)
                 )
                 PlayerButtonsStyle.TERTIARY -> Pair(
                     MaterialTheme.colorScheme.tertiary,
-                    MaterialTheme.colorScheme.onTertiary
+                    onColorFor(MaterialTheme.colorScheme.tertiary, minContrast = 4.5f)
                 )
             }
         }
@@ -1458,8 +1450,15 @@ fun BottomSheetPlayer(
                     ) {
                         AudioStyleMode.entries.forEach { mode ->
                             val isSelectedMode = audioStyleMode == mode
+                            val selectedModeBg = if (useDarkTheme) {
+                                Color(0xFF432C7A)
+                            } else {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                            }
                             val modeFgColor = if (isSelectedMode) {
-                                if (isEditorial) iconButtonColor else TextBackgroundColor
+                                if (isEditorial) iconButtonColor
+                                else if (useDarkTheme) onColorFor(selectedModeBg, lightCandidate = Color.White, darkCandidate = Color(0xFF111114), minContrast = 4.5f)
+                                else TextBackgroundColor
                             } else {
                                 TextBackgroundColor.copy(alpha = 0.68f)
                             }
@@ -1467,11 +1466,7 @@ fun BottomSheetPlayer(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(
-                                        if (isSelectedMode) {
-                                            if (useDarkTheme) Color(0xFF432C7A) else MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                                        } else {
-                                            Color.Transparent
-                                        }
+                                        if (isSelectedMode) selectedModeBg else Color.Transparent
                                     )
                                     .clickable(enabled = !isListenTogetherGuest) {
                                         playerConnection.setAudioStyleMode(mode)
@@ -2153,10 +2148,8 @@ fun BottomSheetPlayer(
                             }
                             val selectedTabFgColor = if (isEditorial) {
                                 iconButtonColor
-                            } else if (useDarkTheme || isCanvasActive) {
-                                Color.White
                             } else {
-                                MaterialTheme.colorScheme.onPrimary
+                                onColorFor(activeSegmentBg, lightCandidate = Color.White, darkCandidate = Color(0xFF111114), minContrast = 4.5f)
                             }
                             val unselectedTabFgColor = TextBackgroundColor.copy(alpha = 0.62f)
                             Row(
@@ -2504,11 +2497,16 @@ fun BottomSheetPlayer(
                                             } else if (isEditorial) {
                                                 bottomSheetBackgroundColor.copy(alpha = 0.90f)
                                             } else if (!useDarkTheme) {
-                                                Color.White.copy(alpha = 0.85f)
+                                                Color.White.copy(alpha = 0.88f)
                                             } else {
-                                                Color.Black.copy(alpha = 0.65f)
+                                                Color.Black.copy(alpha = 0.72f)
                                             }
-                                            val overlayPillFg = TextBackgroundColor
+                                            val overlayPillFg = onColorFor(
+                                                background = overlayPillBg.copy(alpha = 1f),
+                                                lightCandidate = Color.White,
+                                                darkCandidate = Color(0xFF111114),
+                                                minContrast = 4.5f,
+                                            )
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp),

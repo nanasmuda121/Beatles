@@ -30,7 +30,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -96,6 +95,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -129,7 +129,6 @@ import coil3.toBitmap
 import com.nanzbeatles.nanas.LocalListenTogetherManager
 import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.R
-import com.nanzbeatles.nanas.constants.DarkModeKey
 import com.nanzbeatles.nanas.constants.LyricsAnimationStyle
 import com.nanzbeatles.nanas.constants.LyricsAnimationStyleKey
 import com.nanzbeatles.nanas.constants.LyricsClickKey
@@ -185,7 +184,6 @@ import com.nanzbeatles.nanas.lyrics.LyricsUtils.romanizeKorean
 import com.nanzbeatles.nanas.lyrics.LyricsTranslationHelper
 import com.nanzbeatles.nanas.ui.component.shimmer.ShimmerHost
 import com.nanzbeatles.nanas.ui.component.shimmer.TextPlaceholder
-import com.nanzbeatles.nanas.ui.screens.settings.DarkMode
 import com.nanzbeatles.nanas.ui.screens.settings.LyricsPosition
 import com.nanzbeatles.nanas.ui.theme.Manrope
 import com.nanzbeatles.nanas.ui.theme.Outfit
@@ -322,11 +320,7 @@ fun OriginalLyrics(
         defaultValue = PlayerBackgroundStyle.DEFAULT
     )
 
-    val darkTheme by rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.ON)
-    val isSystemInDarkTheme = isSystemInDarkTheme()
-    val useDarkTheme = remember(darkTheme, isSystemInDarkTheme) {
-        if (darkTheme == DarkMode.AUTO) isSystemInDarkTheme else darkTheme == DarkMode.ON
-    }
+    val useDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val lines = remember(lyrics, scope) {
         if (lyrics == null || lyrics == LYRICS_NOT_FOUND) {

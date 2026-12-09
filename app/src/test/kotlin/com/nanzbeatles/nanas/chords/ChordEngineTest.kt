@@ -211,29 +211,4 @@ class ChordEngineTest {
         assertEquals(0, decoded.pianoInversion)
         assertEquals(2, decoded.capo)
     }
-
-    @Test
-    fun instrumentAudioMath_computesAccurateFrequenciesAndGuitarStrings() {
-        assertEquals(440.0, InstrumentAudioEngine.midiToFrequencyHz(69), 0.01)
-        assertEquals(261.63, InstrumentAudioEngine.midiToFrequencyHz(60), 0.02)
-        // Standard E2..E4 open strings + fret offsets
-        assertEquals(40, InstrumentAudioEngine.guitarStringFretToMidi(0, 0))
-        assertEquals(48, InstrumentAudioEngine.guitarStringFretToMidi(1, 3))
-        assertEquals(64, InstrumentAudioEngine.guitarStringFretToMidi(5, 0))
-        assertEquals(null, InstrumentAudioEngine.guitarStringFretToMidi(0, -1))
-    }
-
-    @Test
-    fun instrumentTouchMath_resolvesPianoKeysAndGuitarStrings() {
-        val white = listOf(60, 62, 64, 65, 67, 69, 71) // C4..B4 (7 keys -> 100f each on width 700)
-        // Lower zone strictly picks white keys C4 and D4
-        assertEquals(60, InstrumentTouchMath.hitTestPianoKey(50f, 180f, 700f, 200f, white, 60, 71))
-        assertEquals(62, InstrumentTouchMath.hitTestPianoKey(150f, 180f, 700f, 200f, white, 60, 71))
-        // Upper black-key boundary between C4 and D4 hits C#4 (61)
-        assertEquals(61, InstrumentTouchMath.hitTestPianoKey(95f, 40f, 700f, 200f, white, 60, 71))
-
-        // Guitar visual row 0 (top) maps to High e string (5); bottom row maps to Low E string (0)
-        assertEquals(5, InstrumentTouchMath.hitTestGuitarString(5f, 120f))
-        assertEquals(0, InstrumentTouchMath.hitTestGuitarString(115f, 120f))
-    }
 }

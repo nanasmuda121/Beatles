@@ -258,4 +258,26 @@ class StyledThemeTest {
         val unsafeFlashJson = validJson.replace("\"maxFlashHz\": 0.5", "\"maxFlashHz\": 8.0")
         assertTrue(ThemeJsonValidator.parseAndValidate(unsafeFlashJson).isFailure)
     }
+
+    @Test
+    fun denseListRoutes_softenParticlesAcrossBothSearchScreensAndPlayerControlsPassContrast() {
+        assertTrue(ThemeEffectWhitelist.isDenseListRoute("search_input"))
+        assertTrue(ThemeEffectWhitelist.isDenseListRoute("search/{query}"))
+
+        val starRailScheme = ThemeCatalog.StarRail.darkPalette.toMaterialColorScheme()
+        assertTrue(
+            "Star Rail primary button foreground must meet WCAG AA",
+            contrastRatio(
+                starRailScheme.primary,
+                com.nanzbeatles.nanas.ui.theme.onColorFor(starRailScheme.primary, minContrast = 4.5f),
+            ) >= 4.5f,
+        )
+        assertTrue(
+            "Star Rail tertiary button foreground must meet WCAG AA",
+            contrastRatio(
+                starRailScheme.tertiary,
+                com.nanzbeatles.nanas.ui.theme.onColorFor(starRailScheme.tertiary, minContrast = 4.5f),
+            ) >= 4.5f,
+        )
+    }
 }

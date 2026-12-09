@@ -566,8 +566,8 @@ fun LyricsMenu(
                             description = {
                                 Text(
                                     com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                        "View & play synced guitar/piano chords with lyrics",
-                                        "Lihat & mainkan chord gitar/piano tersinkron lirik",
+                                        "View synced guitar & piano chords with lyrics",
+                                        "Lihat chord gitar & piano tersinkron lirik",
                                     )
                                 )
                             },

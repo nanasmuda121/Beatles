@@ -89,6 +89,7 @@ object ThemeEffectWhitelist {
      * are softly reduced (~30%) to preserve clean foreground contrast and legibility.
      */
     val DENSE_CONTENT_ROUTES: Set<String> = setOf(
+        Screens.Search.route,
         Screens.Library.route,
         "search/{query}",
         "online_playlist/{playlistId}",
