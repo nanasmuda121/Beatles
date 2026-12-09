@@ -16,8 +16,8 @@ class PosterBackgroundDefaultsTest {
     }
 
     @Test
-    fun mode2DefaultChoice_startsAtBlackDefault() {
-        assertEquals(Mode2BackgroundChoice.BLACK_DEFAULT, Mode2BackgroundChoice.entries.first())
+    fun mode2DefaultChoice_startsAtOriginalPhoto() {
+        assertEquals(Mode2BackgroundChoice.ORIGINAL_PHOTO, Mode2BackgroundChoice.entries.first())
     }
 
     @Test

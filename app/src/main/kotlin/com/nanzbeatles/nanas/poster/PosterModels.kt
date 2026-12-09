@@ -77,8 +77,8 @@ enum class PosterAspect(val label: String, val ratio: Float) {
 enum class BackgroundMode { PHOTO, SOLID, GRADIENT }
 
 enum class Mode2BackgroundChoice {
-    BLACK_DEFAULT,
     ORIGINAL_PHOTO,
+    BLACK_DEFAULT,
     CUSTOM_PHOTO,
     SOLID_COLOR,
     GRADIENT,

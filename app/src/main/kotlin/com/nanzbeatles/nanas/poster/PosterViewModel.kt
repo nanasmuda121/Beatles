@@ -204,7 +204,7 @@ class PosterViewModel @Inject constructor(
             photos.clear()
             currentPhoto = 0
             customMode2Bg = null
-            mode2BgChoice = Mode2BackgroundChoice.BLACK_DEFAULT
+            mode2BgChoice = Mode2BackgroundChoice.ORIGINAL_PHOTO
             bgMode = BackgroundMode.SOLID
             solidColor = SOLID_BG_PRESETS[0]
             bgRaw.clear()
@@ -511,8 +511,8 @@ class PosterViewModel @Inject constructor(
         return mapped to false
     }
 
-    /** Pilihan background Mode 2 (opsional — bawaan default hitam murni #000000). */
-    var mode2BgChoice by mutableStateOf(Mode2BackgroundChoice.BLACK_DEFAULT)
+    /** Pilihan background Mode 2 (default Latar Foto Asli bila ada foto; fallback hitam #000000 saat belum ada foto). */
+    var mode2BgChoice by mutableStateOf(Mode2BackgroundChoice.ORIGINAL_PHOTO)
         private set
 
     /** Background kustom foto opsional untuk Mode 2 jika user ingin mengganti background dengan foto lain. */
@@ -551,7 +551,7 @@ class PosterViewModel @Inject constructor(
     fun clearCustomMode2Background() {
         customMode2Bg = null
         if (mode2BgChoice == Mode2BackgroundChoice.CUSTOM_PHOTO) {
-            mode2BgChoice = Mode2BackgroundChoice.BLACK_DEFAULT
+            mode2BgChoice = Mode2BackgroundChoice.ORIGINAL_PHOTO
         }
         syncMode2BackgroundLayer()
     }
@@ -637,7 +637,10 @@ class PosterViewModel @Inject constructor(
         }
 
     val effectiveSolidColor: Int
-        get() = if (mode == PosterMode.PHOTO3D && mode2BgChoice == Mode2BackgroundChoice.BLACK_DEFAULT) {
+        get() = if (mode == PosterMode.PHOTO3D &&
+            (mode2BgChoice == Mode2BackgroundChoice.BLACK_DEFAULT ||
+                (mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO && canvasBackgrounds.isEmpty()))
+        ) {
             SOLID_BG_PRESETS[0]
         } else {
             solidColor
@@ -894,10 +897,6 @@ class PosterViewModel @Inject constructor(
             photos.clear()
             currentPhoto = 0
             elements = elements.filterNot { it.kind == ElementKind.CUTOUT }
-            if (mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO) {
-                mode2BgChoice = Mode2BackgroundChoice.BLACK_DEFAULT
-                solidColor = SOLID_BG_PRESETS[0]
-            }
             syncMode2BackgroundLayer()
         } else {
             if (photoIndex in photos.indices) {

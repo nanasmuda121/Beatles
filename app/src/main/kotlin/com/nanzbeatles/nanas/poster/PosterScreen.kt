@@ -1163,7 +1163,11 @@ private fun BackgroundStep(vm: PosterViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            "Background foto bersifat opsional. Jika tidak menambahkan foto, poster memakai background bawaan hitam (#000000).",
+            if (vm.mode == PosterMode.PHOTO3D) {
+                "Default background Mode 2 memakai latar foto asli bila foto ditambahkan (hitam saat tanpa foto), dan tetap bebas diganti."
+            } else {
+                "Background foto bersifat opsional. Jika tidak menambahkan foto, poster memakai background bawaan hitam (#000000)."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1174,19 +1178,19 @@ private fun BackgroundStep(vm: PosterViewModel) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterChip(
+                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO,
+                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.ORIGINAL_PHOTO) },
+                    label = { Text("Latar Foto Asli") },
+                )
+                FilterChip(
                     selected = vm.mode2BgChoice == Mode2BackgroundChoice.BLACK_DEFAULT,
                     onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.BLACK_DEFAULT) },
-                    label = { Text("Bawaan Hitam") },
+                    label = { Text("Hitam") },
                 )
                 FilterChip(
                     selected = vm.mode2BgChoice == Mode2BackgroundChoice.CUSTOM_PHOTO,
                     onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.CUSTOM_PHOTO) },
-                    label = { Text("Foto (Opsional)") },
-                )
-                FilterChip(
-                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO,
-                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.ORIGINAL_PHOTO) },
-                    label = { Text("Latar Foto Asli") },
+                    label = { Text("Foto Lain") },
                 )
                 FilterChip(
                     selected = vm.mode2BgChoice == Mode2BackgroundChoice.SOLID_COLOR,
@@ -3676,24 +3680,6 @@ private fun EditorPanel(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FilterChip(
-                                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.BLACK_DEFAULT,
-                                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.BLACK_DEFAULT) },
-                                    label = { Text("Bawaan Hitam") },
-                                )
-                                FilterChip(
-                                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.CUSTOM_PHOTO,
-                                    onClick = {
-                                        if (vm.customMode2Bg != null) {
-                                            vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.CUSTOM_PHOTO)
-                                        } else {
-                                            customBgPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
-                                        }
-                                    },
-                                    label = { Text("Pilih Foto") },
-                                )
-                                FilterChip(
                                     selected = vm.mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO,
                                     onClick = {
                                         if (vm.readyPhotos.isNotEmpty()) {
@@ -3715,9 +3701,34 @@ private fun EditorPanel(
                                     },
                                 )
                                 FilterChip(
+                                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.BLACK_DEFAULT,
+                                    onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.BLACK_DEFAULT) },
+                                    label = { Text("Hitam") },
+                                )
+                                FilterChip(
+                                    selected = vm.mode2BgChoice == Mode2BackgroundChoice.CUSTOM_PHOTO,
+                                    onClick = {
+                                        if (vm.customMode2Bg != null) {
+                                            vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.CUSTOM_PHOTO)
+                                        } else {
+                                            customBgPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }
+                                    },
+                                    label = { Text("Foto Lain") },
+                                )
+                                FilterChip(
                                     selected = vm.mode2BgChoice == Mode2BackgroundChoice.GRADIENT,
                                     onClick = { vm.selectMode2BackgroundChoice(Mode2BackgroundChoice.GRADIENT) },
                                     label = { Text("Gradasi") },
+                                )
+                            }
+                            if (vm.mode2BgChoice == Mode2BackgroundChoice.ORIGINAL_PHOTO && vm.readyPhotos.isEmpty()) {
+                                Text(
+                                    "Default background memakai foto asli (tampil hitam sebelum foto ditambahkan).",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Row(
