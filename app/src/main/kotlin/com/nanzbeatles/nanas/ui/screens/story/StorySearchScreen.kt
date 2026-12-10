@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -46,6 +47,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +68,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.utils.AppLocaleManager
+import com.nanzbeatles.nanas.webtoon.StoryReaderSettingsStore
 import com.nanzbeatles.nanas.webtoon.StorySearchViewModel
 import com.nanzbeatles.nanas.webtoon.StoryServer
 import com.nanzbeatles.nanas.webtoon.WebtoonParser
@@ -77,10 +82,13 @@ fun StorySearchScreen(
     viewModel: StorySearchViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val readerSettings by StoryReaderSettingsStore.settings.collectAsState()
     val openModeMenu = LocalOpenModeMenu.current
     val focusManager = LocalFocusManager.current
     val bottomAware = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
     val fgColor = MaterialTheme.colorScheme.onBackground
+    val context = LocalContext.current
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -93,28 +101,35 @@ fun StorySearchScreen(
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            HamburgerModeButton(onClick = openModeMenu)
-            Column {
-                Text(
-                    text = AppLocaleManager.localized("Search Stories", "Cari Cerita"),
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    color = fgColor,
-                )
-                Text(
-                    text = uiState.server.displayName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HamburgerModeButton(onClick = openModeMenu)
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showSettingsSheet = true }
+                        .padding(horizontal = 2.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = AppLocaleManager.localized("Search Stories", "Cari Cerita"),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = fgColor,
+                    )
+                    Text(
+                        text = "${uiState.server.displayName} • Ketuk Pengaturan",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            IconButton(onClick = { showSettingsSheet = true }) {
+                Icon(Icons.Rounded.Tune, contentDescription = "Pengaturan Mode Baca", tint = fgColor)
             }
         }
-
-        ServerSwitcherStrip(
-            selectedServer = uiState.server,
-            onSelectServer = viewModel::selectServer,
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
 
         OutlinedTextField(
             value = uiState.query,
@@ -313,6 +328,17 @@ fun StorySearchScreen(
                 }
             }
         }
+    }
+
+    if (showSettingsSheet) {
+        StoryReaderSettingsSheet(
+            settings = readerSettings,
+            activeServer = uiState.server,
+            onSelectServer = viewModel::selectServer,
+            onUpdateSettings = { StoryReaderSettingsStore.updateSettings(context, it) },
+            onReset = { StoryReaderSettingsStore.resetSettings(context) },
+            onDismiss = { showSettingsSheet = false },
+        )
     }
 }
 

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -81,6 +82,7 @@ import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.webtoon.StoryLibraryViewModel
 import com.nanzbeatles.nanas.webtoon.StoryOfflineManager
+import com.nanzbeatles.nanas.webtoon.StoryReaderSettingsStore
 import com.nanzbeatles.nanas.webtoon.WebtoonSummary
 
 @Composable
@@ -92,6 +94,8 @@ fun StoryLibraryScreen(
     val offlineComics by viewModel.offlineComics.collectAsState()
     val bookmarks by viewModel.bookmarks.collectAsState()
     val history by viewModel.history.collectAsState()
+    val activeServer by StoryReaderSettingsStore.activeServer.collectAsState()
+    val readerSettings by StoryReaderSettingsStore.settings.collectAsState()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var activePlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -100,6 +104,7 @@ fun StoryLibraryScreen(
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renamingPlaylistId by remember { mutableStateOf<String?>(null) }
     var dialogText by remember { mutableStateOf("") }
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
     val openModeMenu = LocalOpenModeMenu.current
     val bottomAware = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
@@ -130,16 +135,21 @@ fun StoryLibraryScreen(
                     color = fgColor,
                 )
             }
-            if (selectedTab == 0) {
-                TextButton(
-                    onClick = {
-                        dialogText = ""
-                        showCreatePlaylistDialog = true
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectedTab == 0) {
+                    TextButton(
+                        onClick = {
+                            dialogText = ""
+                            showCreatePlaylistDialog = true
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Playlist Baru", fontWeight = FontWeight.Bold)
                     }
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Playlist Baru", fontWeight = FontWeight.Bold)
+                }
+                IconButton(onClick = { showSettingsSheet = true }) {
+                    Icon(Icons.Rounded.Tune, contentDescription = "Pengaturan Mode Baca", tint = fgColor)
                 }
             }
         }
@@ -695,6 +705,17 @@ fun StoryLibraryScreen(
                     Text("Batal")
                 }
             },
+        )
+    }
+
+    if (showSettingsSheet) {
+        StoryReaderSettingsSheet(
+            settings = readerSettings,
+            activeServer = activeServer,
+            onSelectServer = { srv -> StoryReaderSettingsStore.selectServer(context, srv) },
+            onUpdateSettings = { StoryReaderSettingsStore.updateSettings(context, it) },
+            onReset = { StoryReaderSettingsStore.resetSettings(context) },
+            onDismiss = { showSettingsSheet = false },
         )
     }
 }

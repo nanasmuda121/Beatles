@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -77,50 +75,7 @@ import com.nanzbeatles.nanas.webtoon.StoryReadingDirection
 import com.nanzbeatles.nanas.webtoon.StoryServer
 import com.nanzbeatles.nanas.webtoon.storyIdentityKey
 
-@Composable
-fun ServerSwitcherStrip(
-    selectedServer: StoryServer,
-    onSelectServer: (StoryServer) -> Unit,
-    modifier: Modifier = Modifier,
-    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
-) {
-    val primaryBg = MaterialTheme.colorScheme.primary
-    val primaryFg = onColorFor(primaryBg, minContrast = 4.5f)
-
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = horizontalPadding),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(StoryServer.entries, key = { it.id }) { srv ->
-            val selected = srv == selectedServer
-            FilterChip(
-                selected = selected,
-                onClick = { onSelectServer(srv) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (srv.isAntiBotBlocked) Icons.Rounded.Security else Icons.Rounded.Dns,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                    )
-                },
-                label = {
-                    Text(
-                        text = srv.displayName,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 12.sp,
-                    )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = primaryBg,
-                    selectedLabelColor = primaryFg,
-                    selectedLeadingIconColor = primaryFg,
-                ),
-            )
-        }
-    }
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ServerBlockedNoticeCard(
     server: StoryServer,
@@ -163,17 +118,23 @@ fun ServerBlockedNoticeCard(
                 color = cardFg,
             )
             Text(
-                text = message ?: "${server.displayName} dilindungi verifikasi anti-bot Cloudflare (HTTP 403) " +
-                    "sehingga katalog tidak dapat dimuat otomatis di latar belakang.",
+                text = message ?: "${server.displayName} memerlukan verifikasi akses API (HTTP 403) " +
+                    "sehingga tidak dapat dimuat otomatis di latar belakang.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cardFg.copy(alpha = 0.8f),
                 textAlign = TextAlign.Center,
             )
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                listOf(StoryServer.SERVER_1, StoryServer.SERVER_2, StoryServer.SERVER_4).forEach { target ->
+                listOf(
+                    StoryServer.SERVER_1,
+                    StoryServer.SERVER_2,
+                    StoryServer.SERVER_3,
+                    StoryServer.SERVER_8,
+                    StoryServer.SERVER_9,
+                ).forEach { target ->
                     OutlinedButton(onClick = { onSwitchServer(target) }) {
                         Text(target.label, fontWeight = FontWeight.Bold)
                     }
@@ -234,12 +195,45 @@ fun StoryReaderSettingsSheet(
             }
 
             if (onSelectServer != null) {
-                SettingsSectionTitle("Server Sumber", sheetFg)
-                ServerSwitcherStrip(
-                    selectedServer = activeServer,
-                    onSelectServer = onSelectServer,
-                    horizontalPadding = 0.dp,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionTitle("Pilih Server Sumber (Otomatis Muat)", sheetFg)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        StoryServer.entries.forEach { srv ->
+                            val selected = srv == activeServer
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    onSelectServer(srv)
+                                    onDismiss()
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (srv.isAntiBotBlocked) Icons.Rounded.Security else Icons.Rounded.Dns,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = srv.displayName,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 12.sp,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = primaryBg,
+                                    selectedLabelColor = primaryFg,
+                                    selectedLeadingIconColor = primaryFg,
+                                ),
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
             }
 
             // 1. Arah Baca
@@ -369,7 +363,6 @@ fun StoryReaderSettingsSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
 
-            // 5. Auto-Scroll & Kenyamanan
             ReaderToggleRow(
                 title = "Gulir Otomatis (Auto-Scroll)",
                 subtitle = "Geser halaman pelan secara otomatis (cocok saat santai)",

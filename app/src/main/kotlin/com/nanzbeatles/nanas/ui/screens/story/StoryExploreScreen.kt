@@ -4,6 +4,7 @@
 
 package com.nanzbeatles.nanas.ui.screens.story
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -50,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,14 +60,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.utils.AppLocaleManager
-import com.nanzbeatles.nanas.webtoon.KomiknesiaParser
 import com.nanzbeatles.nanas.webtoon.KomikuParser
-import com.nanzbeatles.nanas.webtoon.Server2ExploreTab
-import com.nanzbeatles.nanas.webtoon.Server4ExploreTab
 import com.nanzbeatles.nanas.webtoon.StoryExploreSection
 import com.nanzbeatles.nanas.webtoon.StoryExploreViewModel
 import com.nanzbeatles.nanas.webtoon.StoryReaderSettingsStore
 import com.nanzbeatles.nanas.webtoon.StoryServer
+import com.nanzbeatles.nanas.webtoon.UnifiedExploreTab
 import com.nanzbeatles.nanas.webtoon.WebtoonGenre
 import com.nanzbeatles.nanas.webtoon.WebtoonRankingTab
 import com.nanzbeatles.nanas.webtoon.WebtoonSortOrder
@@ -80,23 +81,19 @@ fun StoryExploreScreen(
         when (initialTab?.uppercase()) {
             "DAILY" -> {
                 viewModel.selectSection(StoryExploreSection.DAILY)
-                viewModel.selectServer2Tab(Server2ExploreTab.LATEST)
-                viewModel.selectServer4Tab(Server4ExploreTab.LATEST)
+                viewModel.selectUnifiedTab(UnifiedExploreTab.LATEST)
             }
             "RANKING" -> {
                 viewModel.selectSection(StoryExploreSection.RANKING)
-                viewModel.selectServer2Tab(Server2ExploreTab.POPULAR)
-                viewModel.selectServer4Tab(Server4ExploreTab.POPULAR)
+                viewModel.selectUnifiedTab(UnifiedExploreTab.POPULAR)
             }
             "GENRE" -> {
                 viewModel.selectSection(StoryExploreSection.GENRE)
-                viewModel.selectServer2Tab(Server2ExploreTab.GENRE)
-                viewModel.selectServer4Tab(Server4ExploreTab.GENRE)
+                viewModel.selectUnifiedTab(UnifiedExploreTab.GENRE)
             }
             "CANVAS" -> {
                 viewModel.selectSection(StoryExploreSection.CANVAS)
-                viewModel.selectServer2Tab(Server2ExploreTab.MANHWA)
-                viewModel.selectServer4Tab(Server4ExploreTab.MANHWA)
+                viewModel.selectUnifiedTab(UnifiedExploreTab.MANHWA)
             }
         }
     }
@@ -128,14 +125,19 @@ fun StoryExploreScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 HamburgerModeButton(onClick = openModeMenu)
-                Column {
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showSettingsSheet = true }
+                        .padding(horizontal = 2.dp, vertical = 1.dp),
+                ) {
                     Text(
                         text = AppLocaleManager.localized("Explore Stories", "Jelajah Cerita"),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         color = fgColor,
                     )
                     Text(
-                        text = uiState.server.displayName,
+                        text = "${uiState.server.displayName} • Ketuk Pengaturan",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -154,183 +156,138 @@ fun StoryExploreScreen(
             }
         }
 
-        ServerSwitcherStrip(
-            selectedServer = uiState.server,
-            onSelectServer = viewModel::selectServer,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
-
-        when (uiState.server) {
-            StoryServer.SERVER_1 -> {
-                val sections = listOf(
-                    StoryExploreSection.DAILY to "Jadwal",
-                    StoryExploreSection.RANKING to "Populer",
-                    StoryExploreSection.GENRE to "Genre",
-                    StoryExploreSection.CANVAS to "Indie",
-                )
-                PrimaryScrollableTabRow(
-                    selectedTabIndex = sections.indexOfFirst { it.first == uiState.section }.coerceAtLeast(0),
-                    edgePadding = 16.dp,
-                ) {
-                    sections.forEach { (sec, label) ->
-                        Tab(
-                            selected = uiState.section == sec,
-                            onClick = { viewModel.selectSection(sec) },
-                            text = {
-                                Text(
-                                    text = label,
-                                    fontWeight = if (uiState.section == sec) FontWeight.Bold else FontWeight.Medium,
-                                )
-                            },
-                        )
-                    }
-                }
-                when (uiState.section) {
-                    StoryExploreSection.DAILY -> {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(WebtoonWeekday.entries) { day ->
-                                FilterChip(
-                                    selected = uiState.selectedWeekday == day,
-                                    onClick = { viewModel.selectWeekday(day) },
-                                    label = { Text(day.labelId) },
-                                )
-                            }
-                        }
-                        SortOrderChipsRow(
-                            current = uiState.sortOrder,
-                            canvasOnly = false,
-                            onSelect = viewModel::selectSortOrder,
-                        )
-                    }
-                    StoryExploreSection.RANKING -> {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(WebtoonRankingTab.entries) { tab ->
-                                FilterChip(
-                                    selected = uiState.selectedRankingTab == tab,
-                                    onClick = { viewModel.selectRankingTab(tab) },
-                                    label = { Text(tab.labelId) },
-                                )
-                            }
-                        }
-                    }
-                    StoryExploreSection.GENRE -> {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(WebtoonGenre.originalsGenres) { genre ->
-                                FilterChip(
-                                    selected = uiState.selectedOriginalsGenre == genre,
-                                    onClick = { viewModel.selectOriginalsGenre(genre) },
-                                    label = { Text(genre.labelId) },
-                                )
-                            }
-                        }
-                        SortOrderChipsRow(
-                            current = uiState.sortOrder,
-                            canvasOnly = false,
-                            onSelect = viewModel::selectSortOrder,
-                        )
-                    }
-                    StoryExploreSection.CANVAS -> {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(WebtoonGenre.canvasGenres) { genre ->
-                                FilterChip(
-                                    selected = uiState.selectedCanvasGenre == genre,
-                                    onClick = { viewModel.selectCanvasGenre(genre) },
-                                    label = { Text(genre.labelId) },
-                                )
-                            }
-                        }
-                        SortOrderChipsRow(
-                            current = uiState.sortOrder,
-                            canvasOnly = true,
-                            onSelect = viewModel::selectSortOrder,
-                        )
-                    }
+        if (uiState.server == StoryServer.SERVER_1) {
+            val sections = listOf(
+                StoryExploreSection.DAILY to "Jadwal",
+                StoryExploreSection.RANKING to "Populer",
+                StoryExploreSection.GENRE to "Genre",
+                StoryExploreSection.CANVAS to "Indie",
+            )
+            PrimaryScrollableTabRow(
+                selectedTabIndex = sections.indexOfFirst { it.first == uiState.section }.coerceAtLeast(0),
+                edgePadding = 16.dp,
+            ) {
+                sections.forEach { (sec, label) ->
+                    Tab(
+                        selected = uiState.section == sec,
+                        onClick = { viewModel.selectSection(sec) },
+                        text = {
+                            Text(
+                                text = label,
+                                fontWeight = if (uiState.section == sec) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        },
+                    )
                 }
             }
-
-            StoryServer.SERVER_2 -> {
-                val tabs = Server2ExploreTab.entries
+            when (uiState.section) {
+                StoryExploreSection.DAILY -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(WebtoonWeekday.entries) { day ->
+                            FilterChip(
+                                selected = uiState.selectedWeekday == day,
+                                onClick = { viewModel.selectWeekday(day) },
+                                label = { Text(day.labelId) },
+                            )
+                        }
+                    }
+                    SortOrderChipsRow(
+                        current = uiState.sortOrder,
+                        canvasOnly = false,
+                        onSelect = viewModel::selectSortOrder,
+                    )
+                }
+                StoryExploreSection.RANKING -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(WebtoonRankingTab.entries) { tab ->
+                            FilterChip(
+                                selected = uiState.selectedRankingTab == tab,
+                                onClick = { viewModel.selectRankingTab(tab) },
+                                label = { Text(tab.labelId) },
+                            )
+                        }
+                    }
+                }
+                StoryExploreSection.GENRE -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(WebtoonGenre.originalsGenres) { genre ->
+                            FilterChip(
+                                selected = uiState.selectedOriginalsGenre == genre,
+                                onClick = { viewModel.selectOriginalsGenre(genre) },
+                                label = { Text(genre.labelId) },
+                            )
+                        }
+                    }
+                    SortOrderChipsRow(
+                        current = uiState.sortOrder,
+                        canvasOnly = false,
+                        onSelect = viewModel::selectSortOrder,
+                    )
+                }
+                StoryExploreSection.CANVAS -> {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(WebtoonGenre.canvasGenres) { genre ->
+                            FilterChip(
+                                selected = uiState.selectedCanvasGenre == genre,
+                                onClick = { viewModel.selectCanvasGenre(genre) },
+                                label = { Text(genre.labelId) },
+                            )
+                        }
+                    }
+                    SortOrderChipsRow(
+                        current = uiState.sortOrder,
+                        canvasOnly = true,
+                        onSelect = viewModel::selectSortOrder,
+                    )
+                }
+            }
+        } else if (!uiState.server.isAntiBotBlocked) {
+            val tabs = UnifiedExploreTab.tabsFor(uiState.server)
+            if (tabs.isNotEmpty()) {
                 PrimaryScrollableTabRow(
-                    selectedTabIndex = tabs.indexOf(uiState.server2Tab).coerceAtLeast(0),
+                    selectedTabIndex = tabs.indexOf(uiState.unifiedTab).coerceAtLeast(0),
                     edgePadding = 16.dp,
                 ) {
                     tabs.forEach { tab ->
                         Tab(
-                            selected = uiState.server2Tab == tab,
-                            onClick = { viewModel.selectServer2Tab(tab) },
+                            selected = uiState.unifiedTab == tab,
+                            onClick = { viewModel.selectUnifiedTab(tab) },
                             text = {
                                 Text(
                                     text = tab.label,
-                                    fontWeight = if (uiState.server2Tab == tab) FontWeight.Bold else FontWeight.Medium,
+                                    fontWeight = if (uiState.unifiedTab == tab) FontWeight.Bold else FontWeight.Medium,
                                 )
                             },
                         )
                     }
                 }
-                if (uiState.server2Tab == Server2ExploreTab.GENRE) {
+                if (uiState.unifiedTab == UnifiedExploreTab.GENRE) {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(KomikuParser.popularGenres, key = { it.slug }) { genre ->
                             FilterChip(
-                                selected = uiState.server2GenreSlug == genre.slug,
-                                onClick = { viewModel.selectServer2Genre(genre.slug) },
+                                selected = uiState.selectedGenreSlug == genre.slug,
+                                onClick = { viewModel.selectUnifiedGenre(genre.slug) },
                                 label = { Text(genre.labelId) },
                             )
                         }
                     }
                 }
             }
-
-            StoryServer.SERVER_4 -> {
-                val tabs = Server4ExploreTab.entries
-                PrimaryScrollableTabRow(
-                    selectedTabIndex = tabs.indexOf(uiState.server4Tab).coerceAtLeast(0),
-                    edgePadding = 16.dp,
-                ) {
-                    tabs.forEach { tab ->
-                        Tab(
-                            selected = uiState.server4Tab == tab,
-                            onClick = { viewModel.selectServer4Tab(tab) },
-                            text = {
-                                Text(
-                                    text = tab.label,
-                                    fontWeight = if (uiState.server4Tab == tab) FontWeight.Bold else FontWeight.Medium,
-                                )
-                            },
-                        )
-                    }
-                }
-                if (uiState.server4Tab == Server4ExploreTab.GENRE) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(KomiknesiaParser.popularGenres, key = { it.slug }) { genre ->
-                            FilterChip(
-                                selected = uiState.server4GenreSlug == genre.slug,
-                                onClick = { viewModel.selectServer4Genre(genre.slug) },
-                                label = { Text(genre.labelId) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            StoryServer.SERVER_3 -> Unit
         }
 
         if (uiState.isServerBlocked) {

@@ -310,32 +310,17 @@ class App : Application(), SingletonImageLoader.Factory {
                                 .addInterceptor { chain ->
                                     val req = chain.request()
                                     val host = req.url.host.lowercase()
-                                    when {
-                                        host.endsWith("pstatic.net") || host.endsWith("webtoons.com") -> {
-                                            chain.proceed(
-                                                req.newBuilder()
-                                                    .header("Referer", "https://m.webtoons.com/")
-                                                    .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
-                                                    .build()
-                                            )
+                                    val referer = com.nanzbeatles.nanas.webtoon.StoryServer.resolveImageReferer(host)
+                                    if (referer != null) {
+                                        val builder = req.newBuilder()
+                                            .header("Referer", referer)
+                                            .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
+                                        if (host.contains("shinigami") || host.contains("shngm")) {
+                                            builder.header("Origin", referer.trimEnd('/'))
                                         }
-                                        host.contains("komiku") || host.contains("mangaku") -> {
-                                            chain.proceed(
-                                                req.newBuilder()
-                                                    .header("Referer", "https://komiku.org/")
-                                                    .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
-                                                    .build()
-                                            )
-                                        }
-                                        host.contains("komiknesia") -> {
-                                            chain.proceed(
-                                                req.newBuilder()
-                                                    .header("Referer", "https://komiknesia.web.id/")
-                                                    .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
-                                                    .build()
-                                            )
-                                        }
-                                        else -> chain.proceed(req)
+                                        chain.proceed(builder.build())
+                                    } else {
+                                        chain.proceed(req)
                                     }
                                 }
                                 .build()

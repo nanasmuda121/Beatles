@@ -99,7 +99,7 @@ fun StoryHomeScreen(
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)),
     ) {
-        // Header with Hamburger Mode Switcher & Reading Mode Settings
+        // Header with Hamburger Mode Switcher & Reading Mode Settings (server switcher inside settings)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -113,14 +113,19 @@ fun StoryHomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 HamburgerModeButton(onClick = openModeMenu)
-                Column {
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showSettingsSheet = true }
+                        .padding(horizontal = 2.dp, vertical = 1.dp),
+                ) {
                     Text(
                         text = AppLocaleManager.localized("Reading Mode", "Mode Baca"),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         color = fgColor,
                     )
                     Text(
-                        text = uiState.server.displayName,
+                        text = "${uiState.server.displayName} • Ketuk Pengaturan",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -151,13 +156,6 @@ fun StoryHomeScreen(
             }
         }
 
-        // Server 1 / Server 2 / Server 3 • Classic Comic / Server 4
-        ServerSwitcherStrip(
-            selectedServer = uiState.server,
-            onSelectServer = viewModel::selectServer,
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
-
         if (uiState.isServerBlocked) {
             Box(
                 modifier = Modifier
@@ -171,7 +169,7 @@ fun StoryHomeScreen(
                     onSwitchServer = viewModel::selectServer,
                 )
             }
-        } else if (uiState.isLoading && uiState.feed.trendingPicks.isEmpty()) {
+        } else if (uiState.isLoading && uiState.feed.trendingPicks.isEmpty() && uiState.feed.todayOriginals.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -202,8 +200,13 @@ fun StoryHomeScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = fgColor.copy(alpha = 0.8f),
                     )
-                    Button(onClick = { viewModel.refresh() }) {
-                        Text(AppLocaleManager.localized("Retry", "Coba Lagi"))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { viewModel.refresh() }) {
+                            Text(AppLocaleManager.localized("Retry", "Coba Lagi"))
+                        }
+                        Button(onClick = { showSettingsSheet = true }) {
+                            Text("Ganti Server")
+                        }
                     }
                 }
             }
@@ -309,14 +312,11 @@ fun StoryHomeScreen(
                     }
                 }
 
-                // Server-adaptive section labels without any external site branding
                 if (uiState.feed.todayOriginals.isNotEmpty()) {
                     item(key = "story_today_primary") {
                         val title = when (uiState.server) {
                             StoryServer.SERVER_1 -> "Update Hari Ini"
-                            StoryServer.SERVER_2 -> "Rilis Terbaru"
-                            StoryServer.SERVER_4 -> "Chapter Terbaru"
-                            StoryServer.SERVER_3 -> "Rilis Pilihan"
+                            else -> "Rilis Terbaru"
                         }
                         StoryHorizontalCarouselSection(
                             title = title,
@@ -353,9 +353,7 @@ fun StoryHomeScreen(
                     item(key = "story_new_releases") {
                         val title = when (uiState.server) {
                             StoryServer.SERVER_1 -> "Serial Terbaru Untukmu"
-                            StoryServer.SERVER_2 -> "Manhwa Populer"
-                            StoryServer.SERVER_4 -> "Koleksi Manhwa"
-                            StoryServer.SERVER_3 -> "Koleksi Pilihan"
+                            else -> "Manhwa Pilihan"
                         }
                         StoryHorizontalCarouselSection(
                             title = title,
@@ -373,9 +371,10 @@ fun StoryHomeScreen(
                     item(key = "story_spotlights_end") {
                         val title = when (uiState.server) {
                             StoryServer.SERVER_1 -> "Sorotan Kreator Indie"
-                            StoryServer.SERVER_2 -> "Manhua Pilihan"
+                            StoryServer.SERVER_3, StoryServer.SERVER_5 -> "Komik Berwarna"
                             StoryServer.SERVER_4 -> "Seri Tamat Pilihan"
-                            StoryServer.SERVER_3 -> "Sorotan"
+                            StoryServer.SERVER_9 -> "Manga Populer"
+                            else -> "Sorotan Pilihan"
                         }
                         StoryHorizontalCarouselSection(
                             title = title,
@@ -398,15 +397,9 @@ fun StoryHomeScreen(
         StoryReaderSettingsSheet(
             settings = readerSettings,
             activeServer = uiState.server,
-            onSelectServer = { srv ->
-                viewModel.selectServer(srv)
-            },
-            onUpdateSettings = { transform ->
-                StoryReaderSettingsStore.updateSettings(context, transform)
-            },
-            onReset = {
-                StoryReaderSettingsStore.resetSettings(context)
-            },
+            onSelectServer = viewModel::selectServer,
+            onUpdateSettings = { StoryReaderSettingsStore.updateSettings(context, it) },
+            onReset = { StoryReaderSettingsStore.resetSettings(context) },
             onDismiss = { showSettingsSheet = false },
         )
     }

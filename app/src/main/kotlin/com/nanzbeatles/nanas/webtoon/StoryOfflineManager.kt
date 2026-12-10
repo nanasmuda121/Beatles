@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -244,16 +245,19 @@ object StoryOfflineManager {
         saveManifest(appCtx, next)
     }
 
-    private fun downloadBinary(url: String, referer: String, dest: File) {
-        val req = Request.Builder()
+    private fun downloadBinary(url: String, fallbackReferer: String, dest: File) {
+        val host = url.toHttpUrlOrNull()?.host?.lowercase().orEmpty()
+        val referer = StoryServer.resolveImageReferer(host).orEmpty().ifBlank { fallbackReferer }
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", WebtoonRepository.MOBILE_UA)
-            .apply {
-                if (referer.isNotBlank()) header("Referer", referer)
+        if (referer.isNotBlank()) {
+            builder.header("Referer", referer)
+            if (host.contains("shinigami") || host.contains("shngm")) {
+                builder.header("Origin", referer.trimEnd('/'))
             }
-            .get()
-            .build()
-        downloadClient.newCall(req).execute().use { resp ->
+        }
+        downloadClient.newCall(builder.get().build()).execute().use { resp ->
             if (!resp.isSuccessful) {
                 throw IOException("HTTP ${resp.code} mengunduh gambar")
             }

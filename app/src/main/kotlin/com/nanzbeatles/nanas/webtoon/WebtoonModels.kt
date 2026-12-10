@@ -38,9 +38,9 @@ enum class StoryServer(
     SERVER_3(
         id = "SERVER_3",
         label = "Server 3",
-        tag = "Classic Comic",
-        isAntiBotBlocked = true,
-        refererOrigin = "https://batcave.biz/",
+        tag = null,
+        isAntiBotBlocked = false,
+        refererOrigin = "https://bacakomik.my/",
     ),
     SERVER_4(
         id = "SERVER_4",
@@ -48,6 +48,41 @@ enum class StoryServer(
         tag = null,
         isAntiBotBlocked = false,
         refererOrigin = "https://komiknesia.web.id/",
+    ),
+    SERVER_5(
+        id = "SERVER_5",
+        label = "Server 5",
+        tag = null,
+        isAntiBotBlocked = false,
+        refererOrigin = "https://komikindo.ch/",
+    ),
+    SERVER_6(
+        id = "SERVER_6",
+        label = "Server 6",
+        tag = null,
+        isAntiBotBlocked = false,
+        refererOrigin = "https://softkomik.app/",
+    ),
+    SERVER_7(
+        id = "SERVER_7",
+        label = "Server 7",
+        tag = null,
+        isAntiBotBlocked = true,
+        refererOrigin = "https://v1.westmanga.my/",
+    ),
+    SERVER_8(
+        id = "SERVER_8",
+        label = "Server 8",
+        tag = null,
+        isAntiBotBlocked = false,
+        refererOrigin = "https://kiryuu.net/",
+    ),
+    SERVER_9(
+        id = "SERVER_9",
+        label = "Server 9",
+        tag = null,
+        isAntiBotBlocked = false,
+        refererOrigin = "https://s1.shinigami.mx/",
     );
 
     val displayName: String
@@ -59,6 +94,19 @@ enum class StoryServer(
                 it.id.equals(raw, ignoreCase = true) ||
                     it.name.equals(raw, ignoreCase = true)
             } ?: SERVER_1
+
+        fun resolveImageReferer(hostLower: String): String? = when {
+            hostLower.endsWith("pstatic.net") || hostLower.endsWith("webtoons.com") -> SERVER_1.refererOrigin
+            hostLower.contains("komiku") || hostLower.contains("mangaku") -> SERVER_2.refererOrigin
+            hostLower.contains("bacakomik") || hostLower.contains("amatipolanya") -> SERVER_3.refererOrigin
+            hostLower.contains("komiknesia") -> SERVER_4.refererOrigin
+            hostLower.contains("komikindo") || hostLower.contains("bukansiapasiapa") -> SERVER_5.refererOrigin
+            hostLower.contains("softkomik") || hostLower.contains("softdevices") || hostLower.contains("komik.im") -> SERVER_6.refererOrigin
+            hostLower.contains("westmanga") -> SERVER_7.refererOrigin
+            hostLower.contains("kiryuu") -> SERVER_8.refererOrigin
+            hostLower.contains("shinigami") || hostLower.contains("shngm") -> SERVER_9.refererOrigin
+            else -> null
+        }
     }
 }
 

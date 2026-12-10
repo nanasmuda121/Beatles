@@ -34,6 +34,12 @@ object StoryReaderSettingsStore {
     @Volatile
     private var loaded = false
 
+    @Volatile
+    private var userSelectedServer = false
+
+    @Volatile
+    private var userModifiedSettings = false
+
     fun ensureLoaded(context: Context) {
         if (loaded) return
         synchronized(this) {
@@ -50,14 +56,19 @@ object StoryReaderSettingsStore {
                     } else {
                         decoded.defaultServer
                     }
-                    _settings.value = decoded
-                    _activeServer.value = resolvedServer
+                    if (!userModifiedSettings) {
+                        _settings.value = decoded
+                    }
+                    if (!userSelectedServer) {
+                        _activeServer.value = resolvedServer
+                    }
                 }
             }
         }
     }
 
     fun selectServer(context: Context, server: StoryServer) {
+        userSelectedServer = true
         ensureLoaded(context)
         _activeServer.value = server
         val appCtx = context.applicationContext
@@ -71,6 +82,7 @@ object StoryReaderSettingsStore {
     }
 
     fun updateSettings(context: Context, transform: (StoryReaderSettings) -> StoryReaderSettings) {
+        userModifiedSettings = true
         ensureLoaded(context)
         val next = transform(_settings.value)
         _settings.value = next
