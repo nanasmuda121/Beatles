@@ -769,22 +769,20 @@ class MusicService :
         scope.launch { sponsorBlockManager.loadPreferences() }
 
         // SponsorBlock periodic skip check (runs ONLY when enabled AND playing — zero idle wakeups)
-        scope.launch {
-            combine(sponsorBlockManager.enabled, isServicePlaying) { enabled, playing ->
-                enabled && playing
-            }.distinctUntilChanged().collectLatest { active ->
-                if (!active) return@collectLatest
-                while (isActive) {
-                    // Skip seeking while video-mode switch or automix crossfade is mid-flight
-                    if (!_isVideoSwitching.value && !isCrossfading && secondaryPlayer == null) {
-                        val skipTo = sponsorBlockManager.findSkipTarget(player.currentPosition)
-                        if (skipTo != null && skipTo > player.currentPosition) {
-                            runCatching { player.seekTo(skipTo) }
-                                .onFailure { Timber.e(it, "periodic SponsorBlock skip failed") }
-                        }
+        combine(sponsorBlockManager.enabled, isServicePlaying) { enabled, playing ->
+            enabled && playing
+        }.distinctUntilChanged().collectLatest(scope) { active ->
+            if (!active) return@collectLatest
+            while (coroutineContext.isActive) {
+                // Skip seeking while video-mode switch or automix crossfade is mid-flight
+                if (!_isVideoSwitching.value && !isCrossfading && secondaryPlayer == null) {
+                    val skipTo = sponsorBlockManager.findSkipTarget(player.currentPosition)
+                    if (skipTo != null && skipTo > player.currentPosition) {
+                        runCatching { player.seekTo(skipTo) }
+                            .onFailure { Timber.e(it, "periodic SponsorBlock skip failed") }
                     }
-                    delay(250)
                 }
+                delay(250)
             }
         }
 
@@ -1091,16 +1089,14 @@ class MusicService :
             }
 
         // Periodic Discord presence refresh ONLY while enabled AND actively playing (zero idle wakeups)
-        scope.launch {
-            combine(discordRpcEnabledFlow, isServicePlaying) { enabled, playing ->
-                enabled && playing
-            }.distinctUntilChanged().collectLatest { active ->
-                if (!active) return@collectLatest
-                while (isActive) {
-                    delay(5000)
-                    if (player.playbackState == Player.STATE_READY) {
-                        syncDiscordState()
-                    }
+        combine(discordRpcEnabledFlow, isServicePlaying) { enabled, playing ->
+            enabled && playing
+        }.distinctUntilChanged().collectLatest(scope) { active ->
+            if (!active) return@collectLatest
+            while (coroutineContext.isActive) {
+                delay(5000)
+                if (player.playbackState == Player.STATE_READY) {
+                    syncDiscordState()
                 }
             }
         }
@@ -1298,16 +1294,14 @@ class MusicService :
 
         // Periodic queue & audiobook position persistence ONLY while actively playing
         // (transitions, pauses, and teardown save immediately — zero idle flash writes while paused)
-        scope.launch {
-            isServicePlaying.collectLatest { playing ->
-                if (!playing) return@collectLatest
-                while (isActive) {
-                    delay(20.seconds)
-                    if (dataStore.get(PersistentQueueKey, true)) {
-                        saveQueueToDisk()
-                    }
-                    saveAudiobookResumePosition()
+        isServicePlaying.collectLatest(scope) { playing ->
+            if (!playing) return@collectLatest
+            while (coroutineContext.isActive) {
+                delay(20.seconds)
+                if (dataStore.get(PersistentQueueKey, true)) {
+                    saveQueueToDisk()
                 }
+                saveAudiobookResumePosition()
             }
         }
     }
