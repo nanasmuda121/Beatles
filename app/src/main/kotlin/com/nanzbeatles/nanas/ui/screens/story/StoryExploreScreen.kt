@@ -253,7 +253,7 @@ fun StoryExploreScreen(
                     )
                 }
             }
-        } else if (!uiState.server.isAntiBotBlocked) {
+        } else {
             val tabs = UnifiedExploreTab.tabsFor(uiState.server)
             if (tabs.isNotEmpty()) {
                 PrimaryScrollableTabRow(
@@ -290,20 +290,7 @@ fun StoryExploreScreen(
             }
         }
 
-        if (uiState.isServerBlocked) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                ServerBlockedNoticeCard(
-                    server = uiState.server,
-                    message = uiState.errorMessage,
-                    onSwitchServer = viewModel::selectServer,
-                )
-            }
-        } else if (uiState.isLoading) {
+        if (uiState.isLoading) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

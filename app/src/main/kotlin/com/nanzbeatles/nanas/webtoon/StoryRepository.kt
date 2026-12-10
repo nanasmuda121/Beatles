@@ -20,13 +20,8 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-class StoryServerBlockedException(
-    val server: StoryServer,
-    override val message: String,
-) : IOException(message)
-
 /**
- * Multi-server repository routing Mode Baca cleanly across Servers 1..9.
+ * Multi-server repository routing Mode Baca cleanly across Servers 1..8.
  */
 @Singleton
 class StoryRepository @Inject constructor(
@@ -54,7 +49,7 @@ class StoryRepository @Inject constructor(
                 .get()
             if (referer.isNotBlank()) {
                 builder.header("Referer", referer)
-                if (server == StoryServer.SERVER_9) {
+                if (server == StoryServer.SERVER_8) {
                     builder.header("Origin", referer.trimEnd('/'))
                 }
             }
@@ -65,12 +60,6 @@ class StoryRepository @Inject constructor(
                 resp.body.string()
             }
         }
-
-    private fun server7BlockedError(): StoryServerBlockedException = StoryServerBlockedException(
-        server = StoryServer.SERVER_7,
-        message = "Server 7 memerlukan verifikasi tanda tangan akses API (HTTP 403) " +
-            "sehingga tidak dapat dimuat otomatis di latar belakang. Silakan pilih Server lain melalui Pengaturan Mode Baca.",
-    )
 
     private fun animePostBaseUrl(server: StoryServer): String =
         server.refererOrigin.trimEnd('/')
@@ -213,13 +202,11 @@ class StoryRepository @Inject constructor(
             SoftkomikParser.parseHomeHtml(getText("${SoftkomikParser.BASE_SITE_URL}/", server))
         }
 
-        StoryServer.SERVER_7 -> Result.failure(server7BlockedError())
-
-        StoryServer.SERVER_8 -> runCatching {
+        StoryServer.SERVER_7 -> runCatching {
             KiryuuParser.parseHomeHtml(getText("${KiryuuParser.BASE_SITE_URL}/", server))
         }
 
-        StoryServer.SERVER_9 -> runCatching {
+        StoryServer.SERVER_8 -> runCatching {
             coroutineScope {
                 val popJob = async {
                     runCatching {
@@ -264,7 +251,7 @@ class StoryRepository @Inject constructor(
     }
 
     /**
-     * Unified paginated explore catalog for Servers 2, 3, 4, 5, 6, 8, and 9.
+     * Unified paginated explore catalog for Servers 2..8.
      */
     suspend fun fetchCatalog(
         server: StoryServer,
@@ -348,9 +335,7 @@ class StoryRepository @Inject constructor(
             SoftkomikParser.parseDirectoryHtml(getText(url, server))
         }
 
-        StoryServer.SERVER_7 -> Result.failure(server7BlockedError())
-
-        StoryServer.SERVER_8 -> runCatching {
+        StoryServer.SERVER_7 -> runCatching {
             val url = when (category) {
                 "POPULAR" -> "${KiryuuParser.BASE_SITE_URL}/manga?page=$page&sort=popular"
                 "MANGA" -> "${KiryuuParser.BASE_SITE_URL}/manga?page=$page&type=manga"
@@ -367,7 +352,7 @@ class StoryRepository @Inject constructor(
             KiryuuParser.parseIndexHtml(getText(url, server)).first
         }
 
-        StoryServer.SERVER_9 -> runCatching {
+        StoryServer.SERVER_8 -> runCatching {
             val base = "${ShinigamiParser.BASE_API_URL}/manga/list?page=$page&page_size=24"
             val url = when (category) {
                 "LATEST" -> "$base&sort=latest"
@@ -401,7 +386,6 @@ class StoryRepository @Inject constructor(
 
     suspend fun fetchTrendingSearches(server: StoryServer): Result<List<WebtoonSummary>> = when (server) {
         StoryServer.SERVER_1 -> server1Repository.fetchTrendingSearches()
-        StoryServer.SERVER_7 -> Result.failure(server7BlockedError())
         else -> fetchCatalog(server, "POPULAR", page = 1)
     }
 
@@ -410,7 +394,6 @@ class StoryRepository @Inject constructor(
         if (q.length < 2) return Result.success(emptyList())
         return when (server) {
             StoryServer.SERVER_1 -> server1Repository.fetchInstantSearch(q)
-            StoryServer.SERVER_7 -> Result.failure(server7BlockedError())
             else -> searchComics(server, q).map { (it.originals + it.canvas).take(8) }
         }
     }
@@ -425,9 +408,6 @@ class StoryRepository @Inject constructor(
         if (trimmed.isEmpty()) return Result.success(WebtoonSearchResult(keyword = trimmed, server = server))
         if (server == StoryServer.SERVER_1) {
             return server1Repository.searchComics(trimmed, searchType, start).map { it.copy(server = server) }
-        }
-        if (server == StoryServer.SERVER_7) {
-            return Result.failure(server7BlockedError())
         }
 
         return runCatching {
@@ -446,13 +426,13 @@ class StoryRepository @Inject constructor(
                 StoryServer.SERVER_6 -> SoftkomikParser.parseSearchJson(
                     getText("${SoftkomikParser.BASE_SITE_URL}/api/content/search?name=$enc", server)
                 )
-                StoryServer.SERVER_8 -> KiryuuParser.parseIndexHtml(
+                StoryServer.SERVER_7 -> KiryuuParser.parseIndexHtml(
                     getText("${KiryuuParser.BASE_SITE_URL}/manga?search=$enc", server)
                 ).first
-                StoryServer.SERVER_9 -> ShinigamiParser.parseListResponse(
+                StoryServer.SERVER_8 -> ShinigamiParser.parseListResponse(
                     getText("${ShinigamiParser.BASE_API_URL}/manga/list?page=1&page_size=24&q=$enc", server)
                 ).first
-                StoryServer.SERVER_1, StoryServer.SERVER_7 -> emptyList()
+                StoryServer.SERVER_1 -> emptyList()
             }
             WebtoonSearchResult(
                 keyword = trimmed,
@@ -474,7 +454,6 @@ class StoryRepository @Inject constructor(
         StoryServer.SERVER_1 -> server1Repository.fetchTitleDetail(titleNo, type, titleUrlHint).map {
             it.copy(server = server)
         }
-        StoryServer.SERVER_7 -> Result.failure(server7BlockedError())
         else -> runCatching {
             val rawUrl = titleUrlHint?.takeIf { it.isNotBlank() }
                 ?: throw IOException("URL cerita tidak tersedia untuk ${server.label}")
@@ -496,11 +475,11 @@ class StoryRepository @Inject constructor(
                     val url = if (rawUrl.startsWith("http")) rawUrl else "${SoftkomikParser.BASE_SITE_URL}/$rawUrl"
                     SoftkomikParser.parseDetailHtml(getText(url, server), url)
                 }
-                StoryServer.SERVER_8 -> {
+                StoryServer.SERVER_7 -> {
                     val url = KiryuuParser.normalizeUrl(rawUrl)
                     KiryuuParser.parseDetailHtml(getText(url, server), url)
                 }
-                StoryServer.SERVER_9 -> coroutineScope {
+                StoryServer.SERVER_8 -> coroutineScope {
                     val mangaId = rawUrl.trimEnd('/').substringAfterLast('/')
                     val detUrl = ShinigamiParser.buildDetailApiUrl(mangaId)
                     val chUrl = ShinigamiParser.buildChapterListApiUrl(mangaId, page = 1)
@@ -508,7 +487,7 @@ class StoryRepository @Inject constructor(
                     val chJob = async { getText(chUrl, server) }
                     ShinigamiParser.parseDetailAndChaptersJson(detJob.await(), chJob.await(), detUrl)
                 }
-                StoryServer.SERVER_1, StoryServer.SERVER_7 -> null
+                StoryServer.SERVER_1 -> null
             } ?: throw IOException("Gagal membaca detail komik dari ${server.label}")
             rememberDetail(server, detail)
         }
@@ -533,7 +512,6 @@ class StoryRepository @Inject constructor(
             lastEpisodeNoHint = lastEpisodeNoHint,
             newestFirst = newestFirst,
         )
-        StoryServer.SERVER_7 -> Result.failure(server7BlockedError())
         else -> runCatching {
             val cacheKey = storyIdentityKey(server, titleNo, canonicalUrl)
             var list = cachedEpisodesHint.ifEmpty { episodeCache[cacheKey].orEmpty() }
@@ -577,9 +555,6 @@ class StoryRepository @Inject constructor(
                 typeHint = typeHint,
             ).map { it.copy(server = server) }
         }
-        if (server == StoryServer.SERVER_7) {
-            return Result.failure(server7BlockedError())
-        }
 
         return runCatching {
             val data = when (server) {
@@ -600,11 +575,11 @@ class StoryRepository @Inject constructor(
                     val url = if (viewerUrl.startsWith("http")) viewerUrl else "${SoftkomikParser.BASE_SITE_URL}/$viewerUrl"
                     SoftkomikParser.parseViewerHtml(getText(url, server), url, titleNoHint, episodeNoHint)
                 }
-                StoryServer.SERVER_8 -> {
+                StoryServer.SERVER_7 -> {
                     val url = KiryuuParser.normalizeUrl(viewerUrl)
                     KiryuuParser.parseViewerHtml(getText(url, server), url, titleNoHint, episodeNoHint)
                 }
-                StoryServer.SERVER_9 -> {
+                StoryServer.SERVER_8 -> {
                     val parsed = ShinigamiParser.parseViewerJson(getText(viewerUrl, server), viewerUrl, titleNoHint, episodeNoHint)
                     val cachedTitle = parsed?.canonicalTitleUrl?.let { seriesTitleCache[it] }
                     if (parsed != null && !cachedTitle.isNullOrBlank()) {
@@ -613,7 +588,7 @@ class StoryRepository @Inject constructor(
                         parsed
                     }
                 }
-                StoryServer.SERVER_1, StoryServer.SERVER_7 -> null
+                StoryServer.SERVER_1 -> null
             } ?: throw IOException("Gagal memuat panel dari ${server.label}")
             data
         }

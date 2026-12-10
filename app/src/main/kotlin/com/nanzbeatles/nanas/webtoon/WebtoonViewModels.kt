@@ -22,7 +22,6 @@ data class StoryHomeUiState(
     val server: StoryServer = StoryServer.SERVER_1,
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
-    val isServerBlocked: Boolean = false,
     val feed: WebtoonHomeFeed = WebtoonHomeFeed(),
 )
 
@@ -67,7 +66,6 @@ class StoryHomeViewModel @Inject constructor(
                     server = targetServer,
                     isLoading = true,
                     errorMessage = null,
-                    isServerBlocked = targetServer.isAntiBotBlocked,
                     feed = if (switchingServer) WebtoonHomeFeed(server = targetServer) else it.feed,
                 )
             }
@@ -78,7 +76,6 @@ class StoryHomeViewModel @Inject constructor(
                         it.copy(
                             server = targetServer,
                             isLoading = false,
-                            isServerBlocked = false,
                             errorMessage = if (emptyFeed) {
                                 "Daftar cerita belum tersedia pada ${targetServer.displayName}."
                             } else {
@@ -93,7 +90,6 @@ class StoryHomeViewModel @Inject constructor(
                         it.copy(
                             server = targetServer,
                             isLoading = false,
-                            isServerBlocked = err is StoryServerBlockedException || targetServer.isAntiBotBlocked,
                             errorMessage = err.message ?: "Gagal memuat beranda ${targetServer.label}.",
                             feed = WebtoonHomeFeed(server = targetServer),
                         )
@@ -125,16 +121,16 @@ enum class UnifiedExploreTab(val code: String, val label: String) {
             StoryServer.SERVER_2, StoryServer.SERVER_3, StoryServer.SERVER_5 -> listOf(
                 LATEST, POPULAR, MANGA, MANHWA, MANHUA, COLOR, GENRE,
             )
-            StoryServer.SERVER_4, StoryServer.SERVER_8 -> listOf(
+            StoryServer.SERVER_4, StoryServer.SERVER_7 -> listOf(
                 LATEST, POPULAR, MANGA, MANHWA, MANHUA, COMPLETED, GENRE,
             )
             StoryServer.SERVER_6 -> listOf(
                 LATEST, POPULAR, MANGA, MANHWA, MANHUA, GENRE,
             )
-            StoryServer.SERVER_9 -> listOf(
+            StoryServer.SERVER_8 -> listOf(
                 POPULAR, LATEST, MANHWA, MANGA, MANHUA, COMPLETED, GENRE,
             )
-            StoryServer.SERVER_1, StoryServer.SERVER_7 -> emptyList()
+            StoryServer.SERVER_1 -> emptyList()
         }
     }
 }
@@ -154,7 +150,6 @@ data class StoryExploreUiState(
     val isLoadingMore: Boolean = false,
     val canLoadMore: Boolean = false,
     val nextPageOrOffset: Int = 1,
-    val isServerBlocked: Boolean = false,
     val errorMessage: String? = null,
 )
 
@@ -245,24 +240,9 @@ class StoryExploreViewModel @Inject constructor(
                     server = server,
                     isLoading = true,
                     errorMessage = null,
-                    isServerBlocked = server.isAntiBotBlocked,
                     items = emptyList(),
                     canLoadMore = false,
                 )
-            }
-
-            if (server.isAntiBotBlocked) {
-                repository.fetchCatalog(server, s.unifiedTab.code, s.selectedGenreSlug, page = 1)
-                    .onFailure { err ->
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                isServerBlocked = true,
-                                errorMessage = err.message,
-                            )
-                        }
-                    }
-                return@launch
             }
 
             val result: Result<List<WebtoonSummary>> = if (server == StoryServer.SERVER_1) {
@@ -294,7 +274,6 @@ class StoryExploreViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        isServerBlocked = false,
                         items = list,
                         canLoadMore = hasMore,
                         nextPageOrOffset = nextCursor,
@@ -304,7 +283,6 @@ class StoryExploreViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        isServerBlocked = err is StoryServerBlockedException,
                         errorMessage = err.message ?: "Gagal memuat daftar dari ${server.label}",
                     )
                 }
@@ -380,7 +358,6 @@ data class StorySearchUiState(
     val instantSuggestions: List<WebtoonSummary> = emptyList(),
     val searchResult: WebtoonSearchResult? = null,
     val isLoading: Boolean = false,
-    val isServerBlocked: Boolean = false,
     val errorMessage: String? = null,
 )
 
@@ -402,7 +379,6 @@ class StorySearchViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         server = server,
-                        isServerBlocked = server.isAntiBotBlocked,
                         trending = emptyList(),
                         instantSuggestions = emptyList(),
                         searchResult = null,
@@ -410,7 +386,7 @@ class StorySearchViewModel @Inject constructor(
                     )
                 }
                 loadTrending(server)
-                if (_uiState.value.query.isNotBlank() && !server.isAntiBotBlocked) {
+                if (_uiState.value.query.isNotBlank()) {
                     submitSearch(serverOverride = server)
                 }
             }
@@ -425,18 +401,7 @@ class StorySearchViewModel @Inject constructor(
         viewModelScope.launch {
             repository.fetchTrendingSearches(server)
                 .onSuccess { list ->
-                    _uiState.update { it.copy(trending = list, isServerBlocked = false) }
-                }
-                .onFailure { err ->
-                    if (err is StoryServerBlockedException) {
-                        _uiState.update {
-                            it.copy(
-                                trending = emptyList(),
-                                isServerBlocked = true,
-                                errorMessage = err.message,
-                            )
-                        }
-                    }
+                    _uiState.update { it.copy(trending = list) }
                 }
         }
     }
@@ -449,7 +414,6 @@ class StorySearchViewModel @Inject constructor(
             _uiState.update { it.copy(instantSuggestions = emptyList(), searchResult = null, errorMessage = null) }
             return
         }
-        if (server.isAntiBotBlocked) return
         instantJob = viewModelScope.launch {
             delay(280L)
             repository.fetchInstantSearch(server, newQuery).onSuccess { hits ->
@@ -478,7 +442,6 @@ class StorySearchViewModel @Inject constructor(
                 query = q,
                 isLoading = true,
                 errorMessage = null,
-                isServerBlocked = server.isAntiBotBlocked,
             )
         }
         searchJob?.cancel()
@@ -488,7 +451,6 @@ class StorySearchViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            isServerBlocked = false,
                             searchResult = res,
                             instantSuggestions = emptyList(),
                         )
@@ -498,7 +460,6 @@ class StorySearchViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            isServerBlocked = err is StoryServerBlockedException,
                             errorMessage = err.message ?: "Pencarian pada ${server.label} gagal",
                         )
                     }
@@ -784,8 +745,8 @@ class StoryViewerViewModel @Inject constructor(
             StoryServer.SERVER_2 -> KomikuParser.normalizeUrl(viewerUrl)
             StoryServer.SERVER_3, StoryServer.SERVER_5 -> AnimePostParser.normalizeUrl(viewerUrl, server.refererOrigin)
             StoryServer.SERVER_4 -> KomiknesiaParser.normalizeUrl(viewerUrl)
-            StoryServer.SERVER_8 -> KiryuuParser.normalizeUrl(viewerUrl)
-            StoryServer.SERVER_6, StoryServer.SERVER_7, StoryServer.SERVER_9 -> viewerUrl.trim()
+            StoryServer.SERVER_7 -> KiryuuParser.normalizeUrl(viewerUrl)
+            StoryServer.SERVER_6, StoryServer.SERVER_8 -> viewerUrl.trim()
         }
         if (normalized.isBlank() || (normalized == activeUrl && server == activeServer && _uiState.value.viewerData != null)) {
             return

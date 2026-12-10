@@ -10,7 +10,7 @@ import org.jsoup.Jsoup
 import java.util.Locale
 
 /**
- * Stateless Inertia SSR (`data-page` JSON) parser for Server 8 (`https://kiryuu.net`).
+ * Stateless Inertia SSR (`data-page` JSON) parser for Server 7 (`https://kiryuu.net`).
  * Kept Android-free for JVM unit tests.
  */
 object KiryuuParser {
@@ -40,13 +40,13 @@ object KiryuuParser {
     }
 
     fun parseHomeHtml(html: String): WebtoonHomeFeed {
-        val props = extractInertiaProps(html) ?: return WebtoonHomeFeed(server = StoryServer.SERVER_8)
+        val props = extractInertiaProps(html) ?: return WebtoonHomeFeed(server = StoryServer.SERVER_7)
         val popManga = parseMangaArray(props.optJSONArray("popularManga"))
         val latestManga = parseMangaArray(props.optJSONArray("latestMangaUpdates"))
         val recManga = parseMangaArray(props.optJSONArray("recommended"))
         val manhwa = latestManga.filter { it.comicTypeLabel.equals("Manhwa", true) }
         return WebtoonHomeFeed(
-            server = StoryServer.SERVER_8,
+            server = StoryServer.SERVER_7,
             trendingPicks = popManga.ifEmpty { latestManga.take(10) },
             todayOriginals = latestManga,
             newReleases = manhwa.ifEmpty { recManga },
@@ -87,7 +87,7 @@ object KiryuuParser {
             }
             out.add(
                 WebtoonSummary(
-                    titleNo = stableStoryId(StoryServer.SERVER_8, canonical),
+                    titleNo = stableStoryId(StoryServer.SERVER_7, canonical),
                     title = title,
                     type = if (rawType.equals("Manhwa", true)) WebtoonType.CANVAS else WebtoonType.ORIGINALS,
                     genre = firstGenre.ifBlank { rawType },
@@ -98,7 +98,7 @@ object KiryuuParser {
                     starScore = rating,
                     badges = badges,
                     titleUrl = canonical,
-                    server = StoryServer.SERVER_8,
+                    server = StoryServer.SERVER_7,
                     comicTypeLabel = rawType.ifBlank { "Komik" },
                     latestChapterLabel = if (latestNum.isNotBlank()) "Ch. $latestNum" else "",
                 )
@@ -160,7 +160,7 @@ object KiryuuParser {
 
         val related = parseMangaArray(props.optJSONArray("relatedMangas"))
         return WebtoonDetail(
-            titleNo = stableStoryId(StoryServer.SERVER_8, cleanCanonical),
+            titleNo = stableStoryId(StoryServer.SERVER_7, cleanCanonical),
             title = title,
             type = if (rawType.equals("Manhwa", true)) WebtoonType.CANVAS else WebtoonType.ORIGINALS,
             genre = genres.firstOrNull().orEmpty().ifBlank { rawType },
@@ -180,7 +180,7 @@ object KiryuuParser {
             firstEpisodeViewerUrl = chapters.lastOrNull()?.viewerUrl,
             canonicalUrl = cleanCanonical,
             relatedTitles = related,
-            server = StoryServer.SERVER_8,
+            server = StoryServer.SERVER_7,
             episodes = chapters,
             comicStatus = status,
             comicFormat = rawType,
@@ -233,7 +233,7 @@ object KiryuuParser {
         val nextNum = nextObj?.opt("chapter_number")?.toString()?.removeSuffix(".0")?.trim()?.takeIf { it.isNotBlank() && it != "null" }
 
         return WebtoonEpisodeViewerData(
-            titleNo = if (fallbackTitleNo > 0L) fallbackTitleNo else stableStoryId(StoryServer.SERVER_8, canonicalTitleUrl),
+            titleNo = if (fallbackTitleNo > 0L) fallbackTitleNo else stableStoryId(StoryServer.SERVER_7, canonicalTitleUrl),
             titleName = titleName,
             episodeNo = epNo,
             episodeTitle = epTitle,
@@ -243,7 +243,7 @@ object KiryuuParser {
             nextEpisodeNo = nextNum?.substringBefore('.')?.toIntOrNull(),
             nextEpisodeViewerUrl = nextNum?.let { "$BASE_SITE_URL/manga/$slug/chapter/$it" },
             canonicalTitleUrl = canonicalTitleUrl,
-            server = StoryServer.SERVER_8,
+            server = StoryServer.SERVER_7,
         )
     }
 

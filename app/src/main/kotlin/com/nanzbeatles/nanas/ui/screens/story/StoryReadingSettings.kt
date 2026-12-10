@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -45,7 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -62,7 +60,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nanzbeatles.nanas.ui.theme.onColorFor
@@ -74,75 +71,6 @@ import com.nanzbeatles.nanas.webtoon.StoryReaderWidthMode
 import com.nanzbeatles.nanas.webtoon.StoryReadingDirection
 import com.nanzbeatles.nanas.webtoon.StoryServer
 import com.nanzbeatles.nanas.webtoon.storyIdentityKey
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ServerBlockedNoticeCard(
-    server: StoryServer,
-    message: String?,
-    onSwitchServer: (StoryServer) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val cardBg = MaterialTheme.colorScheme.surfaceContainerHigh
-    val cardFg = onColorFor(cardBg, minContrast = 4.5f)
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = cardBg,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(20.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.errorContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Security,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-            Text(
-                text = server.displayName,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = cardFg,
-            )
-            Text(
-                text = message ?: "${server.displayName} memerlukan verifikasi akses API (HTTP 403) " +
-                    "sehingga tidak dapat dimuat otomatis di latar belakang.",
-                style = MaterialTheme.typography.bodySmall,
-                color = cardFg.copy(alpha = 0.8f),
-                textAlign = TextAlign.Center,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                listOf(
-                    StoryServer.SERVER_1,
-                    StoryServer.SERVER_2,
-                    StoryServer.SERVER_3,
-                    StoryServer.SERVER_8,
-                    StoryServer.SERVER_9,
-                ).forEach { target ->
-                    OutlinedButton(onClick = { onSwitchServer(target) }) {
-                        Text(target.label, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -212,7 +140,7 @@ fun StoryReaderSettingsSheet(
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = if (srv.isAntiBotBlocked) Icons.Rounded.Security else Icons.Rounded.Dns,
+                                        imageVector = Icons.Rounded.Dns,
                                         contentDescription = null,
                                         modifier = Modifier.size(15.dp),
                                     )

@@ -156,20 +156,7 @@ fun StoryHomeScreen(
             }
         }
 
-        if (uiState.isServerBlocked) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                ServerBlockedNoticeCard(
-                    server = uiState.server,
-                    message = uiState.errorMessage,
-                    onSwitchServer = viewModel::selectServer,
-                )
-            }
-        } else if (uiState.isLoading && uiState.feed.trendingPicks.isEmpty() && uiState.feed.todayOriginals.isEmpty()) {
+        if (uiState.isLoading && uiState.feed.trendingPicks.isEmpty() && uiState.feed.todayOriginals.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -373,7 +360,7 @@ fun StoryHomeScreen(
                             StoryServer.SERVER_1 -> "Sorotan Kreator Indie"
                             StoryServer.SERVER_3, StoryServer.SERVER_5 -> "Komik Berwarna"
                             StoryServer.SERVER_4 -> "Seri Tamat Pilihan"
-                            StoryServer.SERVER_9 -> "Manga Populer"
+                            StoryServer.SERVER_8 -> "Manga Populer"
                             else -> "Sorotan Pilihan"
                         }
                         StoryHorizontalCarouselSection(

@@ -9,7 +9,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * Stateless REST JSON parser for Server 9 endpoints. Kept Android-free for JVM unit tests.
+ * Stateless REST JSON parser for Server 8 endpoints. Kept Android-free for JVM unit tests.
  */
 object ShinigamiParser {
     const val BASE_API_URL = "https://api.shinigami.io/v1"
@@ -43,7 +43,7 @@ object ShinigamiParser {
             }
             out.add(
                 WebtoonSummary(
-                    titleNo = stableStoryId(StoryServer.SERVER_9, detailUrl),
+                    titleNo = stableStoryId(StoryServer.SERVER_8, detailUrl),
                     title = title,
                     type = if (formatName.equals("Manhwa", true)) WebtoonType.CANVAS else WebtoonType.ORIGINALS,
                     genre = genreName.ifBlank { formatName },
@@ -54,7 +54,7 @@ object ShinigamiParser {
                     starScore = rating,
                     badges = badges,
                     titleUrl = detailUrl,
-                    server = StoryServer.SERVER_9,
+                    server = StoryServer.SERVER_8,
                     comicTypeLabel = formatName.ifBlank { "Komik" },
                     latestChapterLabel = if (latestNum.isNotBlank()) "Ch. $latestNum" else "",
                 )
@@ -122,7 +122,7 @@ object ShinigamiParser {
         }
 
         return WebtoonDetail(
-            titleNo = stableStoryId(StoryServer.SERVER_9, cleanCanonical),
+            titleNo = stableStoryId(StoryServer.SERVER_8, cleanCanonical),
             title = title,
             type = if (formatName.equals("Manhwa", true)) WebtoonType.CANVAS else WebtoonType.ORIGINALS,
             genre = genres.firstOrNull().orEmpty().ifBlank { formatName },
@@ -142,7 +142,7 @@ object ShinigamiParser {
             lastEpisodeNo = chapters.firstOrNull()?.episodeNo ?: 1,
             firstEpisodeViewerUrl = chapters.lastOrNull()?.viewerUrl,
             canonicalUrl = cleanCanonical,
-            server = StoryServer.SERVER_9,
+            server = StoryServer.SERVER_8,
             episodes = chapters,
             comicStatus = statusText,
             comicFormat = formatName,
@@ -194,8 +194,8 @@ object ShinigamiParser {
         val nextNo = obj.optInt("next_chapter_number", -1).takeIf { it >= 0 }
 
         return WebtoonEpisodeViewerData(
-            titleNo = if (fallbackTitleNo > 0L) fallbackTitleNo else stableStoryId(StoryServer.SERVER_9, canonicalUrl.ifBlank { viewerUrl }),
-            titleName = "Server 9",
+            titleNo = if (fallbackTitleNo > 0L) fallbackTitleNo else stableStoryId(StoryServer.SERVER_8, canonicalUrl.ifBlank { viewerUrl }),
+            titleName = "Server 8",
             episodeNo = epNo,
             episodeTitle = epTitle,
             images = panels,
@@ -204,7 +204,7 @@ object ShinigamiParser {
             nextEpisodeNo = nextNo,
             nextEpisodeViewerUrl = nextId?.let(::buildChapterDetailApiUrl),
             canonicalTitleUrl = canonicalUrl,
-            server = StoryServer.SERVER_9,
+            server = StoryServer.SERVER_8,
         )
     }
 }

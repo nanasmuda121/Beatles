@@ -359,34 +359,37 @@ class WebtoonEngineTest {
         assertEquals("https://cover.softdevices.my.id/softkomik-cover/cover.webp", skItems.first().thumbnailUrl)
         assertEquals("Ch. 179", skItems.first().latestChapterLabel)
 
-        // Server 8 (Kiryuu Inertia SSR)
+        // Server 7 (Kiryuu Inertia SSR)
         val krHtml = """
             <html><body><div id="app" data-page="{&quot;props&quot;:{&quot;manga&quot;:{&quot;id&quot;:239,&quot;title&quot;:&quot;One Piece&quot;,&quot;slug&quot;:&quot;one-piece&quot;,&quot;synopsis&quot;:&quot;Sea story&quot;,&quot;type&quot;:&quot;manga&quot;,&quot;poster&quot;:&quot;posters/op.jpg&quot;,&quot;chapters&quot;:[]},&quot;chapter&quot;:{&quot;chapter_number&quot;:1201,&quot;title&quot;:&quot;Chapter 1201&quot;,&quot;images&quot;:[{&quot;image_path&quot;:&quot;https://img.komiku.org/1.webp&quot;,&quot;order&quot;:0}]},&quot;prev&quot;:{&quot;chapter_number&quot;:1200},&quot;next&quot;:null}}"></div></body></html>
         """.trimIndent()
         val krViewer = KiryuuParser.parseViewerHtml(krHtml, "https://kiryuu.net/manga/one-piece/chapter/1201")
         assertNotNull(krViewer)
-        assertEquals(StoryServer.SERVER_8, krViewer!!.server)
+        assertEquals(StoryServer.SERVER_7, krViewer!!.server)
         assertEquals("https://img.komiku.org/1.webp", krViewer.images.first().url)
         assertEquals("https://kiryuu.net/manga/one-piece/chapter/1200", krViewer.prevEpisodeViewerUrl)
 
-        // Server 9 (Shinigami REST JSON)
+        // Server 8 (Shinigami REST JSON)
         val shViewerJson = """
             {"retcode":0,"data":{"manga_id":"m1","chapter_number":10,"chapter_title":"","base_url":"https://cdn.shinigami.gg","chapter":{"path":"/ch/10/","data":["p1.jpg","p2.jpg"]},"prev_chapter_id":"c9","prev_chapter_number":9,"next_chapter_id":null,"next_chapter_number":null}}
         """.trimIndent()
         val shViewer = ShinigamiParser.parseViewerJson(shViewerJson, "https://api.shinigami.io/v1/chapter/detail/c10")
         assertNotNull(shViewer)
-        assertEquals(2, shViewer!!.images.size)
+        assertEquals(StoryServer.SERVER_8, shViewer!!.server)
+        assertEquals(2, shViewer.images.size)
         assertEquals("https://cdn.shinigami.gg/ch/10/p1.jpg", shViewer.images.first().url)
         assertEquals("https://api.shinigami.io/v1/chapter/detail/c9", shViewer.prevEpisodeViewerUrl)
     }
 
     @Test
     fun storyServerAndReaderSettings_roundTripWithoutExternalBranding() {
-        assertEquals(9, StoryServer.entries.size)
+        assertEquals(8, StoryServer.entries.size)
         assertEquals("Server 1", StoryServer.SERVER_1.displayName)
         assertEquals("Server 3", StoryServer.SERVER_3.displayName)
-        assertFalse(StoryServer.SERVER_3.isAntiBotBlocked)
-        assertTrue(StoryServer.SERVER_7.isAntiBotBlocked)
+        assertEquals("Server 7", StoryServer.SERVER_7.displayName)
+        assertEquals("Server 8", StoryServer.SERVER_8.displayName)
+        assertEquals(StoryServer.SERVER_8, StoryServer.fromId("SERVER_9"))
+        assertFalse(StoryServer.entries.any { it.id == "SERVER_9" })
 
         for (srv in StoryServer.entries) {
             val lower = srv.displayName.lowercase()
@@ -414,7 +417,7 @@ class WebtoonEngineTest {
                 keepScreenOn = true,
                 showProgressBar = false,
                 autoHideHudOnScroll = false,
-                defaultServer = StoryServer.SERVER_9,
+                defaultServer = StoryServer.SERVER_8,
             )
         )
         val decoded = StoryReaderSettingsStore.decodeSettings(encoded)
@@ -425,7 +428,7 @@ class WebtoonEngineTest {
         assertTrue(decoded.autoScrollEnabled)
         assertEquals(StoryAutoScrollSpeed.FAST, decoded.autoScrollSpeed)
         assertFalse(decoded.tapEdgeToTurn)
-        assertEquals(StoryServer.SERVER_9, decoded.defaultServer)
+        assertEquals(StoryServer.SERVER_8, decoded.defaultServer)
 
         val k1 = storyIdentityKey(StoryServer.SERVER_3, 100L, "https://bacakomik.my/komik/abc/")
         val k2 = storyIdentityKey(StoryServer.SERVER_5, 100L, "https://komikindo.ch/komik/abc/")

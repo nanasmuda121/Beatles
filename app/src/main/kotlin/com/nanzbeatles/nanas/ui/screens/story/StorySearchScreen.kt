@@ -186,145 +186,130 @@ fun StorySearchScreen(
             }
         }
 
-        if (uiState.isServerBlocked) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                ServerBlockedNoticeCard(
-                    server = uiState.server,
-                    message = uiState.errorMessage,
-                    onSwitchServer = viewModel::selectServer,
-                )
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomAware + 18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (uiState.isLoading) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomAware + 18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (uiState.isLoading) {
-                    item {
-                        Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
-                    }
-                }
 
-                if (uiState.instantSuggestions.isNotEmpty() && uiState.searchResult == null && !uiState.isLoading) {
-                    item(key = "instant_header") {
+            if (uiState.instantSuggestions.isNotEmpty() && uiState.searchResult == null && !uiState.isLoading) {
+                item(key = "instant_header") {
+                    Text(
+                        text = AppLocaleManager.localized("Quick Matches", "Hasil Cepat"),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = fgColor.copy(alpha = 0.72f),
+                    )
+                }
+                items(uiState.instantSuggestions, key = { "inst_${it.identityKey}" }) { hit ->
+                    SearchComicRow(
+                        item = hit,
+                        onClick = {
+                            focusManager.clearFocus()
+                            navController.navigate(
+                                buildStoryDetailRoute(hit.titleNo, hit.type, hit.titleUrl, hit.server)
+                            )
+                        },
+                    )
+                }
+            }
+
+            uiState.searchResult?.let { res ->
+                if (res.originals.isEmpty() && res.canvas.isEmpty()) {
+                    item(key = "search_empty") {
                         Text(
-                            text = AppLocaleManager.localized("Quick Matches", "Hasil Cepat"),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            text = AppLocaleManager.localized("No comics found for \"${res.keyword}\"", "Cerita tidak ditemukan untuk \"${res.keyword}\""),
+                            style = MaterialTheme.typography.bodyMedium,
                             color = fgColor.copy(alpha = 0.72f),
+                            modifier = Modifier.padding(vertical = 24.dp),
                         )
                     }
-                    items(uiState.instantSuggestions, key = { "inst_${it.identityKey}" }) { hit ->
+                }
+                if (res.originals.isNotEmpty()) {
+                    item(key = "orig_res_hdr") {
+                        val hdrLabel = if (res.server == StoryServer.SERVER_1) {
+                            "Seri Pilihan (${res.originalsTotal})"
+                        } else {
+                            "Hasil (${res.originalsTotal})"
+                        }
+                        Text(
+                            text = hdrLabel,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = fgColor,
+                        )
+                    }
+                    items(res.originals, key = { "orig_${it.identityKey}" }) { item ->
                         SearchComicRow(
-                            item = hit,
+                            item = item,
                             onClick = {
                                 focusManager.clearFocus()
                                 navController.navigate(
-                                    buildStoryDetailRoute(hit.titleNo, hit.type, hit.titleUrl, hit.server)
+                                    buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
                                 )
                             },
                         )
                     }
                 }
-
-                uiState.searchResult?.let { res ->
-                    if (res.originals.isEmpty() && res.canvas.isEmpty()) {
-                        item(key = "search_empty") {
-                            Text(
-                                text = AppLocaleManager.localized("No comics found for \"${res.keyword}\"", "Cerita tidak ditemukan untuk \"${res.keyword}\""),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = fgColor.copy(alpha = 0.72f),
-                                modifier = Modifier.padding(vertical = 24.dp),
-                            )
-                        }
-                    }
-                    if (res.originals.isNotEmpty()) {
-                        item(key = "orig_res_hdr") {
-                            val hdrLabel = if (res.server == StoryServer.SERVER_1) {
-                                "Seri Pilihan (${res.originalsTotal})"
+                if (res.canvas.isNotEmpty()) {
+                    item(key = "canvas_res_hdr") {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (res.server == StoryServer.SERVER_1) {
+                                "Indie (${res.canvasTotal})"
                             } else {
-                                "Hasil (${res.originalsTotal})"
-                            }
-                            Text(
-                                text = hdrLabel,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = fgColor,
-                            )
-                        }
-                        items(res.originals, key = { "orig_${it.identityKey}" }) { item ->
-                            SearchComicRow(
-                                item = item,
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    navController.navigate(
-                                        buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
-                                    )
-                                },
-                            )
-                        }
+                                "Manhwa (${res.canvasTotal})"
+                            },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = fgColor,
+                        )
                     }
-                    if (res.canvas.isNotEmpty()) {
-                        item(key = "canvas_res_hdr") {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = if (res.server == StoryServer.SERVER_1) {
-                                    "Indie (${res.canvasTotal})"
-                                } else {
-                                    "Manhwa (${res.canvasTotal})"
-                                },
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = fgColor,
-                            )
-                        }
-                        items(res.canvas, key = { "canv_${it.identityKey}" }) { item ->
-                            SearchComicRow(
-                                item = item,
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    navController.navigate(
-                                        buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-
-                if (uiState.query.isBlank() && uiState.trending.isNotEmpty()) {
-                    item(key = "trending_hdr") {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        ) {
-                            Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = AppLocaleManager.localized("Trending Searches", "Pencarian Populer"),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = fgColor,
-                            )
-                        }
-                    }
-                    items(uiState.trending, key = { "tr_${it.identityKey}" }) { trend ->
+                    items(res.canvas, key = { "canv_${it.identityKey}" }) { item ->
                         SearchComicRow(
-                            item = trend,
+                            item = item,
                             onClick = {
                                 focusManager.clearFocus()
                                 navController.navigate(
-                                    buildStoryDetailRoute(trend.titleNo, trend.type, trend.titleUrl, trend.server)
+                                    buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
                                 )
                             },
                         )
                     }
+                }
+            }
+
+            if (uiState.query.isBlank() && uiState.trending.isNotEmpty()) {
+                item(key = "trending_hdr") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) {
+                        Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = AppLocaleManager.localized("Trending Searches", "Pencarian Populer"),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = fgColor,
+                        )
+                    }
+                }
+                items(uiState.trending, key = { "tr_${it.identityKey}" }) { trend ->
+                    SearchComicRow(
+                        item = trend,
+                        onClick = {
+                            focusManager.clearFocus()
+                            navController.navigate(
+                                buildStoryDetailRoute(trend.titleNo, trend.type, trend.titleUrl, trend.server)
+                            )
+                        },
+                    )
                 }
             }
         }

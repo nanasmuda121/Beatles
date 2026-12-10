@@ -18,70 +18,54 @@ enum class StoryServer(
     val id: String,
     val label: String,
     val tag: String? = null,
-    val isAntiBotBlocked: Boolean = false,
     val refererOrigin: String = "",
 ) {
     SERVER_1(
         id = "SERVER_1",
         label = "Server 1",
         tag = null,
-        isAntiBotBlocked = false,
         refererOrigin = "https://m.webtoons.com/",
     ),
     SERVER_2(
         id = "SERVER_2",
         label = "Server 2",
         tag = null,
-        isAntiBotBlocked = false,
         refererOrigin = "https://komiku.org/",
     ),
     SERVER_3(
         id = "SERVER_3",
         label = "Server 3",
         tag = null,
-        isAntiBotBlocked = false,
         refererOrigin = "https://bacakomik.my/",
     ),
     SERVER_4(
         id = "SERVER_4",
         label = "Server 4",
         tag = null,
-        isAntiBotBlocked = false,
         refererOrigin = "https://komiknesia.web.id/",
     ),
     SERVER_5(
         id = "SERVER_5",
         label = "Server 5",
         tag = null,
-        isAntiBotBlocked = false,
         refererOrigin = "https://komikindo.ch/",
     ),
     SERVER_6(
         id = "SERVER_6",
         label = "Server 6",
         tag = null,
-        isAntiBotBlocked = false,
         refererOrigin = "https://softkomik.app/",
     ),
     SERVER_7(
         id = "SERVER_7",
         label = "Server 7",
         tag = null,
-        isAntiBotBlocked = true,
-        refererOrigin = "https://v1.westmanga.my/",
+        refererOrigin = "https://kiryuu.net/",
     ),
     SERVER_8(
         id = "SERVER_8",
         label = "Server 8",
         tag = null,
-        isAntiBotBlocked = false,
-        refererOrigin = "https://kiryuu.net/",
-    ),
-    SERVER_9(
-        id = "SERVER_9",
-        label = "Server 9",
-        tag = null,
-        isAntiBotBlocked = false,
         refererOrigin = "https://s1.shinigami.mx/",
     );
 
@@ -90,10 +74,14 @@ enum class StoryServer(
 
     companion object {
         fun fromId(raw: String?): StoryServer =
-            entries.firstOrNull {
-                it.id.equals(raw, ignoreCase = true) ||
-                    it.name.equals(raw, ignoreCase = true)
-            } ?: SERVER_1
+            if (raw.equals("SERVER_9", ignoreCase = true)) {
+                SERVER_8
+            } else {
+                entries.firstOrNull {
+                    it.id.equals(raw, ignoreCase = true) ||
+                        it.name.equals(raw, ignoreCase = true)
+                } ?: SERVER_1
+            }
 
         fun resolveImageReferer(hostLower: String): String? = when {
             hostLower.endsWith("pstatic.net") || hostLower.endsWith("webtoons.com") -> SERVER_1.refererOrigin
@@ -102,9 +90,8 @@ enum class StoryServer(
             hostLower.contains("komiknesia") -> SERVER_4.refererOrigin
             hostLower.contains("komikindo") || hostLower.contains("bukansiapasiapa") -> SERVER_5.refererOrigin
             hostLower.contains("softkomik") || hostLower.contains("softdevices") || hostLower.contains("komik.im") -> SERVER_6.refererOrigin
-            hostLower.contains("westmanga") -> SERVER_7.refererOrigin
-            hostLower.contains("kiryuu") -> SERVER_8.refererOrigin
-            hostLower.contains("shinigami") || hostLower.contains("shngm") -> SERVER_9.refererOrigin
+            hostLower.contains("kiryuu") -> SERVER_7.refererOrigin
+            hostLower.contains("shinigami") || hostLower.contains("shngm") -> SERVER_8.refererOrigin
             else -> null
         }
     }
