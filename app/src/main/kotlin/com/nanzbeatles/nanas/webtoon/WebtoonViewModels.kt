@@ -14,7 +14,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -47,7 +46,6 @@ class StoryHomeViewModel @Inject constructor(
         StoryOfflineManager.ensureLoaded(context)
         viewModelScope.launch {
             StoryReaderSettingsStore.activeServer
-                .distinctUntilChanged()
                 .collect { server ->
                     refresh(server)
                 }
@@ -162,7 +160,6 @@ class StoryExploreViewModel @Inject constructor(
         StoryReaderSettingsStore.ensureLoaded(context)
         viewModelScope.launch {
             StoryReaderSettingsStore.activeServer
-                .distinctUntilChanged()
                 .collect { server ->
                     _uiState.update { it.copy(server = server) }
                     reload()
@@ -404,7 +401,6 @@ class StorySearchViewModel @Inject constructor(
         StoryReaderSettingsStore.ensureLoaded(context)
         viewModelScope.launch {
             StoryReaderSettingsStore.activeServer
-                .distinctUntilChanged()
                 .collect { server ->
                     _uiState.update {
                         it.copy(
