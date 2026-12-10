@@ -303,6 +303,28 @@ class App : Application(), SingletonImageLoader.Factory {
                 } else {
                     add(coil3.gif.GifDecoder.Factory())
                 }
+                add(
+                    coil3.network.okhttp.OkHttpNetworkFetcherFactory(
+                        callFactory = {
+                            okhttp3.OkHttpClient.Builder()
+                                .addInterceptor { chain ->
+                                    val req = chain.request()
+                                    val host = req.url.host
+                                    if (host.endsWith("pstatic.net") || host.endsWith("webtoons.com")) {
+                                        chain.proceed(
+                                            req.newBuilder()
+                                                .header("Referer", "https://m.webtoons.com/")
+                                                .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
+                                                .build()
+                                        )
+                                    } else {
+                                        chain.proceed(req)
+                                    }
+                                }
+                                .build()
+                        }
+                    )
+                )
                 add(object : Interceptor {
                     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
                         val result = chain.proceed()

@@ -97,6 +97,11 @@ private fun isRouteSelected(currentRoute: String?, screenRoute: String, navigati
     ) {
         return true
     }
+    if (screenRoute == Screens.StorySchedule.route &&
+        currentRoute.startsWith("story_schedule")
+    ) {
+        return true
+    }
     return navigationItems.any { it.route == screenRoute } &&
         currentRoute.startsWith("$screenRoute/")
 }
@@ -213,6 +218,7 @@ fun AppNavigationRail(
                     indicatorColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
                 ),
                 icon = {
+                    val vectorIcon = if (isSelected) screen.vectorActive else screen.vectorInactive
                     if (screen == Screens.Library) {
                         LibraryBookshelfIcon(
                             tint = if (isSelected) {
@@ -220,6 +226,11 @@ fun AppNavigationRail(
                             } else {
                                 if (isDark) Color(0xFF9296A2) else Color(0xFF5A5E6B)
                             }
+                        )
+                    } else if (vectorIcon != null) {
+                        Icon(
+                            imageVector = vectorIcon,
+                            contentDescription = stringResource(screen.titleId)
                         )
                     } else {
                         Icon(
@@ -1060,8 +1071,16 @@ fun AppNavigationBar(
                                     scaleY = 1.04f
                                 }
                             ) {
+                            val chromaVec = if (isHoveredOrSelected) screen.vectorActive else screen.vectorInactive
                                 if (screen == Screens.Library) {
                                     LibraryBookshelfIcon(
+                                        tint = v2ChromaCyan,
+                                        modifier = Modifier.size(if (slimNav) 20.dp else 22.dp)
+                                    )
+                                } else if (chromaVec != null) {
+                                    Icon(
+                                        imageVector = chromaVec,
+                                        contentDescription = null,
                                         tint = v2ChromaCyan,
                                         modifier = Modifier.size(if (slimNav) 20.dp else 22.dp)
                                     )
@@ -1093,8 +1112,16 @@ fun AppNavigationBar(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
+                            val fgVec = if (isHoveredOrSelected) screen.vectorActive else screen.vectorInactive
                             if (screen == Screens.Library) {
                                 LibraryBookshelfIcon(
+                                    tint = contentColor,
+                                    modifier = Modifier.size(if (slimNav) 20.dp else 22.dp)
+                                )
+                            } else if (fgVec != null) {
+                                Icon(
+                                    imageVector = fgVec,
+                                    contentDescription = stringResource(screen.titleId),
                                     tint = contentColor,
                                     modifier = Modifier.size(if (slimNav) 20.dp else 22.dp)
                                 )

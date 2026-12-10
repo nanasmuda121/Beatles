@@ -36,6 +36,11 @@ class StyledThemeTest {
             "artist/{artistId}/songs",
             "artist/{artistId}/albums",
             "artist/{artistId}/items?browseId={browseId}?params={params}",
+            Screens.StoryHome.route,
+            Screens.StorySchedule.route,
+            "story_schedule?tab={tab}",
+            Screens.StorySearch.route,
+            Screens.StoryLibrary.route,
         )
 
         val expectedExcluded = listOf(
@@ -80,6 +85,8 @@ class StyledThemeTest {
             "equalizer",
             "recognition",
             "recognition_history",
+            "story_detail/{titleNo}?type={type}&url={url}",
+            "story_viewer/{titleNo}/{episodeNo}?type={type}&viewerUrl={viewerUrl}&posterUrl={posterUrl}",
         )
 
         expectedAllowed.forEach { route ->

@@ -1164,4 +1164,8 @@
     <string name="settings_updater_desc">Check for the latest app version updates</string>
     <string name="settings_whatsapp_channel_title">Join WhatsApp Channel</string>
     <string name="settings_whatsapp_channel_desc">Join the official Beatles WhatsApp channel</string>
+    <string name="tab_story_home">Stories</string>
+    <string name="tab_story_schedule">Explore</string>
+    <string name="tab_story_search">Search</string>
+    <string name="tab_story_library">Shelf</string>
 </resources>

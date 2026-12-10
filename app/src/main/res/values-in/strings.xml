@@ -1164,4 +1164,8 @@
     <string name="settings_updater_desc">Periksa pembaruan versi terbaru aplikasi</string>
     <string name="settings_whatsapp_channel_title">Gabung Saluran WhatsApp</string>
     <string name="settings_whatsapp_channel_desc">Gabung saluran WhatsApp resmi Beatles</string>
+    <string name="tab_story_home">Cerita</string>
+    <string name="tab_story_schedule">Jelajah</string>
+    <string name="tab_story_search">Cari</string>
+    <string name="tab_story_library">Rak Baca</string>
 </resources>

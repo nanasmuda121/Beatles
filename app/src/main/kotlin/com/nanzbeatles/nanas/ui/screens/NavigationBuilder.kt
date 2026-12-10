@@ -58,10 +58,17 @@ import com.nanzbeatles.nanas.ui.screens.settings.integrations.LastFMSettings
 import com.nanzbeatles.nanas.ui.screens.settings.integrations.ListenTogetherSettings
 import com.nanzbeatles.nanas.ui.screens.recognition.RecognitionScreen
 import com.nanzbeatles.nanas.ui.screens.recognition.RecognitionHistoryScreen
+import com.nanzbeatles.nanas.ui.screens.story.StoryDetailScreen
+import com.nanzbeatles.nanas.ui.screens.story.StoryExploreScreen
+import com.nanzbeatles.nanas.ui.screens.story.StoryHomeScreen
+import com.nanzbeatles.nanas.ui.screens.story.StoryLibraryScreen
+import com.nanzbeatles.nanas.ui.screens.story.StorySearchScreen
+import com.nanzbeatles.nanas.ui.screens.story.StoryViewerScreen
 import com.nanzbeatles.nanas.ui.screens.wrapped.WrappedScreen
 import com.nanzbeatles.nanas.poster.PosterScreen
 import com.nanzbeatles.nanas.utils.rememberEnumPreference
 import com.nanzbeatles.nanas.utils.rememberPreference
+import java.net.URLDecoder
 
 @OptIn(ExperimentalMaterial3Api::class)
 fun NavGraphBuilder.navigationBuilder(
@@ -446,5 +453,100 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("recognition_history") {
         RecognitionHistoryScreen(navController)
+    }
+
+    // Baca Cerita / Webtoon Indonesia Mode Routes
+    composable(Screens.StoryHome.route) {
+        StoryHomeScreen(navController)
+    }
+
+    composable(Screens.StorySchedule.route) {
+        StoryExploreScreen(navController = navController, initialTab = null)
+    }
+
+    composable(
+        route = "story_schedule?tab={tab}",
+        arguments = listOf(
+            navArgument("tab") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            }
+        )
+    ) { backStackEntry ->
+        StoryExploreScreen(
+            navController = navController,
+            initialTab = backStackEntry.arguments?.getString("tab"),
+        )
+    }
+
+    composable(Screens.StorySearch.route) {
+        StorySearchScreen(navController)
+    }
+
+    composable(Screens.StoryLibrary.route) {
+        StoryLibraryScreen(navController)
+    }
+
+    composable(
+        route = "story_detail/{titleNo}?type={type}&url={url}",
+        arguments = listOf(
+            navArgument("titleNo") { type = NavType.LongType },
+            navArgument("type") {
+                type = NavType.StringType
+                defaultValue = "WEBTOON"
+            },
+            navArgument("url") {
+                type = NavType.StringType
+                defaultValue = ""
+            },
+        )
+    ) { backStackEntry ->
+        val tNo = backStackEntry.arguments?.getLong("titleNo") ?: 0L
+        val typeRaw = backStackEntry.arguments?.getString("type") ?: "WEBTOON"
+        val encUrl = backStackEntry.arguments?.getString("url").orEmpty()
+        val decUrl = runCatching { URLDecoder.decode(encUrl, "UTF-8") }.getOrDefault(encUrl)
+        StoryDetailScreen(
+            titleNo = tNo,
+            typeRaw = typeRaw,
+            urlHint = decUrl,
+            navController = navController,
+        )
+    }
+
+    composable(
+        route = "story_viewer/{titleNo}/{episodeNo}?type={type}&viewerUrl={viewerUrl}&posterUrl={posterUrl}",
+        arguments = listOf(
+            navArgument("titleNo") { type = NavType.LongType },
+            navArgument("episodeNo") { type = NavType.IntType },
+            navArgument("type") {
+                type = NavType.StringType
+                defaultValue = "WEBTOON"
+            },
+            navArgument("viewerUrl") {
+                type = NavType.StringType
+                defaultValue = ""
+            },
+            navArgument("posterUrl") {
+                type = NavType.StringType
+                defaultValue = ""
+            },
+        )
+    ) { backStackEntry ->
+        val tNo = backStackEntry.arguments?.getLong("titleNo") ?: 0L
+        val epNo = backStackEntry.arguments?.getInt("episodeNo") ?: 1
+        val typeRaw = backStackEntry.arguments?.getString("type") ?: "WEBTOON"
+        val encViewer = backStackEntry.arguments?.getString("viewerUrl").orEmpty()
+        val encPoster = backStackEntry.arguments?.getString("posterUrl").orEmpty()
+        val decViewer = runCatching { URLDecoder.decode(encViewer, "UTF-8") }.getOrDefault(encViewer)
+        val decPoster = runCatching { URLDecoder.decode(encPoster, "UTF-8") }.getOrDefault(encPoster)
+        StoryViewerScreen(
+            titleNo = tNo,
+            episodeNo = epNo,
+            typeRaw = typeRaw,
+            viewerUrl = decViewer,
+            posterUrl = decPoster,
+            navController = navController,
+        )
     }
 }

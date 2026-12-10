@@ -644,6 +644,11 @@ fun ProfileScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        com.nanzbeatles.nanas.ui.screens.story.HamburgerModeButton(
+                            onClick = com.nanzbeatles.nanas.ui.screens.story.LocalOpenModeMenu.current,
+                            sizeDp = 36,
+                            tint = palette.textPrimary
+                        )
                         ProfileWaveformLogoIcon(modifier = Modifier.size(32.dp))
                         Text(
                             text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Profile", "Profil"),

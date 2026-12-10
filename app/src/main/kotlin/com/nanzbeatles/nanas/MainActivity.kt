@@ -768,9 +768,22 @@ class MainActivity : ComponentActivity() {
                     com.nanzbeatles.nanas.streak.MusicJourneyManager.ensureInitialized(this@MainActivity)
                 }
 
-                // Navigation items: Home (Beranda), Search (Cari), Library (Pustaka), Profile (Profil)
-                val navigationItems = remember {
-                    listOf(Screens.Home, Screens.Search, Screens.Library, Screens.Profile)
+                val (appExperienceModePref, onAppExperienceModePrefChange) = rememberPreference(
+                    AppExperienceModeKey,
+                    defaultValue = com.nanzbeatles.nanas.webtoon.AppExperienceMode.MUSIC.name
+                )
+                val activeExperienceMode = remember(appExperienceModePref) {
+                    com.nanzbeatles.nanas.webtoon.AppExperienceMode.fromPref(appExperienceModePref)
+                }
+                var showModeSwitcherPopup by rememberSaveable { mutableStateOf(false) }
+
+                // Navigation items switch cleanly between Music tabs and Baca Cerita (Webtoon ID) tabs
+                val navigationItems = remember(activeExperienceMode) {
+                    if (activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY) {
+                        Screens.StoryScreens
+                    } else {
+                        Screens.MainScreens
+                    }
                 }
                 
                 val (useNewMiniPlayerDesign) = rememberPreference(UseNewMiniPlayerDesignKey, defaultValue = true)
@@ -831,8 +844,10 @@ class MainActivity : ComponentActivity() {
                 val shouldShowNavigationBar = remember(currentRoute, navigationItemRoutes) {
                     currentRoute == null ||
                         navigationItemRoutes.contains(currentRoute) ||
-                        currentRoute!!.startsWith("search/")
+                        currentRoute!!.startsWith("search/") ||
+                        currentRoute!!.startsWith("story_schedule")
                 }
+                val isStoryViewerRoute = currentRoute?.startsWith("story_viewer") == true
 
                 val windowSize = configuration.containerDpSize
                 val isLandscape = windowSize.width > windowSize.height
@@ -855,10 +870,14 @@ class MainActivity : ComponentActivity() {
 
                 val playerBottomSheetState = rememberBottomSheetState(
                     dismissedBound = 0.dp,
-                    collapsedBound = bottomInset +
-                        (if (!showRail && shouldShowNavigationBar) navPadding else 0.dp) +
-                        (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp) +
-                        MiniPlayerHeight,
+                    collapsedBound = if (isStoryViewerRoute) {
+                        0.dp
+                    } else {
+                        bottomInset +
+                            (if (!showRail && shouldShowNavigationBar) navPadding else 0.dp) +
+                            (if (useNewMiniPlayerDesign) MiniPlayerBottomSpacing else 0.dp) +
+                            MiniPlayerHeight
+                    },
                     expandedBound = maxHeight,
                 )
 
@@ -868,13 +887,22 @@ class MainActivity : ComponentActivity() {
                     playerBottomSheetState.isDismissed,
                     showRail,
                     currentRoute,
+                    isStoryViewerRoute,
                 ) {
                     var bottom = bottomInset
                     if (shouldShowNavigationBar && !showRail) {
                         bottom += NavigationBarHeight
                     }
-                    if (!playerBottomSheetState.isDismissed) bottom += MiniPlayerHeight
-                    val topOffset = if (currentRoute == Screens.Search.route || currentRoute == Screens.Profile.route) 0.dp else AppBarHeight
+                    if (!playerBottomSheetState.isDismissed && !isStoryViewerRoute) bottom += MiniPlayerHeight
+                    val topOffset = if (
+                        currentRoute == Screens.Search.route ||
+                        currentRoute == Screens.Profile.route ||
+                        currentRoute?.startsWith("story_") == true
+                    ) {
+                        0.dp
+                    } else {
+                        AppBarHeight
+                    }
                     windowsInsets
                         .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
                         .add(WindowInsets(top = topOffset, bottom = bottom))
@@ -1011,6 +1039,25 @@ class MainActivity : ComponentActivity() {
 
                 var showAccountDialog by remember { mutableStateOf(false) }
                 var showDynamicIslandDialog by rememberSaveable { mutableStateOf(false) }
+                val switchExperienceMode: (com.nanzbeatles.nanas.webtoon.AppExperienceMode) -> Unit = { targetMode ->
+                    if (targetMode != activeExperienceMode) {
+                        onAppExperienceModePrefChange(targetMode.name)
+                    }
+                    if (playerBottomSheetState.isExpanded) {
+                        playerBottomSheetState.collapseSoft()
+                    }
+                    val destRoute = if (targetMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY) {
+                        Screens.StoryHome.route
+                    } else {
+                        Screens.Home.route
+                    }
+                    navController.navigate(destRoute) {
+                        popUpTo(navController.graph.startDestinationId) {
+                            saveState = false
+                        }
+                        launchSingleTop = true
+                    }
+                }
                 val (dynamicIslandAutoMode, _) = rememberPreference(
                     com.nanzbeatles.nanas.constants.DynamicIslandAutoEnableOnStartKey,
                     defaultValue = true
@@ -1117,6 +1164,7 @@ class MainActivity : ComponentActivity() {
                         bottomSheetPageState.isVisible ||
                         showAccountDialog ||
                         showDynamicIslandDialog ||
+                        showModeSwitcherPopup ||
                         sharedSong != null ||
                         sharedImportUrl != null ||
                         pendingUpdateInfo != null,
@@ -1141,6 +1189,9 @@ class MainActivity : ComponentActivity() {
                     LocalListenTogetherManager provides listenTogetherManager,
                     LocalHardwareIntegrationManager provides hardwareIntegrationManager,
                     LocalVoiceCommandController provides voiceCommandController,
+                    com.nanzbeatles.nanas.ui.screens.story.LocalAppExperienceMode provides activeExperienceMode,
+                    com.nanzbeatles.nanas.ui.screens.story.LocalOpenModeMenu provides { showModeSwitcherPopup = true },
+                    com.nanzbeatles.nanas.ui.screens.story.LocalExpandMusicPlayer provides { playerBottomSheetState.expandSoft() },
                 ) {
 
                     Scaffold(
@@ -1196,6 +1247,11 @@ class MainActivity : ComponentActivity() {
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
+                                            com.nanzbeatles.nanas.ui.screens.story.HamburgerModeButton(
+                                                onClick = { showModeSwitcherPopup = true },
+                                                sizeDp = 34,
+                                                tint = MaterialTheme.colorScheme.onSurface
+                                            )
                                             com.nanzbeatles.nanas.ui.component.BeatlesLogoBadge(
                                                 size = 32.dp,
                                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1513,6 +1569,7 @@ class MainActivity : ComponentActivity() {
                                         navigationItems.indexOfFirst { item ->
                                             item.route == route ||
                                                 (item.route == Screens.Search.route && (route.startsWith("search/") || route == "search_input")) ||
+                                                (item.route == Screens.StorySchedule.route && route.startsWith("story_schedule")) ||
                                                 route.startsWith("${item.route}/")
                                         }
                                     }
@@ -1534,14 +1591,21 @@ class MainActivity : ComponentActivity() {
                                     }
                             ) {
                                 // NavHost with directional spring transitions synchronized with the 3D Liquid Glass Navbar
+                                val initialStartDestination = remember {
+                                    when {
+                                        tabOpenedFromShortcut == NavigationTab.HOME -> Screens.Home.route
+                                        tabOpenedFromShortcut == NavigationTab.LIBRARY -> Screens.Library.route
+                                        tabOpenedFromShortcut == NavigationTab.PROFILE -> Screens.Profile.route
+                                        activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY -> Screens.StoryHome.route
+                                        defaultOpenTab == NavigationTab.HOME -> Screens.Home.route
+                                        defaultOpenTab == NavigationTab.LIBRARY -> Screens.Library.route
+                                        defaultOpenTab == NavigationTab.PROFILE -> Screens.Profile.route
+                                        else -> Screens.Home.route
+                                    }
+                                }
                                 NavHost(
                                     navController = navController,
-                                    startDestination = when (tabOpenedFromShortcut ?: defaultOpenTab) {
-                                        NavigationTab.HOME -> Screens.Home
-                                        NavigationTab.LIBRARY -> Screens.Library
-                                        NavigationTab.PROFILE -> Screens.Profile
-                                        else -> Screens.Home
-                                    }.route,
+                                    startDestination = initialStartDestination,
                                     enterTransition = {
                                         val targetIdx = resolveTabIndex(targetState.destination.route)
                                         val initialIdx = resolveTabIndex(initialState.destination.route)
@@ -1677,6 +1741,16 @@ class MainActivity : ComponentActivity() {
                         state = LocalBottomSheetPageState.current,
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
+
+                    if (showModeSwitcherPopup) {
+                        com.nanzbeatles.nanas.ui.screens.story.AppModeSwitcherDialog(
+                            currentMode = activeExperienceMode,
+                            navController = navController,
+                            onSelectMode = switchExperienceMode,
+                            onOpenFullPlayer = { playerBottomSheetState.expandSoft() },
+                            onDismiss = { showModeSwitcherPopup = false }
+                        )
+                    }
 
                     if (showAccountDialog) {
                         AccountSettingsDialog(
