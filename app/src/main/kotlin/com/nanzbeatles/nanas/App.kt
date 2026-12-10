@@ -44,7 +44,9 @@ import com.nanzbeatles.nanas.utils.CrashHandler
  import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -106,14 +108,11 @@ class App : Application(), SingletonImageLoader.Factory {
         // Load installed & active custom fonts asynchronously off the main thread
         com.nanzbeatles.nanas.font.CustomFontManager.initialize(this)
 
-        // Initialize settings
-        applicationScope.launch {
+        // Initialize settings & background checks off the startup critical path
+        applicationScope.launch(Dispatchers.IO) {
             initializeSettings()
             observeSettingsChanges()
         }
-        
-        // Initialize voice feedback manager (TTS)
-        voiceFeedbackManager.initialize()
     }
 
     private suspend fun initializeSettings() {
@@ -202,7 +201,11 @@ class App : Application(), SingletonImageLoader.Factory {
 
         if (settings[NewReleaseNotificationsEnabledKey] ?: true) {
             NewReleaseNotificationScheduler.schedule(this)
-            NewReleaseNotificationChecker.check(this, database)
+            // Defer initial release check after startup UI/feeds settle
+            applicationScope.launch(Dispatchers.IO) {
+                delay(8_000L)
+                NewReleaseNotificationChecker.check(this@App, database)
+            }
         } else {
             NewReleaseNotificationScheduler.cancel(this)
         }
@@ -267,6 +270,7 @@ class App : Application(), SingletonImageLoader.Factory {
             dataStore.data
                 .map { it[NewReleaseNotificationsEnabledKey] ?: true }
                 .distinctUntilChanged()
+                .drop(1) // Startup already triggers the deferred initial check once
                 .collect { enabled ->
                     if (enabled) {
                         NewReleaseNotificationScheduler.schedule(this@App)
@@ -276,6 +280,27 @@ class App : Application(), SingletonImageLoader.Factory {
                     }
                 }
         }
+    }
+
+    private val imageOkHttpClient: okhttp3.OkHttpClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val host = req.url.host.lowercase()
+                val referer = com.nanzbeatles.nanas.webtoon.StoryServer.resolveImageReferer(host)
+                if (referer != null) {
+                    val builder = req.newBuilder()
+                        .header("Referer", referer)
+                        .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
+                    if (host.contains("shinigami") || host.contains("shngm")) {
+                        builder.header("Origin", referer.trimEnd('/'))
+                    }
+                    chain.proceed(builder.build())
+                } else {
+                    chain.proceed(req)
+                }
+            }
+            .build()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
@@ -305,26 +330,7 @@ class App : Application(), SingletonImageLoader.Factory {
                 }
                 add(
                     coil3.network.okhttp.OkHttpNetworkFetcherFactory(
-                        callFactory = {
-                            okhttp3.OkHttpClient.Builder()
-                                .addInterceptor { chain ->
-                                    val req = chain.request()
-                                    val host = req.url.host.lowercase()
-                                    val referer = com.nanzbeatles.nanas.webtoon.StoryServer.resolveImageReferer(host)
-                                    if (referer != null) {
-                                        val builder = req.newBuilder()
-                                            .header("Referer", referer)
-                                            .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
-                                        if (host.contains("shinigami") || host.contains("shngm")) {
-                                            builder.header("Origin", referer.trimEnd('/'))
-                                        }
-                                        chain.proceed(builder.build())
-                                    } else {
-                                        chain.proceed(req)
-                                    }
-                                }
-                                .build()
-                        }
+                        callFactory = { imageOkHttpClient }
                     )
                 )
                 add(object : Interceptor {

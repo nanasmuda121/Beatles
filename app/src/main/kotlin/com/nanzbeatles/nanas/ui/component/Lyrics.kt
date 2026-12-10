@@ -313,6 +313,7 @@ fun OriginalLyrics(
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
     val lyricsEntity by playerConnection.currentLyrics.collectAsState(initial = null)
     val currentSong by playerConnection.currentSong.collectAsState(initial = null)
+    val isPlaying by playerConnection.isPlaying.collectAsState()
     val lyrics = remember(lyricsEntity) { lyricsEntity?.lyrics?.trim() }
 
     val playerBackground by rememberEnumPreference(
@@ -796,19 +797,27 @@ fun OriginalLyrics(
         selectedIndices.clear()
     }
 
-    LaunchedEffect(lyrics) {
+    LaunchedEffect(lyrics, showLyrics, isPlaying, isAppMinimized) {
         if (lyrics.isNullOrEmpty() || !lyrics.startsWith("[")) {
             currentLineIndex = -1
             return@LaunchedEffect
         }
-        while (isActive) {
-            delay(8) // Faster update for word-by-word animation
+        val syncOnce = {
             val sliderPosition = sliderPositionProvider()
             isSeeking = sliderPosition != null
             val position = sliderPosition ?: playerConnection.player.currentPosition
             currentPlaybackPosition = position
             val lyricsOffset = currentSong?.song?.lyricsOffset ?: 0
             currentLineIndex = findCurrentLineIndex(displayLines, position + lyricsOffset)
+        }
+        syncOnce()
+        if (!showLyrics || isAppMinimized) return@LaunchedEffect
+        while (isActive) {
+            val scrubbing = sliderPositionProvider() != null
+            delay(if (isPlaying || scrubbing) 16 else 250)
+            if (isPlaying || sliderPositionProvider() != null) {
+                syncOnce()
+            }
         }
     }
 
@@ -1888,8 +1897,12 @@ fun OriginalLyrics(
                                 )
                             }
                             
-                            // Continuous slow pulsing animation
-                            LaunchedEffect(Unit) {
+                            // Continuous slow pulsing animation ONLY when lyrics are visible and playing
+                            LaunchedEffect(showLyrics, isActiveLine, isPlaying, isAppMinimized) {
+                                if (!showLyrics || !isActiveLine || !isPlaying || isAppMinimized) {
+                                    pulseProgress.snapTo(0f)
+                                    return@LaunchedEffect
+                                }
                                 while (true) {
                                     pulseProgress.animateTo(
                                         targetValue = 1f,

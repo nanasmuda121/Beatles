@@ -45,6 +45,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -129,13 +132,16 @@ fun HeroCarousel(
     if (items.isEmpty()) return
 
     val pagerState = rememberPagerState(pageCount = { items.size })
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(pagerState, items.size) {
+    LaunchedEffect(pagerState, items.size, lifecycleOwner) {
         if (items.size > 1) {
-            while (true) {
-                delay(autoScrollInterval)
-                val nextPage = (pagerState.currentPage + 1) % items.size
-                pagerState.animateScrollToPage(nextPage)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    delay(autoScrollInterval)
+                    val nextPage = (pagerState.currentPage + 1) % items.size
+                    pagerState.animateScrollToPage(nextPage)
+                }
             }
         }
     }

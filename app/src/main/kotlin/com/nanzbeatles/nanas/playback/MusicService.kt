@@ -524,6 +524,8 @@ class MusicService :
 
 
     private val instantSilenceSkipEnabled = MutableStateFlow(false)
+    private val isServicePlaying = MutableStateFlow(false)
+    private val discordRpcEnabledFlow = MutableStateFlow(false)
 
     private var isAudioEffectSessionOpened = false
     private var audioEffectSessionId = C.AUDIO_SESSION_ID_UNSET
@@ -766,25 +768,23 @@ class MusicService :
         sponsorBlockManager = SponsorBlockManager(this@MusicService, scope)
         scope.launch { sponsorBlockManager.loadPreferences() }
 
-        // SponsorBlock periodic skip check
+        // SponsorBlock periodic skip check (runs ONLY when enabled AND playing — zero idle wakeups)
         scope.launch {
-            while (true) {
-                // Same behaviour as always: when inside a segment, seek to its end.
-                // The only difference is we don't seek while a video-mode switch or
-                // an automix crossfade is mid-flight: seeking there races the media-item
-                // replacement/swap and can crash or stall the next song on TV. The next
-                // 250ms tick re-checks, so the segment is still skipped right after the
-                // switch completes.
-                if (sponsorBlockManager.enabled.value && player.isPlaying &&
-                    !_isVideoSwitching.value && !isCrossfading && secondaryPlayer == null
-                ) {
-                    val skipTo = sponsorBlockManager.findSkipTarget(player.currentPosition)
-                    if (skipTo != null && skipTo > player.currentPosition) {
-                        runCatching { player.seekTo(skipTo) }
-                            .onFailure { Timber.e(it, "periodic SponsorBlock skip failed") }
+            combine(sponsorBlockManager.enabled, isServicePlaying) { enabled, playing ->
+                enabled && playing
+            }.distinctUntilChanged().collectLatest { active ->
+                if (!active) return@collectLatest
+                while (isActive) {
+                    // Skip seeking while video-mode switch or automix crossfade is mid-flight
+                    if (!_isVideoSwitching.value && !isCrossfading && secondaryPlayer == null) {
+                        val skipTo = sponsorBlockManager.findSkipTarget(player.currentPosition)
+                        if (skipTo != null && skipTo > player.currentPosition) {
+                            runCatching { player.seekTo(skipTo) }
+                                .onFailure { Timber.e(it, "periodic SponsorBlock skip failed") }
+                        }
                     }
+                    delay(250)
                 }
-                delay(250)
             }
         }
 
@@ -1023,6 +1023,7 @@ class MusicService :
             .distinctUntilChanged()
             .collect(scope) { enabled ->
                 discordRpcEnabled = enabled
+                discordRpcEnabledFlow.value = enabled
                 if (enabled) {
                     if (DiscordRpcManager.isReady()) {
                         syncDiscordState()
@@ -1089,14 +1090,17 @@ class MusicService :
                 DiscordRpcManager.notifySettingsChanged()
             }
 
-        // Periodic Discord presence refresh — keeps the progress bar accurate and
-        // ensures presence stays visible even if a send fails or the connection blips.
+        // Periodic Discord presence refresh ONLY while enabled AND actively playing (zero idle wakeups)
         scope.launch {
-            while (true) {
-                delay(5000)
-                if (discordRpcEnabled && player.isPlaying &&
-                    player.playbackState == Player.STATE_READY) {
-                    syncDiscordState()
+            combine(discordRpcEnabledFlow, isServicePlaying) { enabled, playing ->
+                enabled && playing
+            }.distinctUntilChanged().collectLatest { active ->
+                if (!active) return@collectLatest
+                while (isActive) {
+                    delay(5000)
+                    if (player.playbackState == Player.STATE_READY) {
+                        syncDiscordState()
+                    }
                 }
             }
         }
@@ -1292,24 +1296,18 @@ class MusicService :
             }
         }
 
-        // Save queue periodically to prevent queue loss from crash or force kill
+        // Periodic queue & audiobook position persistence ONLY while actively playing
+        // (transitions, pauses, and teardown save immediately — zero idle flash writes while paused)
         scope.launch {
-            while (isActive) {
-                delay(30.seconds)
-                if (dataStore.get(PersistentQueueKey, true)) {
-                    saveQueueToDisk()
+            isServicePlaying.collectLatest { playing ->
+                if (!playing) return@collectLatest
+                while (isActive) {
+                    delay(20.seconds)
+                    if (dataStore.get(PersistentQueueKey, true)) {
+                        saveQueueToDisk()
+                    }
+                    saveAudiobookResumePosition()
                 }
-            }
-        }
-
-        // Save queue more frequently when playing to ensure state is preserved
-        scope.launch {
-            while (isActive) {
-                delay(10.seconds)
-                if (dataStore.get(PersistentQueueKey, true) && player.isPlaying) {
-                    saveQueueToDisk()
-                }
-                saveAudiobookResumePosition()
             }
         }
     }
@@ -2582,6 +2580,7 @@ class MusicService :
 
         // Widget, Daily Streak, and Discord RPC updates
         if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED)) {
+            isServicePlaying.value = player.isPlaying
             updateWidgetUI(player.isPlaying)
             if (player.isPlaying) {
                 startWidgetUpdates()
@@ -2590,6 +2589,9 @@ class MusicService :
                 }
             } else {
                 stopWidgetUpdates()
+                if (dataStore.get(PersistentQueueKey, true)) {
+                    saveQueueToDisk()
+                }
             }
             if (!player.isPlaying && !events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                 if (DiscordRpcManager.isReady()) DiscordRpcManager.clear()
@@ -3938,10 +3940,12 @@ class MusicService :
         widgetUpdateJob = scope.launch {
             while (isActive) {
                 if (player.isPlaying) {
-                    updateWidgetUI(true)
+                    if (widgetManager.hasActiveWidgets()) {
+                        updateWidgetUI(true)
+                    }
                     accumulateMissionPlaybackMs(forceFlush = false)
                 }
-                delay(200)
+                delay(1000)
             }
         }
     }

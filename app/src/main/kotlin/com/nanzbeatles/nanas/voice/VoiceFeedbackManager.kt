@@ -22,10 +22,12 @@ class VoiceFeedbackManager @Inject constructor(
 ) {
     private var tts: TextToSpeech? = null
     private var isInitialized = false
+    private var isInitializing = false
     private var isSpeaking = false
     private var originalMusicVolume = 0
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val pendingReadyCallbacks = mutableListOf<() -> Unit>()
     
     // Available English voices
     private var availableVoices: List<Voice> = emptyList()
@@ -41,10 +43,21 @@ class VoiceFeedbackManager @Inject constructor(
         private const val KEY_ENABLED = "enabled"
     }
 
-    fun initialize() {
-        if (isInitialized) return
-        
+    fun initialize(onReady: (() -> Unit)? = null) {
+        if (isInitialized) {
+            onReady?.invoke()
+            return
+        }
+        if (onReady != null) {
+            synchronized(pendingReadyCallbacks) {
+                pendingReadyCallbacks.add(onReady)
+            }
+        }
+        if (isInitializing) return
+        isInitializing = true
+
         tts = TextToSpeech(context) { status ->
+            isInitializing = false
             if (status == TextToSpeech.SUCCESS) {
                 // Detect available English voices - limit to main 5 locales
                 val mainEnglishLocales = listOf(Locale.US, Locale.UK, Locale.CANADA, Locale("en", "AU"), Locale("en", "IN"))
@@ -53,15 +66,15 @@ class VoiceFeedbackManager @Inject constructor(
                 }?.sortedBy { it.locale.displayName }
                     ?.distinctBy { it.locale.displayName }
                     ?: emptyList()
-                
+
                 // Load saved voice preference
                 val prefs = context.getSharedPreferences(PREFS_NAME, Service.MODE_PRIVATE)
                 val savedVoiceName = prefs.getString(KEY_VOICE_NAME, null)
-                
+
                 currentVoice = availableVoices.find { it.name == savedVoiceName }
                     ?: availableVoices.firstOrNull { it.locale == Locale.US }
                     ?: availableVoices.firstOrNull()
-                
+
                 currentVoice?.let { tts?.voice = it }
 
                 // Route TTS output to a separate stream so it is not
@@ -80,12 +93,16 @@ class VoiceFeedbackManager @Inject constructor(
                 currentSpeechRate = prefs.getFloat(KEY_SPEECH_RATE, 1.0f)
                 tts?.setPitch(currentPitch)
                 tts?.setSpeechRate(currentSpeechRate)
-                
+
                 isInitialized = true
                 android.util.Log.d("VoiceFeedbackManager", "TTS initialized with ${availableVoices.size} English voices. Selected: ${currentVoice?.name}")
             } else {
                 android.util.Log.e("VoiceFeedbackManager", "TTS initialization failed: $status")
             }
+            val callbacks = synchronized(pendingReadyCallbacks) {
+                pendingReadyCallbacks.toList().also { pendingReadyCallbacks.clear() }
+            }
+            callbacks.forEach { it() }
         }
     }
 
@@ -94,16 +111,20 @@ class VoiceFeedbackManager @Inject constructor(
         tts?.shutdown()
         tts = null
         isInitialized = false
+        isInitializing = false
+        synchronized(pendingReadyCallbacks) { pendingReadyCallbacks.clear() }
     }
 
     fun speak(text: String, onComplete: (() -> Unit)? = null) {
         if (!isInitialized) {
-            initialize()
-            if (!isInitialized) {
-                android.util.Log.w("VoiceFeedbackManager", "TTS not initialized, cannot speak")
-                onComplete?.invoke()
-                return
+            initialize {
+                if (isInitialized) {
+                    speak(text, onComplete)
+                } else {
+                    onComplete?.invoke()
+                }
             }
+            return
         }
 
         scope.launch {

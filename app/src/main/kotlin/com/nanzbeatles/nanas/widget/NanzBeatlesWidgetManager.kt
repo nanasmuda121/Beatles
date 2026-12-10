@@ -55,6 +55,15 @@ class NanzBeatlesWidgetManager @Inject constructor(
     private var cachedGlassBackdropWide: Bitmap? = null
     private var cachedGlassBackdropSquare: Bitmap? = null
 
+    fun hasActiveWidgets(): Boolean {
+        val appWidgetManager = AppWidgetManager.getInstance(context)
+        return appWidgetManager.getAppWidgetIds(ComponentName(context, MusicWidgetReceiver::class.java)).isNotEmpty() ||
+            appWidgetManager.getAppWidgetIds(ComponentName(context, CompactSquareWidgetReceiver::class.java)).isNotEmpty() ||
+            appWidgetManager.getAppWidgetIds(ComponentName(context, CompactWideWidgetReceiver::class.java)).isNotEmpty() ||
+            appWidgetManager.getAppWidgetIds(ComponentName(context, LiquidGlassWidgetReceiver::class.java)).isNotEmpty() ||
+            appWidgetManager.getAppWidgetIds(ComponentName(context, LiquidGlassWideWidgetReceiver::class.java)).isNotEmpty()
+    }
+
     suspend fun updateWidgets(
         title: String,
         artist: String,
@@ -64,6 +73,7 @@ class NanzBeatlesWidgetManager @Inject constructor(
         duration: Long = 0,
         currentPosition: Long = 0
     ) {
+        if (!hasActiveWidgets()) return
         val appWidgetManager = AppWidgetManager.getInstance(context)
         val normalizedArtworkUri = resolveArtworkUrl(artworkUri)
 

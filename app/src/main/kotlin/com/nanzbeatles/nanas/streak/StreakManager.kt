@@ -324,7 +324,7 @@ object StreakManager {
                 val now = LocalDateTime.now()
                 val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay()
                 val millisUntilMidnight = Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L)
-                delay(minOf(millisUntilMidnight + 500L, 30_000L))
+                delay(minOf(millisUntilMidnight + 500L, 15 * 60_000L))
                 evaluateMidnightReset(appContext)
             }
         }

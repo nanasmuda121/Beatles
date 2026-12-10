@@ -921,6 +921,9 @@ fun BottomSheetPlayer(
                         }
                     }
                     PlayerBackgroundStyle.ANIMATED_GRADIENT -> {
+                        val isGradientAnimating by remember(state) {
+                            derivedStateOf { state.progress > 0.05f }
+                        }
                         AnimatedContent(
                             targetState = gradientColors,
                             transitionSpec = {
@@ -931,6 +934,7 @@ fun BottomSheetPlayer(
                             if (colors.isNotEmpty()) {
                                 AnimatedGradientBackground(
                                     colors = colors,
+                                    isAnimating = effectiveIsPlaying && isGradientAnimating,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .alpha(backgroundAlpha)
@@ -943,12 +947,15 @@ fun BottomSheetPlayer(
 
                 // CanvasArt full-bleed looping visual backdrop (cleared immediately on track change / 404)
                 val activeCanvas = canvasArtResult
+                val isBackdropVisible by remember(state) {
+                    derivedStateOf { state.progress > 0.08f }
+                }
                 if (canvasArtEnabled && !videoModeEnabled && activeCanvas != null) {
                     androidx.compose.runtime.key(canvasSongId, activeCanvas.url) {
                         com.nanzbeatles.nanas.canvas.CanvasArtBackdrop(
                             canvasArt = activeCanvas,
                             isPlaying = effectiveIsPlaying,
-                            isVisible = state.progress > 0.08f,
+                            isVisible = isBackdropVisible,
                             dimForLyrics = showInlineLyrics || isFullScreen,
                             onPlaybackError = { failed -> canvasPlaybackError = failed },
                             modifier = Modifier
@@ -2884,6 +2891,7 @@ fun MoreActionsButton(
 private fun AnimatedGradientBackground(
     colors: List<Color>,
     modifier: Modifier = Modifier,
+    isAnimating: Boolean = true,
 ) {
     if (colors.isEmpty()) return
 
@@ -2906,25 +2914,34 @@ private fun AnimatedGradientBackground(
     val orb2Colors = remember(c2) { listOf(c2.copy(alpha = 0.76f), c2.copy(alpha = 0.28f), c2.copy(alpha = 0f)) }
     val orb3Colors = remember(cHighlight) { listOf(cHighlight.copy(alpha = 0.42f), cHighlight.copy(alpha = 0.14f), cHighlight.copy(alpha = 0f)) }
 
-    val transition = rememberInfiniteTransition(label = "animatedGradient")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 22000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "phase"
-    )
-    val breath by transition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "breath"
-    )
+    val phase: Float
+    val breath: Float
+    if (isAnimating) {
+        val transition = rememberInfiniteTransition(label = "animatedGradient")
+        val animPhase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 22000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "phase"
+        )
+        val animBreath by transition.animateFloat(
+            initialValue = 0.88f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 7000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "breath"
+        )
+        phase = animPhase
+        breath = animBreath
+    } else {
+        phase = 0f
+        breath = 1f
+    }
 
     Box(
         modifier = modifier

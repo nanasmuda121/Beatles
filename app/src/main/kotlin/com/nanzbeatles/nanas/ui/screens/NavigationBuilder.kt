@@ -436,7 +436,13 @@ fun NavGraphBuilder.navigationBuilder(
         LoginScreen(navController)
     }
 
-    composable("wrapped") {
+    composable(
+        route = "wrapped",
+        enterTransition = { fadeIn(tween(180)) },
+        exitTransition = { fadeOut(tween(140)) },
+        popEnterTransition = { fadeIn(tween(160)) },
+        popExitTransition = { fadeOut(tween(140)) },
+    ) {
         WrappedScreen(navController)
     }
 
@@ -522,6 +528,10 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable(
         route = "story_viewer/{titleNo}/{episodeNo}?type={type}&server={server}&viewerUrl={viewerUrl}&posterUrl={posterUrl}",
+        enterTransition = { fadeIn(tween(170)) },
+        exitTransition = { fadeOut(tween(140)) },
+        popEnterTransition = { fadeIn(tween(150)) },
+        popExitTransition = { fadeOut(tween(140)) },
         arguments = listOf(
             navArgument("titleNo") { type = NavType.LongType },
             navArgument("episodeNo") { type = NavType.IntType },

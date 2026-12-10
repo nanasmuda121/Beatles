@@ -205,6 +205,7 @@ fun EnhancedLyricsView(
     val scope = rememberCoroutineScope()
 
     val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
+    val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
     val translationStatus by LyricsTranslationHelper.status.collectAsStateWithLifecycle()
     val currentLyricsEntity by playerConnection.currentLyrics.collectAsStateWithLifecycle(initialValue = null)
     var lastValidLyricsEntity by remember { mutableStateOf<LyricsEntity?>(null) }
@@ -393,7 +394,7 @@ fun EnhancedLyricsView(
     var lastMainMaxSeen by remember(lyrics, lines) { mutableIntStateOf(-1) }
     var smoothPositionForSync by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(lyrics, lines) {
+    LaunchedEffect(lyrics, lines, showLyrics, isPlaying) {
         if (lyrics.isNullOrEmpty() || lines.isEmpty()) {
             activeLineIndices = emptySet()
             return@LaunchedEffect
@@ -402,9 +403,20 @@ fun EnhancedLyricsView(
         var lastPlayerPos = playerConnection.player.currentPosition
         var lastUpdateTime = System.currentTimeMillis()
         var lastKnownOffset = currentSong?.song?.lyricsOffset ?: 0
+        var firstSync = true
 
         while (isActive) {
-            delay(16)
+            if (!firstSync) {
+                if (!showLyrics) break
+                val scrubbingNow = sliderPositionProvider() != null
+                delay(if (isPlaying || scrubbingNow) 16 else 250)
+                if (!isPlaying && sliderPositionProvider() == null &&
+                    (currentSong?.song?.lyricsOffset ?: 0) == lastKnownOffset
+                ) {
+                    continue
+                }
+            }
+            firstSync = false
             val now = System.currentTimeMillis()
             val sliderPosition = sliderPositionProvider()
             isSeeking = sliderPosition != null

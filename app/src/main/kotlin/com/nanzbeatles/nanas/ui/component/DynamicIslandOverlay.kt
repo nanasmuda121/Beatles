@@ -411,15 +411,14 @@ fun DynamicIslandOverlay(
 
     LaunchedEffect(playerConnection, playbackState, isPlaying, metadata?.id) {
         val conn = playerConnection ?: return@LaunchedEffect
-        if (playbackState == Player.STATE_READY || isPlaying) {
+        position = conn.player.currentPosition.coerceAtLeast(0L)
+        duration = conn.player.duration.coerceAtLeast(0L)
+        if (isPlaying) {
             while (isActive) {
+                delay(250L)
                 position = conn.player.currentPosition.coerceAtLeast(0L)
                 duration = conn.player.duration.coerceAtLeast(0L)
-                delay(250L)
             }
-        } else {
-            position = conn.player.currentPosition.coerceAtLeast(0L)
-            duration = conn.player.duration.coerceAtLeast(0L)
         }
     }
 
@@ -1526,54 +1525,57 @@ fun DynamicIslandWaveform(
     modifier: Modifier = Modifier,
     barCount: Int = 5,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "islandWave")
-    val phase1 by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(420, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bar1"
-    )
-    val phase2 by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(360, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bar2"
-    )
-    val phase3 by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(510, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bar3"
-    )
-    val phase4 by infiniteTransition.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 0.3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(390, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bar4"
-    )
-    val phase5 by infiniteTransition.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 0.8f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(460, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bar5"
-    )
-
-    val phases = listOf(phase1, phase2, phase3, phase4, phase5)
+    val phases: List<Float>? = if (isPlaying) {
+        val infiniteTransition = rememberInfiniteTransition(label = "islandWave")
+        val phase1 by infiniteTransition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(420, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar1"
+        )
+        val phase2 by infiniteTransition.animateFloat(
+            initialValue = 0.85f,
+            targetValue = 0.2f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(360, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar2"
+        )
+        val phase3 by infiniteTransition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(510, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar3"
+        )
+        val phase4 by infiniteTransition.animateFloat(
+            initialValue = 0.9f,
+            targetValue = 0.3f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(390, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar4"
+        )
+        val phase5 by infiniteTransition.animateFloat(
+            initialValue = 0.3f,
+            targetValue = 0.8f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(460, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar5"
+        )
+        listOf(phase1, phase2, phase3, phase4, phase5)
+    } else {
+        null
+    }
 
     // Guarantee the waveform color is always bright & visible even if a dark custom color was picked
     val visibleWaveColor = remember(accentColor) {
@@ -1591,7 +1593,7 @@ fun DynamicIslandWaveform(
         val barWidth = ((size.width - totalSpacing) / count).coerceAtLeast(2.2f)
 
         for (i in 0 until count) {
-            val fraction = if (isPlaying) phases[i % phases.size] else 0.32f
+            val fraction = phases?.get(i % phases.size) ?: 0.32f
             val barHeight = (size.height * fraction).coerceAtLeast(size.height * 0.28f)
             val x = i * (barWidth + spacing)
             val y = (size.height - barHeight) / 2f

@@ -30,8 +30,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -117,8 +115,10 @@ import androidx.core.net.toUri
 import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.coroutineScope
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.navigation.NavHostController
@@ -447,10 +447,11 @@ class MainActivity : ComponentActivity() {
         downloadUtil: DownloadUtil,
         syncUtils: SyncUtils,
     ) {
-        // Automatic update check once per app launch (raw GitHub version.json)
+        // Automatic update check deferred off cold-launch critical path so Home renders immediately
         LaunchedEffect(Unit) {
             if (hasCheckedUpdateOnLaunch) return@LaunchedEffect
             hasCheckedUpdateOnLaunch = true
+            delay(2_500L)
 
             val updatesEnabled = withContext(Dispatchers.IO) {
                 runCatching { dataStore.get(CheckForUpdatesKey, true) }.getOrDefault(true)
@@ -908,13 +909,6 @@ class MainActivity : ComponentActivity() {
                         .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
                         .add(WindowInsets(top = topOffset, bottom = bottom))
                 }
-                appBarScrollBehavior(
-                    canScroll = {
-                        !inSearchScreen &&
-                            (playerBottomSheetState.isCollapsed || playerBottomSheetState.isDismissed)
-                    }
-                )
-
                 val topAppBarScrollBehavior = appBarScrollBehavior(
                     canScroll = {
                         !inSearchScreen &&
@@ -1061,7 +1055,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val (dynamicIslandAutoMode, _) = rememberPreference(
                     com.nanzbeatles.nanas.constants.DynamicIslandAutoEnableOnStartKey,
-                    defaultValue = true
+                    defaultValue = false
                 )
                 val (dynamicIslandEnabled, _) = rememberPreference(
                     com.nanzbeatles.nanas.constants.DynamicIslandEnabledKey,
@@ -1138,15 +1132,21 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Periodic foreground auto-sync so changes made on music.youtube.com or open.spotify.com
-                // propagate automatically without requiring manual refresh or app restart.
+                // Periodic foreground-only auto-sync (pauses automatically in background to save battery)
                 LaunchedEffect(providerVisualState.isYtMusicLoggedIn, providerVisualState.isSpotifyLoggedIn) {
                     if (providerVisualState.isYtMusicLoggedIn || providerVisualState.isSpotifyLoggedIn) {
-                        while (true) {
-                            delay(90_000L)
-                            syncUtils.tryRealtimeSync(minIntervalMs = 60_000L)
+                        this@MainActivity.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            while (true) {
+                                delay(90_000L)
+                                syncUtils.tryRealtimeSync(minIntervalMs = 60_000L)
+                            }
                         }
                     }
+                }
+
+                // Derive boolean expansion state outside root composition so sheet drags don't recompose the whole Scaffold at 120fps
+                val isPlayerExpandedForEffects by remember(playerBottomSheetState) {
+                    derivedStateOf { playerBottomSheetState.progress > 0.08f || playerBottomSheetState.isExpanded }
                 }
 
                 // Centralized Styled Theme Particle Engine behind Scaffold/NavHost (ZERO execution unless enabled + whitelisted!)
@@ -1160,7 +1160,7 @@ class MainActivity : ComponentActivity() {
                     beatReactEnabled = styledEffectBeatReact,
                     pauseOnBatterySaver = styledEffectPauseBattery,
                     currentRoute = currentRoute,
-                    isPlayerExpanded = playerBottomSheetState.progress > 0.08f || playerBottomSheetState.isExpanded,
+                    isPlayerExpanded = isPlayerExpandedForEffects,
                     hasBlockingModal = menuState.isVisible ||
                         bottomSheetPageState.isVisible ||
                         showAccountDialog ||
@@ -1282,10 +1282,10 @@ class MainActivity : ComponentActivity() {
                                             val iconTint = MaterialTheme.colorScheme.onSurface
                                             val activeGlassAccent = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.glassAccent
                                             val isLibraryRoute = currentRoute == Screens.Library.route
-                                            val (localProfileAvatarUri, _) = rememberPreference(
-                                                com.nanzbeatles.nanas.constants.ProfileLocalAvatarUriV2Key,
-                                                defaultValue = ""
-                                            )
+                                            val hasUpdateAvailable = latestVersionName != BuildConfig.VERSION_NAME || Updater.hasNewerCachedUpdate(this@MainActivity)
+                                            val isIslandActive = (dynamicIslandAutoMode || dynamicIslandEnabled) && !dynamicIslandDismissed
+                                            val showIslandPill = isIslandActive || dynamicIslandEnabled || isPlaybackPlaying
+
                                             if (!isLibraryRoute) {
                                                 Box(
                                                     modifier = Modifier
@@ -1316,95 +1316,85 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 }
                                             }
-                                            // Quick Monochrome Hitam/Putih & Theme Settings Button
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .liquidGlassPill(isSelected = false, shape = CircleShape)
-                                                    .clickable {
-                                                        navController.navigate("settings/appearance/theme") {
-                                                            launchSingleTop = true
-                                                        }
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.contrast),
-                                                    contentDescription = "Tema Monochrome Hitam/Putih",
-                                                    tint = iconTint,
-                                                    modifier = Modifier.size(17.dp)
-                                                )
-                                            }
-                                            val isIslandActive = (dynamicIslandAutoMode || dynamicIslandEnabled) && !dynamicIslandDismissed
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .liquidGlassPill(
-                                                        isSelected = isIslandActive,
-                                                        shape = CircleShape,
-                                                        accentColor = activeGlassAccent
-                                                    )
-                                                    .clickable {
-                                                        if ((dynamicIslandAutoMode || dynamicIslandEnabled) && dynamicIslandDismissed) {
-                                                            onDynamicIslandDismissedChange(false)
-                                                        } else {
-                                                            showDynamicIslandDialog = true
-                                                        }
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.equalizer),
-                                                    contentDescription = "Dynamic Island",
-                                                    tint = if (isIslandActive) {
-                                                        if (isEditorialTopBar) {
-                                                            if (useDarkTheme) Color.Black else Color.White
-                                                        } else {
-                                                            activeGlassAccent
-                                                        }
-                                                    } else {
-                                                        iconTint
-                                                    },
-                                                    modifier = Modifier.size(17.dp)
-                                                )
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .liquidGlassPill(isSelected = false, shape = CircleShape)
-                                                    .clickable {
-                                                        val startDestId = navController.graph.startDestinationId
-                                                        navController.navigate(Screens.Profile.route) {
-                                                            popUpTo(startDestId) {
-                                                                saveState = true
+                                            // Show Dynamic Island shortcut only when active/enabled/playing ("cukup muncul pas dibutuhin")
+                                            if (showIslandPill) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .liquidGlassPill(
+                                                            isSelected = isIslandActive,
+                                                            shape = CircleShape,
+                                                            accentColor = activeGlassAccent
+                                                        )
+                                                        .clickable {
+                                                            if ((dynamicIslandAutoMode || dynamicIslandEnabled) && dynamicIslandDismissed) {
+                                                                onDynamicIslandDismissedChange(false)
+                                                            } else {
+                                                                showDynamicIslandDialog = true
                                                             }
-                                                            launchSingleTop = true
-                                                            restoreState = true
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.equalizer),
+                                                        contentDescription = "Dynamic Island",
+                                                        tint = if (isIslandActive) {
+                                                            if (isEditorialTopBar) {
+                                                                if (useDarkTheme) Color.Black else Color.White
+                                                            } else {
+                                                                activeGlassAccent
+                                                            }
+                                                        } else {
+                                                            iconTint
+                                                        },
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
+                                                }
+                                            }
+                                            // Show Profile shortcut in TopBar only when bottom bar is hidden OR an update badge needs attention
+                                            if (!shouldShowNavigationBar || showRail || hasUpdateAvailable) {
+                                                val (localProfileAvatarUri, _) = rememberPreference(
+                                                    com.nanzbeatles.nanas.constants.ProfileLocalAvatarUriV2Key,
+                                                    defaultValue = ""
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .liquidGlassPill(isSelected = false, shape = CircleShape)
+                                                        .clickable {
+                                                            val startDestId = navController.graph.startDestinationId
+                                                            navController.navigate(Screens.Profile.route) {
+                                                                popUpTo(startDestId) {
+                                                                    saveState = true
+                                                                }
+                                                                launchSingleTop = true
+                                                                restoreState = true
+                                                            }
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    BadgedBox(badge = {
+                                                        if (hasUpdateAvailable) {
+                                                            Badge()
                                                         }
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                BadgedBox(badge = {
-                                                    if (latestVersionName != BuildConfig.VERSION_NAME || Updater.hasNewerCachedUpdate(this@MainActivity)) {
-                                                        Badge()
-                                                    }
-                                                }) {
-                                                    val avatarModel = localProfileAvatarUri.ifBlank { accountImageUrl.orEmpty() }
-                                                    if (avatarModel.isNotBlank()) {
-                                                        AsyncImage(
-                                                            model = avatarModel,
-                                                            contentDescription = stringResource(R.string.account),
-                                                            modifier = Modifier
-                                                                .size(22.dp)
-                                                                .clip(CircleShape)
-                                                        )
-                                                    } else {
-                                                        Icon(
-                                                            painter = painterResource(R.drawable.account),
-                                                            contentDescription = stringResource(R.string.account),
-                                                            tint = iconTint,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
+                                                    }) {
+                                                        val avatarModel = localProfileAvatarUri.ifBlank { accountImageUrl.orEmpty() }
+                                                        if (avatarModel.isNotBlank()) {
+                                                            AsyncImage(
+                                                                model = avatarModel,
+                                                                contentDescription = stringResource(R.string.account),
+                                                                modifier = Modifier
+                                                                    .size(22.dp)
+                                                                    .clip(CircleShape)
+                                                            )
+                                                        } else {
+                                                            Icon(
+                                                                painter = painterResource(R.drawable.account),
+                                                                contentDescription = stringResource(R.string.account),
+                                                                tint = iconTint,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1614,25 +1604,16 @@ class MainActivity : ComponentActivity() {
                                         if (targetIdx != -1 && initialIdx != -1 && targetIdx != initialIdx) {
                                             val direction = if (targetIdx > initialIdx) 1 else -1
                                             slideInHorizontally(
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.82f,
-                                                    stiffness = 430f
-                                                ),
-                                                initialOffsetX = { fullWidth -> (fullWidth * 0.28f * direction).toInt() }
+                                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                                initialOffsetX = { fullWidth -> (fullWidth * 0.14f * direction).toInt() }
                                             ) + fadeIn(
-                                                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
-                                            ) + scaleIn(
-                                                initialScale = 0.965f,
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.82f,
-                                                    stiffness = 430f
-                                                )
+                                                animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing)
                                             )
                                         } else {
                                             slideInHorizontally(
-                                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                                                initialOffsetX = { it / 7 }
-                                            ) + fadeIn(tween(200))
+                                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                                initialOffsetX = { (it * 0.08f).toInt() }
+                                            ) + fadeIn(tween(170, easing = FastOutSlowInEasing))
                                         }
                                     },
                                     exitTransition = {
@@ -1642,25 +1623,16 @@ class MainActivity : ComponentActivity() {
                                         if (targetIdx != -1 && initialIdx != -1 && targetIdx != initialIdx) {
                                             val direction = if (targetIdx > initialIdx) -1 else 1
                                             slideOutHorizontally(
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.84f,
-                                                    stiffness = 430f
-                                                ),
-                                                targetOffsetX = { fullWidth -> (fullWidth * 0.24f * direction).toInt() }
+                                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                                targetOffsetX = { fullWidth -> (fullWidth * 0.10f * direction).toInt() }
                                             ) + fadeOut(
-                                                animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing)
-                                            ) + scaleOut(
-                                                targetScale = 0.965f,
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.84f,
-                                                    stiffness = 430f
-                                                )
+                                                animationSpec = tween(durationMillis = 135, easing = FastOutSlowInEasing)
                                             )
                                         } else {
                                             slideOutHorizontally(
-                                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                                                targetOffsetX = { -it / 8 }
-                                            ) + fadeOut(tween(180))
+                                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                                targetOffsetX = { -(it * 0.05f).toInt() }
+                                            ) + fadeOut(tween(130, easing = FastOutSlowInEasing))
                                         }
                                     },
                                     popEnterTransition = {
@@ -1670,25 +1642,16 @@ class MainActivity : ComponentActivity() {
                                         if (targetIdx != -1 && initialIdx != -1 && targetIdx != initialIdx) {
                                             val direction = if (targetIdx > initialIdx) 1 else -1
                                             slideInHorizontally(
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.82f,
-                                                    stiffness = 430f
-                                                ),
-                                                initialOffsetX = { fullWidth -> (fullWidth * 0.28f * direction).toInt() }
+                                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                                initialOffsetX = { fullWidth -> (fullWidth * 0.14f * direction).toInt() }
                                             ) + fadeIn(
-                                                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
-                                            ) + scaleIn(
-                                                initialScale = 0.965f,
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.82f,
-                                                    stiffness = 430f
-                                                )
+                                                animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing)
                                             )
                                         } else {
                                             slideInHorizontally(
-                                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                                                initialOffsetX = { -it / 7 }
-                                            ) + fadeIn(tween(200))
+                                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                                initialOffsetX = { -(it * 0.06f).toInt() }
+                                            ) + fadeIn(tween(170, easing = FastOutSlowInEasing))
                                         }
                                     },
                                     popExitTransition = {
@@ -1698,25 +1661,16 @@ class MainActivity : ComponentActivity() {
                                         if (targetIdx != -1 && initialIdx != -1 && targetIdx != initialIdx) {
                                             val direction = if (targetIdx > initialIdx) -1 else 1
                                             slideOutHorizontally(
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.84f,
-                                                    stiffness = 430f
-                                                ),
-                                                targetOffsetX = { fullWidth -> (fullWidth * 0.24f * direction).toInt() }
+                                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                                targetOffsetX = { fullWidth -> (fullWidth * 0.10f * direction).toInt() }
                                             ) + fadeOut(
-                                                animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing)
-                                            ) + scaleOut(
-                                                targetScale = 0.965f,
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.84f,
-                                                    stiffness = 430f
-                                                )
+                                                animationSpec = tween(durationMillis = 135, easing = FastOutSlowInEasing)
                                             )
                                         } else {
                                             slideOutHorizontally(
-                                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                                                targetOffsetX = { it / 8 }
-                                            ) + fadeOut(tween(180))
+                                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                                targetOffsetX = { (it * 0.08f).toInt() }
+                                            ) + fadeOut(tween(130, easing = FastOutSlowInEasing))
                                         }
                                     },
                                     modifier = Modifier.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection)
