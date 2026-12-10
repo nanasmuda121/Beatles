@@ -1473,49 +1473,127 @@ object ProfileShareCanvasRenderer {
         size: Float,
         tier: StreakTier,
     ) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        val topY = cy - size * 0.48f
-        val bottomY = cy + size * 0.46f
-        val halfW = size * 0.38f * tier.thicknessScale.coerceIn(0.85f, 1.25f)
+        val left = cx - size * 0.5f
+        val top = cy - size * 0.5f
+        val scale = (0.95f + (tier.thicknessScale - 1.0f) * 0.30f).coerceIn(0.88f, 1.12f)
+        fun fx(nx: Float): Float = cx + (nx - 0.5f) * size * scale
+        fun fy(ny: Float): Float = top + ny * size
 
-        // Outer Flame
+        fun blendArgb(c1: Int, c2: Int, t: Float): Int {
+            val inv = 1f - t
+            val a = (AndroidColor.alpha(c1) * inv + AndroidColor.alpha(c2) * t).toInt().coerceIn(0, 255)
+            val r = (AndroidColor.red(c1) * inv + AndroidColor.red(c2) * t).toInt().coerceIn(0, 255)
+            val g = (AndroidColor.green(c1) * inv + AndroidColor.green(c2) * t).toInt().coerceIn(0, 255)
+            val b = (AndroidColor.blue(c1) * inv + AndroidColor.blue(c2) * t).toInt().coerceIn(0, 255)
+            return AndroidColor.argb(a, r, g, b)
+        }
+
+        val outerArgb = tier.outerColor.toArgb()
+        val midArgb = tier.midColor.toArgb()
+        val coreArgb = tier.coreColor.toArgb()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+        // 1. Sculpted 3-tongue outer flame
         val outerPath = Path().apply {
-            moveTo(cx, topY)
-            cubicTo(cx + halfW * 1.05f, cy - size * 0.14f, cx + halfW * 1.12f, cy + size * 0.25f, cx, bottomY)
-            cubicTo(cx - halfW * 1.12f, cy + size * 0.25f, cx - halfW * 1.05f, cy - size * 0.14f, cx, topY)
+            moveTo(fx(0.50f), fy(0.91f))
+            cubicTo(fx(0.27f), fy(0.91f), fx(0.15f), fy(0.77f), fx(0.15f), fy(0.59f))
+            cubicTo(fx(0.15f), fy(0.43f), fx(0.19f), fy(0.32f), fx(0.26f), fy(0.25f))
+            cubicTo(fx(0.29f), fy(0.31f), fx(0.31f), fy(0.36f), fx(0.34f), fy(0.36f))
+            cubicTo(fx(0.36f), fy(0.20f), fx(0.42f), fy(0.12f), fx(0.50f), fy(0.08f))
+            cubicTo(fx(0.58f), fy(0.16f), fx(0.60f), fy(0.28f), fx(0.64f), fy(0.37f))
+            cubicTo(fx(0.68f), fy(0.34f), fx(0.71f), fy(0.27f), fx(0.75f), fy(0.23f))
+            cubicTo(fx(0.83f), fy(0.35f), fx(0.85f), fy(0.47f), fx(0.85f), fy(0.59f))
+            cubicTo(fx(0.85f), fy(0.77f), fx(0.73f), fy(0.91f), fx(0.50f), fy(0.91f))
             close()
         }
         paint.shader = LinearGradient(
-            cx, topY, cx, bottomY,
-            tier.midColor.toArgb(),
-            tier.outerColor.toArgb(),
+            cx, fy(0.08f), cx, fy(0.91f),
+            intArrayOf(
+                blendArgb(midArgb, coreArgb, 0.22f),
+                midArgb,
+                outerArgb,
+                blendArgb(outerArgb, AndroidColor.BLACK, 0.14f)
+            ),
+            floatArrayOf(0f, 0.38f, 0.78f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawPath(outerPath, paint)
+        paint.shader = null
 
-        // Inner Core Flame
-        val corePath = Path().apply {
-            moveTo(cx, topY + size * 0.22f)
-            cubicTo(cx + halfW * 0.56f, cy + size * 0.02f, cx + halfW * 0.60f, cy + size * 0.28f, cx, bottomY - size * 0.06f)
-            cubicTo(cx - halfW * 0.60f, cy + size * 0.28f, cx - halfW * 0.56f, cy + size * 0.02f, cx, topY + size * 0.22f)
+        // 2. Crisp dark outer rim
+        paint.style = Paint.Style.STROKE
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.strokeWidth = (size * 0.022f).coerceAtLeast(1.4f)
+        val rimBase = blendArgb(outerArgb, AndroidColor.BLACK, 0.22f)
+        paint.color = AndroidColor.argb(if (tier == StreakTier.UNLIT) 108 else 82, AndroidColor.red(rimBase), AndroidColor.green(rimBase), AndroidColor.blue(rimBase))
+        canvas.drawPath(outerPath, paint)
+
+        // 3. Nested 2-tongue warm mid flame
+        paint.style = Paint.Style.FILL
+        val midPath = Path().apply {
+            moveTo(fx(0.50f), fy(0.85f))
+            cubicTo(fx(0.34f), fy(0.85f), fx(0.25f), fy(0.75f), fx(0.25f), fy(0.61f))
+            cubicTo(fx(0.25f), fy(0.46f), fx(0.37f), fy(0.34f), fx(0.49f), fy(0.24f))
+            cubicTo(fx(0.54f), fy(0.34f), fx(0.57f), fy(0.42f), fx(0.59f), fy(0.48f))
+            cubicTo(fx(0.63f), fy(0.46f), fx(0.67f), fy(0.43f), fx(0.69f), fy(0.41f))
+            cubicTo(fx(0.73f), fy(0.50f), fx(0.75f), fy(0.55f), fx(0.75f), fy(0.61f))
+            cubicTo(fx(0.75f), fy(0.75f), fx(0.66f), fy(0.85f), fx(0.50f), fy(0.85f))
             close()
         }
         paint.shader = LinearGradient(
-            cx, topY + size * 0.22f, cx, bottomY,
-            tier.coreColor.toArgb(),
-            tier.midColor.toArgb(),
+            cx, fy(0.24f), cx, fy(0.85f),
+            blendArgb(coreArgb, midArgb, 0.28f),
+            blendArgb(midArgb, outerArgb, 0.22f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(midPath, paint)
+
+        // 4. Radiant hot inner core teardrop
+        val corePath = Path().apply {
+            moveTo(fx(0.50f), fy(0.82f))
+            cubicTo(fx(0.40f), fy(0.82f), fx(0.35f), fy(0.74f), fx(0.35f), fy(0.64f))
+            cubicTo(fx(0.35f), fy(0.55f), fx(0.42f), fy(0.47f), fx(0.50f), fy(0.41f))
+            cubicTo(fx(0.57f), fy(0.47f), fx(0.63f), fy(0.55f), fx(0.63f), fy(0.64f))
+            cubicTo(fx(0.63f), fy(0.74f), fx(0.59f), fy(0.82f), fx(0.50f), fy(0.82f))
+            close()
+        }
+        paint.shader = RadialGradient(
+            cx, fy(0.65f), size * 0.24f,
+            intArrayOf(
+                AndroidColor.argb(if (tier == StreakTier.UNLIT) 122 else 242, 255, 255, 255),
+                AndroidColor.argb(230, AndroidColor.red(coreArgb), AndroidColor.green(coreArgb), AndroidColor.blue(coreArgb)),
+                AndroidColor.argb(0, AndroidColor.red(midArgb), AndroidColor.green(midArgb), AndroidColor.blue(midArgb)),
+            ),
+            floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawPath(corePath, paint)
         paint.shader = null
 
-        // Rising embers if lit
+        // 5. Sleek glossy crescent specular highlight + rising embers
+        val sheenPath = Path().apply {
+            moveTo(fx(0.245f), fy(0.50f))
+            cubicTo(fx(0.215f), fy(0.60f), fx(0.230f), fy(0.71f), fx(0.320f), fy(0.785f))
+        }
+        paint.style = Paint.Style.STROKE
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = (size * 0.036f).coerceAtLeast(1.8f)
+        paint.shader = LinearGradient(
+            left, fy(0.50f), left, fy(0.785f),
+            AndroidColor.argb(if (tier == StreakTier.UNLIT) 64 else 148, 255, 255, 255),
+            AndroidColor.TRANSPARENT,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(sheenPath, paint)
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+
         if (tier != StreakTier.UNLIT) {
-            paint.color = tier.coreColor.toArgb()
-            canvas.drawCircle(cx - halfW * 0.45f, topY + size * 0.12f, 3.8f, paint)
-            paint.color = tier.midColor.toArgb()
-            canvas.drawCircle(cx + halfW * 0.42f, topY + size * 0.05f, 3.2f, paint)
-            canvas.drawCircle(cx + halfW * 0.15f, topY - size * 0.06f, 2.8f, paint)
+            paint.color = coreArgb
+            canvas.drawCircle(fx(0.32f), fy(0.14f), (size * 0.028f).coerceAtLeast(2f), paint)
+            paint.color = midArgb
+            canvas.drawCircle(fx(0.70f), fy(0.12f), (size * 0.025f).coerceAtLeast(1.8f), paint)
+            canvas.drawCircle(fx(0.60f), fy(0.05f), (size * 0.022f).coerceAtLeast(1.6f), paint)
         }
     }
 

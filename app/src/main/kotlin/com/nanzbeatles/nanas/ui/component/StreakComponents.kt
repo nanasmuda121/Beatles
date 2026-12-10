@@ -65,8 +65,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -238,21 +240,28 @@ fun StreakFlameIcon(
         else -> 0.45f
     }
 
+    val auraPath = remember { Path() }
+    val outerPath = remember { Path() }
+    val midPath = remember { Path() }
+    val corePath = remember { Path() }
+    val sheenPath = remember { Path() }
+
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
         val cx = w * 0.5f
-        val cy = h * 0.54f
+        val cy = h * 0.56f
         val widthFactor = animThicknessScale
+        val bodyScaleX = (0.95f + (widthFactor - 1.0f) * 0.35f).coerceIn(0.88f, 1.15f)
 
-        // Pulsing colorful aura glow behind the flame (well-bounded within icon)
-        val glowRadius = (w * (0.42f * glowPulse + 0.12f * surgeWave) * (1.0f + (widthFactor - 1.0f) * 0.20f)).coerceAtMost(w * 0.60f)
-        val activeGlowAlpha = ((tierGlowIntensity * glowPulse) + 0.30f * surgeWave).coerceIn(0.08f, 0.92f)
+        // Bounded soft backdrop aura behind the flame belly
+        val glowRadius = (w * (0.38f * glowPulse + 0.08f * surgeWave)).coerceAtMost(w * 0.49f)
+        val activeGlowAlpha = ((tierGlowIntensity * 0.72f * glowPulse) + 0.24f * surgeWave).coerceIn(0.06f, 0.85f)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
                     animGlowColor.copy(alpha = activeGlowAlpha),
-                    animOuterColor.copy(alpha = (activeGlowAlpha * 0.45f).coerceAtMost(0.68f)),
+                    animOuterColor.copy(alpha = (activeGlowAlpha * 0.38f).coerceAtMost(0.55f)),
                     Color.Transparent
                 ),
                 center = Offset(cx, cy),
@@ -262,37 +271,34 @@ fun StreakFlameIcon(
             center = Offset(cx, cy)
         )
 
-        // Continuous rising ember particles ("partikel kecil naik" & "efek ember")
-        if (!flame.isUnlit && animated) {
+        // Delicate rising ember sparks on medium/large icons (kept clean & uncluttered on 24dp–32dp badges)
+        if (!flame.isUnlit && animated && size >= 36.dp) {
             val emberCount = when {
-                flame.minLevel >= 100 -> 12
-                flame.minLevel >= 30 -> 9
-                flame.minLevel >= 7 -> 7
-                else -> 5
+                size >= 84.dp && flame.minLevel >= 100 -> 10
+                size >= 84.dp && flame.minLevel >= 30 -> 8
+                size >= 84.dp -> 6
+                else -> 4
             }
             for (i in 0 until emberCount) {
                 val offsetSeed = i.toFloat() / emberCount.toFloat()
                 val p = (emberPhase + offsetSeed) % 1f
-                // Embers start around mid-flame (y = 0.72h) and float up nicely within flame body
-                val emberY = h * (0.72f - p * 0.58f)
-                val horizontalSpread = sin((p * 2.2f + i * 1.3f) * PI.toFloat()) * w * 0.14f * widthFactor
-                val baseSpread = ((i % 5) - 2) * w * 0.055f * (1f - p * 0.4f)
-                val emberX = cx + baseSpread + horizontalSpread
-                val emberAlpha = (sin(p * PI).toFloat() * (0.55f + 0.35f * tierGlowIntensity)).coerceIn(0f, 0.95f)
-                val emberRadius = (w * (0.034f - 0.020f * p) * widthFactor).coerceAtLeast(0.8f)
+                val emberY = h * (0.72f - p * 0.62f)
+                val horizontalSpread = sin((p * 2.1f + i * 1.4f) * PI.toFloat()) * w * 0.12f * bodyScaleX
+                val baseSpread = ((i % 5) - 2) * w * 0.065f * (1f - p * 0.35f)
+                val emberX = (cx + baseSpread + horizontalSpread).coerceIn(w * 0.10f, w * 0.90f)
+                val emberAlpha = (sin(p * PI).toFloat() * (0.50f + 0.32f * tierGlowIntensity)).coerceIn(0f, 0.90f)
+                val emberRadius = (w * (0.026f - 0.014f * p)).coerceAtLeast(0.8f)
                 val emberColor = when (i % 3) {
                     0 -> animCoreColor
                     1 -> animMidColor
                     else -> animOuterColor
                 }
 
-                // Soft outer ember halo
                 drawCircle(
-                    color = animGlowColor.copy(alpha = emberAlpha * 0.42f),
-                    radius = emberRadius * 2.1f,
+                    color = animGlowColor.copy(alpha = emberAlpha * 0.36f),
+                    radius = emberRadius * 2.0f,
                     center = Offset(emberX, emberY)
                 )
-                // Bright ember core
                 drawCircle(
                     color = emberColor.copy(alpha = emberAlpha),
                     radius = emberRadius,
@@ -325,7 +331,7 @@ fun StreakFlameIcon(
                 )
             }
 
-            val sparkCount = 16
+            val sparkCount = 14
             for (i in 0 until sparkCount) {
                 val seed = i.toFloat() / sparkCount.toFloat()
                 val angle = (seed * 2f * PI + bp * 2.4f * (if (i % 2 == 0) 1f else -1f)).toFloat()
@@ -333,7 +339,7 @@ fun StreakFlameIcon(
                 val riseOffset = h * (0.24f * bp * (0.4f + 0.4f * ((i % 4) / 3f)))
                 val sx = (cx + cos(angle) * radialDist * 0.75f).coerceIn(w * 0.04f, w * 0.96f)
                 val sy = ((cy + h * 0.08f) + sin(angle) * radialDist * 0.35f - riseOffset).coerceIn(h * 0.04f, h * 0.96f)
-                val sparkRadius = w * (0.042f * (1f - bp * 0.7f)) * (if (i % 3 == 0) 1.25f else 0.85f)
+                val sparkRadius = w * (0.040f * (1f - bp * 0.7f)) * (if (i % 3 == 0) 1.25f else 0.85f)
                 val sparkColor = when (i % 3) {
                     0 -> animCoreColor
                     1 -> animMidColor
@@ -347,156 +353,185 @@ fun StreakFlameIcon(
             }
         }
 
-        val scaleSurgeX = 1f + surgeWave * 0.28f
+        val scaleSurgeX = 1f + surgeWave * 0.24f
         val scaleSurgeY = 1f + surgeWave * 0.12f
-        val flameHeightScale = (1.0f + (widthFactor - 1.0f) * 0.15f) * (1.0f + (flicker - 1.0f) * 0.45f) * scaleSurgeY
+        val flameScaleX = bodyScaleX * (1.0f + (flicker - 1.0f) * 0.42f) * scaleSurgeX
+        val flameScaleY = (1.0f + (widthFactor - 1.0f) * 0.08f) * (1.0f + (flicker - 1.0f) * 0.55f) * scaleSurgeY
+        val deepOuterColor = lerp(animOuterColor, Color.Black, 0.14f)
+        val upperOuterTint = lerp(animMidColor, animCoreColor, 0.22f)
 
         withTransform({
             scale(
-                scaleX = widthFactor * (1.0f + (flicker - 1.0f) * 0.65f) * scaleSurgeX,
-                scaleY = flameHeightScale,
+                scaleX = flameScaleX,
+                scaleY = flameScaleY,
                 pivot = Offset(cx, h * 0.86f)
             )
-            rotate(degrees = sway + burstWobble, pivot = Offset(cx, h * 0.84f))
+            rotate(degrees = sway * 0.78f + burstWobble, pivot = Offset(cx, h * 0.84f))
         }) {
+            // 1. Evolved Tier Thick Outer Aura matching the sculpted 3-tongue silhouette
             if (animThickAuraAlpha > 0.01f) {
-                val thickAuraPath = Path().apply {
-                    moveTo(cx, h * 0.06f)
-                    cubicTo(
-                        w * 0.88f, h * 0.26f,
-                        w * 0.94f, h * 0.64f,
-                        cx, h * 0.91f
-                    )
-                    cubicTo(
-                        w * 0.06f, h * 0.64f,
-                        w * 0.12f, h * 0.26f,
-                        cx, h * 0.06f
-                    )
-                    close()
-                }
+                populateSculptedFlameOuterPath(
+                    path = auraPath,
+                    w = w,
+                    h = h,
+                    scaleX = 1.09f,
+                    scaleY = 1.045f,
+                    anchorX = cx,
+                    anchorY = h * 0.62f,
+                )
                 drawPath(
-                    path = thickAuraPath,
+                    path = auraPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            animMidColor.copy(alpha = 0.52f * animThickAuraAlpha),
-                            animOuterColor.copy(alpha = 0.88f * animThickAuraAlpha),
-                            animOuterColor.copy(alpha = 0.95f * animThickAuraAlpha)
+                            animMidColor.copy(alpha = 0.42f * animThickAuraAlpha),
+                            animOuterColor.copy(alpha = 0.52f * animThickAuraAlpha),
+                            animOuterColor.copy(alpha = 0.28f * animThickAuraAlpha),
                         ),
-                        startY = h * 0.06f,
-                        endY = h * 0.91f
+                        startY = h * 0.05f,
+                        endY = h * 0.94f
                     )
                 )
                 drawPath(
-                    path = thickAuraPath,
-                    color = animCoreColor.copy(alpha = 0.36f * animThickAuraAlpha),
-                    style = Stroke(width = w * 0.042f, cap = StrokeCap.Round)
+                    path = auraPath,
+                    color = animGlowColor.copy(alpha = 0.34f * animThickAuraAlpha),
+                    style = Stroke(width = (w * 0.028f).coerceAtLeast(1f), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
 
-            val mainFlamePath = Path().apply {
-                moveTo(cx + w * 0.02f, h * 0.10f)
-                cubicTo(
-                    w * 0.78f, h * 0.30f,
-                    w * 0.86f, h * 0.62f,
-                    cx, h * 0.89f
+            // 2. Crisp Modern 3-Tongue Glossy Outer Silhouette with rounded belly
+            populateSculptedFlameOuterPath(
+                path = outerPath,
+                w = w,
+                h = h,
+            )
+            drawPath(
+                path = outerPath,
+                brush = Brush.verticalGradient(
+                    0.00f to upperOuterTint,
+                    0.38f to animMidColor,
+                    0.78f to animOuterColor,
+                    1.00f to deepOuterColor,
+                    startY = h * 0.08f,
+                    endY = h * 0.91f
                 )
-                cubicTo(
-                    w * 0.14f, h * 0.62f,
-                    w * 0.22f, h * 0.26f,
-                    cx + w * 0.02f, h * 0.10f
-                )
+            )
+            // Subtle crisp silhouette contour for punchy separation on both light and dark surfaces
+            drawPath(
+                path = outerPath,
+                color = lerp(animOuterColor, Color.Black, 0.22f).copy(alpha = if (flame.isUnlit) 0.42f else 0.32f),
+                style = Stroke(width = (w * 0.022f).coerceAtLeast(0.9f), join = StrokeJoin.Round)
+            )
+
+            // 3. Sculpted 2-Tongue Warm Mid-Flame Ribbon
+            midPath.reset()
+            midPath.apply {
+                moveTo(w * 0.50f, h * 0.85f)
+                cubicTo(w * 0.34f, h * 0.85f, w * 0.25f, h * 0.75f, w * 0.25f, h * 0.61f)
+                cubicTo(w * 0.25f, h * 0.46f, w * 0.37f, h * 0.34f, w * 0.49f, h * 0.24f)
+                cubicTo(w * 0.54f, h * 0.34f, w * 0.57f, h * 0.42f, w * 0.59f, h * 0.48f)
+                cubicTo(w * 0.63f, h * 0.46f, w * 0.67f, h * 0.43f, w * 0.69f, h * 0.41f)
+                cubicTo(w * 0.73f, h * 0.50f, w * 0.75f, h * 0.55f, w * 0.75f, h * 0.61f)
+                cubicTo(w * 0.75f, h * 0.75f, w * 0.66f, h * 0.85f, w * 0.50f, h * 0.85f)
                 close()
             }
-
             drawPath(
-                path = mainFlamePath,
+                path = midPath,
                 brush = Brush.verticalGradient(
-                    colors = listOf(
-                        animCoreColor,
-                        animMidColor,
-                        animOuterColor,
-                    ),
-                    startY = h * 0.10f,
-                    endY = h * 0.89f
+                    0.00f to lerp(animCoreColor, animMidColor, 0.28f),
+                    0.55f to animCoreColor.copy(alpha = 0.88f),
+                    1.00f to lerp(animMidColor, animOuterColor, 0.25f),
+                    startY = h * 0.24f,
+                    endY = h * 0.85f
                 )
             )
 
-            val rightTonguePath = Path().apply {
-                moveTo(w * 0.64f, h * 0.42f)
-                cubicTo(
-                    w * 0.72f, h * 0.30f,
-                    w * 0.79f, h * 0.24f,
-                    w * 0.75f, h * 0.19f
-                )
-                cubicTo(
-                    w * 0.85f, h * 0.32f,
-                    w * 0.84f, h * 0.56f,
-                    w * 0.66f, h * 0.74f
-                )
+            // 4. Radiant Hot Inner Core Heart
+            corePath.reset()
+            corePath.apply {
+                moveTo(w * 0.50f, h * 0.82f)
+                cubicTo(w * 0.40f, h * 0.82f, w * 0.35f, h * 0.74f, w * 0.35f, h * 0.64f)
+                cubicTo(w * 0.35f, h * 0.55f, w * 0.42f, h * 0.47f, w * 0.50f, h * 0.41f)
+                cubicTo(w * 0.57f, h * 0.47f, w * 0.63f, h * 0.55f, w * 0.63f, h * 0.64f)
+                cubicTo(w * 0.63f, h * 0.74f, w * 0.59f, h * 0.82f, w * 0.50f, h * 0.82f)
                 close()
             }
             drawPath(
-                path = rightTonguePath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        animCoreColor.copy(alpha = 0.92f),
-                        animMidColor,
-                        animOuterColor,
-                    ),
-                    startY = h * 0.19f,
-                    endY = h * 0.74f
-                )
-            )
-
-            val innerCorePath = Path().apply {
-                moveTo(cx, h * 0.34f)
-                cubicTo(
-                    w * 0.67f, h * 0.48f,
-                    w * 0.69f, h * 0.72f,
-                    cx, h * 0.86f
-                )
-                cubicTo(
-                    w * 0.31f, h * 0.72f,
-                    w * 0.33f, h * 0.48f,
-                    cx, h * 0.34f
-                )
-                close()
-            }
-            drawPath(
-                path = innerCorePath,
+                path = corePath,
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = (if (flame.isUnlit) 0.45f else 0.92f + 0.08f * surgeWave).coerceAtMost(1f)),
-                        animCoreColor.copy(alpha = 0.90f),
+                        Color.White.copy(alpha = (if (flame.isUnlit) 0.48f else 0.94f + 0.06f * surgeWave).coerceAtMost(1f)),
+                        animCoreColor.copy(alpha = 0.92f),
                         animMidColor.copy(alpha = 0.0f)
                     ),
-                    center = Offset(cx, h * 0.68f),
-                    radius = w * (0.28f + 0.10f * surgeWave)
+                    center = Offset(cx, h * 0.65f),
+                    radius = w * (0.24f + 0.08f * surgeWave)
                 )
             )
 
-            val highlightPath = Path().apply {
-                moveTo(w * 0.32f, h * 0.42f)
+            // 5. Sleek Glossy Crescent Specular Highlight on left belly
+            sheenPath.reset()
+            sheenPath.apply {
+                moveTo(w * 0.245f, h * 0.50f)
                 cubicTo(
-                    w * 0.26f, h * 0.54f,
-                    w * 0.29f, h * 0.69f,
-                    w * 0.38f, h * 0.77f
+                    w * 0.215f, h * 0.60f,
+                    w * 0.230f, h * 0.71f,
+                    w * 0.320f, h * 0.785f
                 )
             }
             drawPath(
-                path = highlightPath,
+                path = sheenPath,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (flame.isUnlit) 0.25f else 0.65f),
+                        Color.White.copy(alpha = if (flame.isUnlit) 0.24f else 0.58f),
                         Color.Transparent
                     ),
-                    startY = h * 0.42f,
-                    endY = h * 0.77f
+                    startY = h * 0.50f,
+                    endY = h * 0.785f
                 ),
-                style = Stroke(width = w * 0.045f, cap = StrokeCap.Round)
+                style = Stroke(width = (w * 0.036f).coerceAtLeast(1.1f), cap = StrokeCap.Round)
             )
+
+            if (size >= 40.dp) {
+                drawCircle(
+                    color = Color.White.copy(alpha = if (flame.isUnlit) 0.22f else 0.55f),
+                    radius = (w * 0.022f).coerceAtLeast(1f),
+                    center = Offset(w * 0.270f, h * 0.415f)
+                )
+            }
         }
     }
+}
+
+private fun populateSculptedFlameOuterPath(
+    path: Path,
+    w: Float,
+    h: Float,
+    scaleX: Float = 1f,
+    scaleY: Float = 1f,
+    anchorX: Float = w * 0.5f,
+    anchorY: Float = h * 0.5f,
+) {
+    fun px(nx: Float): Float = anchorX + (nx * w - anchorX) * scaleX
+    fun py(ny: Float): Float = anchorY + (ny * h - anchorY) * scaleY
+
+    path.reset()
+    path.moveTo(px(0.50f), py(0.91f))
+    // Bottom bowl -> left belly
+    path.cubicTo(px(0.27f), py(0.91f), px(0.15f), py(0.77f), px(0.15f), py(0.59f))
+    // Left belly -> plump curved left tongue tip
+    path.cubicTo(px(0.15f), py(0.43f), px(0.19f), py(0.32f), px(0.26f), py(0.25f))
+    // Left tip -> left U-valley notch
+    path.cubicTo(px(0.29f), py(0.31f), px(0.31f), py(0.36f), px(0.34f), py(0.36f))
+    // Main central flame crown sweeping up cleanly
+    path.cubicTo(px(0.36f), py(0.20f), px(0.42f), py(0.12f), px(0.50f), py(0.08f))
+    // Main crown -> right U-valley notch
+    path.cubicTo(px(0.58f), py(0.16f), px(0.60f), py(0.28f), px(0.64f), py(0.37f))
+    // Right valley -> curved right flame tongue tip
+    path.cubicTo(px(0.68f), py(0.34f), px(0.71f), py(0.27f), px(0.75f), py(0.23f))
+    // Right tongue -> plump right belly -> bottom bowl
+    path.cubicTo(px(0.83f), py(0.35f), px(0.85f), py(0.47f), px(0.85f), py(0.59f))
+    path.cubicTo(px(0.85f), py(0.77f), px(0.73f), py(0.91f), px(0.50f), py(0.91f))
+    path.close()
 }
 
 /**
