@@ -14,6 +14,88 @@ enum class AppExperienceMode {
     }
 }
 
+enum class StoryServer(
+    val id: String,
+    val label: String,
+    val tag: String? = null,
+    val isAntiBotBlocked: Boolean = false,
+    val refererOrigin: String = "",
+) {
+    SERVER_1(
+        id = "SERVER_1",
+        label = "Server 1",
+        tag = null,
+        isAntiBotBlocked = false,
+        refererOrigin = "https://m.webtoons.com/",
+    ),
+    SERVER_2(
+        id = "SERVER_2",
+        label = "Server 2",
+        tag = null,
+        isAntiBotBlocked = false,
+        refererOrigin = "https://komiku.org/",
+    ),
+    SERVER_3(
+        id = "SERVER_3",
+        label = "Server 3",
+        tag = "Classic Comic",
+        isAntiBotBlocked = true,
+        refererOrigin = "https://batcave.biz/",
+    ),
+    SERVER_4(
+        id = "SERVER_4",
+        label = "Server 4",
+        tag = null,
+        isAntiBotBlocked = false,
+        refererOrigin = "https://komiknesia.web.id/",
+    );
+
+    val displayName: String
+        get() = if (!tag.isNullOrBlank()) "$label • $tag" else label
+
+    companion object {
+        fun fromId(raw: String?): StoryServer =
+            entries.firstOrNull {
+                it.id.equals(raw, ignoreCase = true) ||
+                    it.name.equals(raw, ignoreCase = true)
+            } ?: SERVER_1
+    }
+}
+
+fun stableStoryId(server: StoryServer, urlOrSlug: String): Long {
+    var hash = -3750763034362895579L
+    val key = "${server.id}|${urlOrSlug.trim().trimEnd('/').lowercase(java.util.Locale.ROOT)}"
+    for (ch in key) {
+        hash = (hash xor ch.code.toLong()) * 1099511628211L
+    }
+    val positive = hash and 0x7FFFFFFFFFFFFFFFL
+    return if (positive <= 0L) 1L else positive
+}
+
+fun storyIdentityKey(server: StoryServer, titleNo: Long, canonicalUrl: String): String {
+    val cleanUrl = canonicalUrl.trim().trimEnd('/').lowercase(java.util.Locale.ROOT)
+    return if (server == StoryServer.SERVER_1 || cleanUrl.isBlank()) {
+        "${server.id}:$titleNo"
+    } else {
+        "${server.id}:$cleanUrl"
+    }
+}
+
+fun offlineEpisodeKey(
+    server: StoryServer,
+    titleNo: Long,
+    canonicalUrl: String,
+    episodeNo: Int,
+    viewerUrl: String,
+): String {
+    val cleanViewer = viewerUrl.trim().trimEnd('/').lowercase(java.util.Locale.ROOT)
+    return if (server == StoryServer.SERVER_1 || cleanViewer.isBlank()) {
+        "${storyIdentityKey(server, titleNo, canonicalUrl)}#ep:$episodeNo"
+    } else {
+        "${server.id}:$cleanViewer"
+    }
+}
+
 enum class WebtoonType(val apiValue: String) {
     ORIGINALS("WEBTOON"),
     CANVAS("CHALLENGE");
@@ -144,19 +226,27 @@ data class WebtoonSummary(
     val titleUrl: String = "",
     val rankInfo: WebtoonRankInfo? = null,
     val totalEpisodes: Int = 0,
+    val server: StoryServer = StoryServer.SERVER_1,
+    val comicTypeLabel: String = "",
+    val latestChapterLabel: String = "",
 ) {
     val isUp: Boolean
         get() = badges.any { it.contains("NEW_EPISODE", true) || it.equals("UP", true) }
 
     val isNew: Boolean
         get() = badges.any { it.contains("NEW_SERIES", true) || it.contains("BARU", true) }
+
+    val identityKey: String
+        get() = storyIdentityKey(server, titleNo, titleUrl)
 }
 
 data class WebtoonHomeFeed(
+    val server: StoryServer = StoryServer.SERVER_1,
     val trendingPicks: List<WebtoonSummary> = emptyList(),
     val todayOriginals: List<WebtoonSummary> = emptyList(),
     val newReleases: List<WebtoonSummary> = emptyList(),
     val canvasSpotlights: List<WebtoonSummary> = emptyList(),
+    val hotUpdates: List<WebtoonSummary> = emptyList(),
 )
 
 data class WebtoonAuthor(
@@ -188,6 +278,10 @@ data class WebtoonDetail(
     val canonicalUrl: String,
     val relatedTitles: List<WebtoonSummary> = emptyList(),
     val creatorOtherTitles: List<WebtoonSummary> = emptyList(),
+    val server: StoryServer = StoryServer.SERVER_1,
+    val episodes: List<WebtoonEpisode> = emptyList(),
+    val comicStatus: String = "",
+    val comicFormat: String = "",
 )
 
 data class WebtoonEpisode(
@@ -198,6 +292,7 @@ data class WebtoonEpisode(
     val publishedMillis: Long = 0L,
     val isNew: Boolean = false,
     val hasBgm: Boolean = false,
+    val episodeLabel: String = "",
 )
 
 data class WebtoonEpisodesPage(
@@ -231,6 +326,8 @@ data class WebtoonEpisodeViewerData(
     val nextEpisodeViewerUrl: String? = null,
     val canonicalTitleUrl: String = "",
     val creatorNote: String? = null,
+    val server: StoryServer = StoryServer.SERVER_1,
+    val isOffline: Boolean = false,
 )
 
 data class WebtoonSearchResult(
@@ -239,6 +336,7 @@ data class WebtoonSearchResult(
     val originalsTotal: Int = 0,
     val canvas: List<WebtoonSummary> = emptyList(),
     val canvasTotal: Int = 0,
+    val server: StoryServer = StoryServer.SERVER_1,
 )
 
 data class WebtoonBookmarkEntry(
@@ -250,7 +348,11 @@ data class WebtoonBookmarkEntry(
     val authorName: String,
     val canonicalUrl: String,
     val savedAtMillis: Long = System.currentTimeMillis(),
-)
+    val server: StoryServer = StoryServer.SERVER_1,
+) {
+    val identityKey: String
+        get() = storyIdentityKey(server, titleNo, canonicalUrl)
+}
 
 data class WebtoonReadProgress(
     val titleNo: Long,
@@ -264,4 +366,111 @@ data class WebtoonReadProgress(
     val lastViewerUrl: String,
     val readEpisodeNos: Set<Int> = setOf(lastEpisodeNo),
     val updatedAtMillis: Long = System.currentTimeMillis(),
+    val server: StoryServer = StoryServer.SERVER_1,
+    val readViewerUrls: Set<String> = if (lastViewerUrl.isNotBlank()) setOf(lastViewerUrl) else emptySet(),
+) {
+    val identityKey: String
+        get() = storyIdentityKey(server, titleNo, canonicalUrl)
+}
+
+enum class StoryReadingDirection(val labelId: String, val subtitleId: String) {
+    VERTICAL_SCROLL("Gulir Vertikal", "Scroll halus tanpa putus"),
+    HORIZONTAL_LTR("Kiri ke Kanan", "Geser halaman seperti komik barat/web"),
+    HORIZONTAL_RTL("Kanan ke Kiri (Manga)", "Balik halaman kanan ke kiri"),
+}
+
+enum class StoryReaderBackground(val labelId: String, val argbLong: Long, val isDark: Boolean) {
+    AMOLED_BLACK("Hitam AMOLED", 0xFF000000L, true),
+    DARK_GRAY("Abu Gelap", 0xFF14171FL, true),
+    SEPIA("Sepia Hangat", 0xFFF3E8D0L, false),
+    PAPER_WHITE("Putih Bersih", 0xFFFAFAFAL, false),
+}
+
+enum class StoryReaderWidthMode(val labelId: String) {
+    FIT_WIDTH("Penuh Lebar"),
+    COMFORTABLE_PADDING("Margin Nyaman"),
+    COMPACT_CENTER("Terpusat 85%"),
+}
+
+enum class StoryAutoScrollSpeed(val labelId: String, val pixelsPerSecond: Float) {
+    SLOW("Pelan", 55f),
+    MEDIUM("Sedang", 115f),
+    FAST("Cepat", 195f),
+}
+
+data class StoryReaderSettings(
+    val readingDirection: StoryReadingDirection = StoryReadingDirection.VERTICAL_SCROLL,
+    val background: StoryReaderBackground = StoryReaderBackground.AMOLED_BLACK,
+    val widthMode: StoryReaderWidthMode = StoryReaderWidthMode.FIT_WIDTH,
+    val dimOverlayPercent: Float = 0f,
+    val autoScrollEnabled: Boolean = false,
+    val autoScrollSpeed: StoryAutoScrollSpeed = StoryAutoScrollSpeed.MEDIUM,
+    val tapEdgeToTurn: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    val showProgressBar: Boolean = true,
+    val autoHideHudOnScroll: Boolean = true,
+    val preloadAdjacentEpisodes: Boolean = true,
+    val defaultServer: StoryServer = StoryServer.SERVER_1,
 )
+
+data class StoryPlaylistItem(
+    val server: StoryServer = StoryServer.SERVER_1,
+    val titleNo: Long,
+    val title: String,
+    val type: WebtoonType = WebtoonType.ORIGINALS,
+    val genre: String = "",
+    val posterUrl: String = "",
+    val authorName: String = "",
+    val canonicalUrl: String = "",
+    val addedAtMillis: Long = System.currentTimeMillis(),
+) {
+    val identityKey: String
+        get() = storyIdentityKey(server, titleNo, canonicalUrl)
+}
+
+data class StoryPlaylist(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val items: List<StoryPlaylistItem> = emptyList(),
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+)
+
+data class OfflineEpisodeRecord(
+    val server: StoryServer,
+    val titleNo: Long,
+    val comicTitle: String,
+    val comicType: WebtoonType,
+    val comicGenre: String,
+    val comicPosterUrl: String,
+    val canonicalTitleUrl: String,
+    val episodeNo: Int,
+    val episodeTitle: String,
+    val viewerUrl: String,
+    val localImagePaths: List<String>,
+    val totalBytes: Long,
+    val downloadedAtMillis: Long = System.currentTimeMillis(),
+    val prevEpisodeNo: Int? = null,
+    val prevEpisodeViewerUrl: String? = null,
+    val nextEpisodeNo: Int? = null,
+    val nextEpisodeViewerUrl: String? = null,
+) {
+    val episodeKey: String
+        get() = offlineEpisodeKey(server, titleNo, canonicalTitleUrl, episodeNo, viewerUrl)
+}
+
+data class OfflineComicGroup(
+    val server: StoryServer,
+    val titleNo: Long,
+    val title: String,
+    val type: WebtoonType,
+    val genre: String,
+    val posterUrl: String,
+    val canonicalUrl: String,
+    val episodes: List<OfflineEpisodeRecord>,
+    val totalBytes: Long,
+) {
+    val identityKey: String
+        get() = storyIdentityKey(server, titleNo, canonicalUrl)
+}

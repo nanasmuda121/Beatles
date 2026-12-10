@@ -36,11 +36,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.ui.res.painterResource
-import com.nanzbeatles.nanas.R
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +69,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,12 +80,16 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
+import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.ui.theme.onColorFor
 import com.nanzbeatles.nanas.utils.AppLocaleManager
+import com.nanzbeatles.nanas.webtoon.StoryServer
 import com.nanzbeatles.nanas.webtoon.StoryDetailViewModel
 import com.nanzbeatles.nanas.webtoon.WebtoonEpisode
 import com.nanzbeatles.nanas.webtoon.WebtoonParser
 import com.nanzbeatles.nanas.webtoon.WebtoonType
+import com.nanzbeatles.nanas.webtoon.offlineEpisodeKey
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,14 +98,19 @@ fun StoryDetailScreen(
     typeRaw: String,
     urlHint: String,
     navController: NavController,
+    serverRaw: String = StoryServer.SERVER_1.id,
     viewModel: StoryDetailViewModel = hiltViewModel(),
 ) {
     val type = WebtoonType.fromRaw(typeRaw)
-    LaunchedEffect(titleNo, type, urlHint) {
-        viewModel.load(titleNo, type, urlHint)
+    val server = StoryServer.fromId(serverRaw)
+    LaunchedEffect(titleNo, type, server, urlHint) {
+        viewModel.load(titleNo, type, server, urlHint)
     }
 
     val uiState by viewModel.uiState.collectAsState()
+    val playlists by viewModel.playlists.collectAsState()
+    val downloadedKeys by viewModel.downloadedKeys.collectAsState()
+    val downloadingKeys by viewModel.downloadingKeys.collectAsState()
     val openModeMenu = LocalOpenModeMenu.current
     val bottomAware = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
     val fgColor = MaterialTheme.colorScheme.onBackground
@@ -106,6 +118,14 @@ fun StoryDetailScreen(
     val primaryFg = onColorFor(primaryBg, minContrast = 4.5f)
     val context = LocalContext.current
     var expandSynopsis by remember { mutableStateOf(false) }
+    var showPlaylistSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.statusMessage) {
+        if (uiState.statusMessage != null) {
+            delay(3200L)
+            viewModel.clearStatusMessage()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -143,7 +163,6 @@ fun StoryDetailScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = bottomAware + 24.dp),
             ) {
-                // Hero header + Cover
                 item(key = "detail_hero") {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         AsyncImage(
@@ -195,16 +214,30 @@ fun StoryDetailScreen(
                                     HamburgerModeButton(onClick = openModeMenu, sizeDp = 38, tint = Color.White)
                                 }
 
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = Color.Black.copy(alpha = 0.55f),
-                                ) {
-                                    IconButton(onClick = { viewModel.toggleBookmark() }, modifier = Modifier.size(38.dp)) {
-                                        Icon(
-                                            imageVector = if (uiState.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                            contentDescription = "Favorit",
-                                            tint = if (uiState.isBookmarked) MaterialTheme.colorScheme.primary else Color.White,
-                                        )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.55f),
+                                    ) {
+                                        IconButton(onClick = { showPlaylistSheet = true }, modifier = Modifier.size(38.dp)) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlaylistAdd,
+                                                contentDescription = "Tambah ke Playlist",
+                                                tint = Color.White,
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.Black.copy(alpha = 0.55f),
+                                    ) {
+                                        IconButton(onClick = { viewModel.toggleBookmark() }, modifier = Modifier.size(38.dp)) {
+                                            Icon(
+                                                imageVector = if (uiState.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                                contentDescription = "Favorit",
+                                                tint = if (uiState.isBookmarked) MaterialTheme.colorScheme.primary else Color.White,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -230,11 +263,12 @@ fun StoryDetailScreen(
 
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        BadgePill(text = detail.server.displayName, containerColor = Color(0xFF1F2937))
                                         if (detail.genre.isNotBlank()) {
                                             BadgePill(text = detail.genre, containerColor = primaryBg)
                                         }
-                                        detail.pointBadge?.let { pt ->
-                                            BadgePill(text = pt, containerColor = Color(0xFF1F2937))
+                                        detail.pointBadge?.takeIf { it.isNotBlank() && it != detail.genre }?.let { pt ->
+                                            BadgePill(text = pt, containerColor = Color(0xFF334155))
                                         }
                                     }
                                     Text(
@@ -267,7 +301,7 @@ fun StoryDetailScreen(
                     }
                 }
 
-                // Stats, Synopsis, Tags & Read CTA
+                // Stats, Synopsis, Tags & Read + Playlist + Favorite CTAs
                 item(key = "detail_meta_and_cta") {
                     Column(
                         modifier = Modifier
@@ -279,16 +313,32 @@ fun StoryDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            StatPill(
-                                label = AppLocaleManager.localized("Views", "Dibaca"),
-                                value = WebtoonParser.formatCompactCount(detail.readCount),
-                                modifier = Modifier.weight(1f),
-                            )
-                            StatPill(
-                                label = AppLocaleManager.localized("Subscribers", "Favorit"),
-                                value = WebtoonParser.formatCompactCount(detail.favoriteCount),
-                                modifier = Modifier.weight(1f),
-                            )
+                            if (detail.readCount > 0L) {
+                                StatPill(
+                                    label = "Dibaca",
+                                    value = WebtoonParser.formatCompactCount(detail.readCount),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                StatPill(
+                                    label = "Status",
+                                    value = detail.comicStatus.ifBlank { detail.scheduleStatus.ifBlank { "Aktif" } },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (detail.favoriteCount > 0L) {
+                                StatPill(
+                                    label = "Favorit",
+                                    value = WebtoonParser.formatCompactCount(detail.favoriteCount),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else if (detail.starScore > 0.0) {
+                                StatPill(
+                                    label = "Rating",
+                                    value = String.format(java.util.Locale.US, "%.1f", detail.starScore),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             StatPill(
                                 label = "Episode",
                                 value = detail.totalEpisodeCount.takeIf { it > 0 }?.toString()
@@ -334,7 +384,7 @@ fun StoryDetailScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Button(
                                 enabled = !primaryActionEpUrl.isNullOrBlank(),
@@ -347,6 +397,7 @@ fun StoryDetailScreen(
                                             type = detail.type,
                                             viewerUrl = targetUrl,
                                             posterUrl = detail.posterUrl,
+                                            server = detail.server,
                                         )
                                     )
                                 },
@@ -357,35 +408,33 @@ fun StoryDetailScreen(
                                     .height(48.dp),
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (progress != null) {
-                                        AppLocaleManager.localized("Resume Ep. ${progress.lastEpisodeNo}", "Lanjutkan Ep. ${progress.lastEpisodeNo}")
+                                        "Lanjut Ep. ${progress.lastEpisodeNo}"
                                     } else {
-                                        AppLocaleManager.localized("Read Ep. ${detail.firstEpisodeNo}", "Baca Ep. ${detail.firstEpisodeNo}")
+                                        "Baca Ep. ${detail.firstEpisodeNo}"
                                     },
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
 
                             OutlinedButton(
-                                onClick = { viewModel.toggleBookmark() },
+                                onClick = { showPlaylistSheet = true },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.height(48.dp),
                             ) {
-                                Icon(
-                                    imageVector = if (uiState.isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                                Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (uiState.isBookmarked) "Disimpan" else "Simpan")
+                                Text("Playlist", maxLines = 1)
                             }
                         }
                     }
                 }
 
-                // Episode list header & Sort switcher
+                // Episode list header: Batch Offline Download + Sort
                 item(key = "detail_ep_header") {
                     Row(
                         modifier = Modifier
@@ -395,21 +444,31 @@ fun StoryDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = AppLocaleManager.localized("Episodes", "Daftar Episode"),
+                            text = "Daftar Episode",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                             color = fgColor,
                         )
-                        TextButton(onClick = { viewModel.toggleSortOrder() }) {
-                            Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (uiState.newestFirst) {
-                                    AppLocaleManager.localized("Newest", "Terbaru")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                enabled = !uiState.isBatchDownloading && uiState.episodes.isNotEmpty(),
+                                onClick = { viewModel.downloadLatestEpisodes(5) },
+                            ) {
+                                if (uiState.isBatchDownloading) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                 } else {
-                                    AppLocaleManager.localized("From Ep. 1", "Dari Awal")
-                                },
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                                    Icon(Icons.Rounded.Download, null, modifier = Modifier.size(16.dp))
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Unduh 5", fontWeight = FontWeight.SemiBold)
+                            }
+                            TextButton(onClick = { viewModel.toggleSortOrder() }) {
+                                Icon(Icons.Rounded.SwapVert, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (uiState.newestFirst) "Terbaru" else "Dari Awal",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
@@ -417,11 +476,28 @@ fun StoryDetailScreen(
 
                 // Episode items
                 val readSet = progress?.readEpisodeNos.orEmpty()
-                items(uiState.episodes, key = { "ep_${it.episodeNo}" }) { ep ->
+                val readUrls = progress?.readViewerUrls.orEmpty()
+                items(uiState.episodes, key = { "ep_${it.viewerUrl}_${it.episodeNo}" }) { ep ->
+                    val epKey = offlineEpisodeKey(detail.server, detail.titleNo, detail.canonicalUrl, ep.episodeNo, ep.viewerUrl)
+                    val isDownloaded = downloadedKeys.contains(epKey)
+                    val isDownloading = downloadingKeys.contains(epKey)
+                    val alreadyRead = (ep.episodeNo in readSet) || (ep.viewerUrl in readUrls)
+                    val lastRead = (progress?.lastViewerUrl?.isNotBlank() == true && progress.lastViewerUrl == ep.viewerUrl) ||
+                        progress?.lastEpisodeNo == ep.episodeNo
+
                     EpisodeRowItem(
                         episode = ep,
-                        isAlreadyRead = ep.episodeNo in readSet,
-                        isLastRead = progress?.lastEpisodeNo == ep.episodeNo,
+                        isAlreadyRead = alreadyRead,
+                        isLastRead = lastRead,
+                        isDownloaded = isDownloaded,
+                        isDownloading = isDownloading,
+                        onDownloadToggle = {
+                            if (isDownloaded) {
+                                viewModel.deleteOfflineEpisode(ep)
+                            } else {
+                                viewModel.downloadEpisode(ep)
+                            }
+                        },
                         onClick = {
                             navController.navigate(
                                 buildStoryViewerRoute(
@@ -430,6 +506,7 @@ fun StoryDetailScreen(
                                     type = detail.type,
                                     viewerUrl = ep.viewerUrl,
                                     posterUrl = detail.posterUrl,
+                                    server = detail.server,
                                 )
                             )
                         },
@@ -446,14 +523,13 @@ fun StoryDetailScreen(
                     item(key = "ep_load_more") {
                         Box(modifier = Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
                             OutlinedButton(onClick = { viewModel.loadEpisodes(reset = false) }) {
-                                Text(AppLocaleManager.localized("Load More Episodes", "Muat Episode Berikutnya"))
+                                Text("Muat Episode Berikutnya")
                             }
                         }
                     }
                 }
 
-                // Creator Other Works / Related Comics
-                val extraTitles = (detail.creatorOtherTitles + detail.relatedTitles).distinctBy { it.titleNo }
+                val extraTitles = (detail.creatorOtherTitles + detail.relatedTitles).distinctBy { it.identityKey }
                 if (extraTitles.isNotEmpty()) {
                     item(key = "detail_related") {
                         Column(
@@ -461,7 +537,7 @@ fun StoryDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                text = AppLocaleManager.localized("Related & Creator Works", "Komik Terkait & Karya Kreator"),
+                                text = "Cerita Terkait & Rekomendasi",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 color = fgColor,
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -470,11 +546,13 @@ fun StoryDetailScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(extraTitles, key = { "rel_${it.titleNo}" }) { rel ->
+                                items(extraTitles, key = { "rel_${it.identityKey}" }) { rel ->
                                     StoryPosterCard(
                                         item = rel,
                                         onClick = {
-                                            navController.navigate(buildStoryDetailRoute(rel.titleNo, rel.type, rel.titleUrl))
+                                            navController.navigate(
+                                                buildStoryDetailRoute(rel.titleNo, rel.type, rel.titleUrl, rel.server)
+                                            )
                                         },
                                         modifier = Modifier.width(120.dp),
                                     )
@@ -484,6 +562,41 @@ fun StoryDetailScreen(
                     }
                 }
             }
+        }
+
+        uiState.statusMessage?.let { msg ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp, vertical = bottomAware + 14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(msg, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+
+    if (showPlaylistSheet) {
+        val detail = uiState.detail
+        if (detail != null) {
+            StoryPlaylistPickerSheet(
+                playlists = playlists,
+                server = detail.server,
+                titleNo = detail.titleNo,
+                canonicalUrl = detail.canonicalUrl,
+                onTogglePlaylist = { plId -> viewModel.toggleInPlaylist(plId) },
+                onCreatePlaylist = { name -> viewModel.createPlaylistAndAdd(name) },
+                onDismiss = { showPlaylistSheet = false },
+            )
         }
     }
 }
@@ -506,7 +619,7 @@ private fun StatPill(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(value, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = fg)
+            Text(value, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(label, style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.65f))
         }
     }
@@ -517,6 +630,9 @@ private fun EpisodeRowItem(
     episode: WebtoonEpisode,
     isAlreadyRead: Boolean,
     isLastRead: Boolean,
+    isDownloaded: Boolean,
+    isDownloading: Boolean,
+    onDownloadToggle: () -> Unit,
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -529,7 +645,7 @@ private fun EpisodeRowItem(
                 else Color.Transparent
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -564,10 +680,13 @@ private fun EpisodeRowItem(
                     Icon(Icons.Rounded.MusicNote, contentDescription = "BGM", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
                 }
             }
-            val dateStr = WebtoonParser.formatEpisodeDate(episode.publishedMillis)
-            if (dateStr.isNotBlank()) {
+            val subText = listOfNotNull(
+                episode.episodeLabel.takeIf { it.isNotBlank() },
+                WebtoonParser.formatEpisodeDate(episode.publishedMillis).takeIf { it.isNotBlank() },
+            ).joinToString(" • ")
+            if (subText.isNotBlank()) {
                 Text(
-                    text = dateStr,
+                    text = subText,
                     style = MaterialTheme.typography.labelSmall,
                     color = fgColor.copy(alpha = 0.55f),
                 )
@@ -575,9 +694,9 @@ private fun EpisodeRowItem(
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "#${episode.episodeNo}",
+                text = episode.episodeLabel.ifBlank { "#${episode.episodeNo}" },
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = if (isLastRead) MaterialTheme.colorScheme.primary else fgColor.copy(alpha = 0.5f),
+                color = if (isLastRead) MaterialTheme.colorScheme.primary else fgColor.copy(alpha = 0.55f),
             )
             if (isAlreadyRead) {
                 Icon(
@@ -585,6 +704,23 @@ private fun EpisodeRowItem(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+        IconButton(onClick = onDownloadToggle, modifier = Modifier.size(38.dp)) {
+            when {
+                isDownloading -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                isDownloaded -> Icon(
+                    imageVector = Icons.Rounded.DownloadDone,
+                    contentDescription = "Tersimpan Offline",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                else -> Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = "Unduh Offline",
+                    tint = fgColor.copy(alpha = 0.6f),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

@@ -309,16 +309,33 @@ class App : Application(), SingletonImageLoader.Factory {
                             okhttp3.OkHttpClient.Builder()
                                 .addInterceptor { chain ->
                                     val req = chain.request()
-                                    val host = req.url.host
-                                    if (host.endsWith("pstatic.net") || host.endsWith("webtoons.com")) {
-                                        chain.proceed(
-                                            req.newBuilder()
-                                                .header("Referer", "https://m.webtoons.com/")
-                                                .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
-                                                .build()
-                                        )
-                                    } else {
-                                        chain.proceed(req)
+                                    val host = req.url.host.lowercase()
+                                    when {
+                                        host.endsWith("pstatic.net") || host.endsWith("webtoons.com") -> {
+                                            chain.proceed(
+                                                req.newBuilder()
+                                                    .header("Referer", "https://m.webtoons.com/")
+                                                    .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
+                                                    .build()
+                                            )
+                                        }
+                                        host.contains("komiku") || host.contains("mangaku") -> {
+                                            chain.proceed(
+                                                req.newBuilder()
+                                                    .header("Referer", "https://komiku.org/")
+                                                    .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
+                                                    .build()
+                                            )
+                                        }
+                                        host.contains("komiknesia") -> {
+                                            chain.proceed(
+                                                req.newBuilder()
+                                                    .header("Referer", "https://komiknesia.web.id/")
+                                                    .header("User-Agent", com.nanzbeatles.nanas.webtoon.WebtoonRepository.MOBILE_UA)
+                                                    .build()
+                                            )
+                                        }
+                                        else -> chain.proceed(req)
                                     }
                                 }
                                 .build()

@@ -179,7 +179,7 @@ class WebtoonRepository @Inject constructor() {
             fallbackTitleNo = titleNo,
             fallbackType = type,
             fallbackUrl = candidateUrl,
-        ) ?: throw IOException("Unable to parse Webtoon detail for title_no=$titleNo")
+        ) ?: throw IOException("Gagal memuat detail dari Server 1 (id=$titleNo)")
     }
 
     /**

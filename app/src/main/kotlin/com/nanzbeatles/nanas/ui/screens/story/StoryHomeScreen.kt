@@ -40,8 +40,8 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -52,6 +52,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +75,8 @@ import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.ui.theme.onColorFor
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.webtoon.StoryHomeViewModel
+import com.nanzbeatles.nanas.webtoon.StoryReaderSettingsStore
+import com.nanzbeatles.nanas.webtoon.StoryServer
 import com.nanzbeatles.nanas.webtoon.WebtoonReadProgress
 import com.nanzbeatles.nanas.webtoon.WebtoonSummary
 
@@ -82,16 +87,19 @@ fun StoryHomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val recentHistory by viewModel.recentHistory.collectAsState()
+    val readerSettings by viewModel.readerSettings.collectAsState()
     val openModeMenu = LocalOpenModeMenu.current
     val bottomAware = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
     val fgColor = MaterialTheme.colorScheme.onBackground
+    val context = LocalContext.current
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)),
     ) {
-        // Header with Hamburger Mode Switcher
+        // Header with Hamburger Mode Switcher & Reading Mode Settings
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -107,22 +115,29 @@ fun StoryHomeScreen(
                 HamburgerModeButton(onClick = openModeMenu)
                 Column {
                     Text(
-                        text = AppLocaleManager.localized("Baca Cerita", "Baca Cerita"),
+                        text = AppLocaleManager.localized("Reading Mode", "Mode Baca"),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         color = fgColor,
                     )
                     Text(
-                        text = "WEBTOON Indonesia • m.webtoons.com/id",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = fgColor.copy(alpha = 0.62f),
+                        text = uiState.server.displayName,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 IconButton(onClick = { navController.navigate("story_search") }) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = AppLocaleManager.localized("Search Stories", "Cari Cerita"),
+                        tint = fgColor,
+                    )
+                }
+                IconButton(onClick = { showSettingsSheet = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = AppLocaleManager.localized("Reader Settings", "Pengaturan Mode Baca"),
                         tint = fgColor,
                     )
                 }
@@ -136,7 +151,27 @@ fun StoryHomeScreen(
             }
         }
 
-        if (uiState.isLoading && uiState.feed.trendingPicks.isEmpty()) {
+        // Server 1 / Server 2 / Server 3 • Classic Comic / Server 4
+        ServerSwitcherStrip(
+            selectedServer = uiState.server,
+            onSelectServer = viewModel::selectServer,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+
+        if (uiState.isServerBlocked) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                ServerBlockedNoticeCard(
+                    server = uiState.server,
+                    message = uiState.errorMessage,
+                    onSwitchServer = viewModel::selectServer,
+                )
+            }
+        } else if (uiState.isLoading && uiState.feed.trendingPicks.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -146,7 +181,7 @@ fun StoryHomeScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator()
                     Text(
-                        text = AppLocaleManager.localized("Loading Webtoon ID...", "Memuat komik dari Webtoon ID..."),
+                        text = "Memuat katalog ${uiState.server.displayName}...",
                         style = MaterialTheme.typography.bodyMedium,
                         color = fgColor.copy(alpha = 0.72f),
                     )
@@ -180,14 +215,15 @@ fun StoryHomeScreen(
                 contentPadding = PaddingValues(bottom = bottomAware + 18.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                // Hero Featured Pager (top trending picks)
                 val heroItems = uiState.feed.trendingPicks.take(8)
                 if (heroItems.isNotEmpty()) {
                     item(key = "story_hero_pager") {
                         StoryHeroCarousel(
                             items = heroItems,
                             onItemClick = { item ->
-                                navController.navigate(buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl))
+                                navController.navigate(
+                                    buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
+                                )
                             },
                         )
                     }
@@ -204,7 +240,7 @@ fun StoryHomeScreen(
                                 selected = false,
                                 onClick = { navController.navigate("story_schedule?tab=DAILY") },
                                 leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null, Modifier.size(16.dp)) },
-                                label = { Text(AppLocaleManager.localized("Daily", "Jadwal Harian")) },
+                                label = { Text(if (uiState.server == StoryServer.SERVER_1) "Jadwal Harian" else "Terbaru") },
                             )
                         }
                         item {
@@ -212,7 +248,7 @@ fun StoryHomeScreen(
                                 selected = false,
                                 onClick = { navController.navigate("story_schedule?tab=RANKING") },
                                 leadingIcon = { Icon(Icons.Rounded.Leaderboard, null, Modifier.size(16.dp)) },
-                                label = { Text("Ranking") },
+                                label = { Text("Populer") },
                             )
                         }
                         item {
@@ -227,7 +263,7 @@ fun StoryHomeScreen(
                                 selected = false,
                                 onClick = { navController.navigate("story_schedule?tab=CANVAS") },
                                 leadingIcon = { Icon(Icons.Rounded.Palette, null, Modifier.size(16.dp)) },
-                                label = { Text("Canvas Indie") },
+                                label = { Text(if (uiState.server == StoryServer.SERVER_1) "Indie" else "Manhwa") },
                             )
                         }
                     }
@@ -246,7 +282,7 @@ fun StoryHomeScreen(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(recentHistory.take(10), key = { "hist_${it.titleNo}" }) { prog ->
+                                items(recentHistory.take(10), key = { "hist_${it.identityKey}" }) { prog ->
                                     ResumeReadingCard(
                                         progress = prog,
                                         onContinueClick = {
@@ -257,11 +293,14 @@ fun StoryHomeScreen(
                                                     type = prog.type,
                                                     viewerUrl = prog.lastViewerUrl,
                                                     posterUrl = prog.posterUrl,
+                                                    server = prog.server,
                                                 )
                                             )
                                         },
                                         onDetailClick = {
-                                            navController.navigate(buildStoryDetailRoute(prog.titleNo, prog.type, prog.canonicalUrl))
+                                            navController.navigate(
+                                                buildStoryDetailRoute(prog.titleNo, prog.type, prog.canonicalUrl, prog.server)
+                                            )
                                         },
                                     )
                                 }
@@ -270,16 +309,24 @@ fun StoryHomeScreen(
                     }
                 }
 
-                // Horizontal Webtoon carousels from m.webtoons.com/id/
+                // Server-adaptive section labels without any external site branding
                 if (uiState.feed.todayOriginals.isNotEmpty()) {
-                    item(key = "story_today_originals") {
+                    item(key = "story_today_primary") {
+                        val title = when (uiState.server) {
+                            StoryServer.SERVER_1 -> "Update Hari Ini"
+                            StoryServer.SERVER_2 -> "Rilis Terbaru"
+                            StoryServer.SERVER_4 -> "Chapter Terbaru"
+                            StoryServer.SERVER_3 -> "Rilis Pilihan"
+                        }
                         StoryHorizontalCarouselSection(
-                            title = AppLocaleManager.localized("Today's Originals", "Update Originals Hari Ini"),
-                            actionLabel = AppLocaleManager.localized("Schedule", "Jadwal"),
+                            title = title,
+                            actionLabel = "Jelajah",
                             items = uiState.feed.todayOriginals.take(18),
                             onActionClick = { navController.navigate("story_schedule?tab=DAILY") },
                             onItemClick = { item ->
-                                navController.navigate(buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl))
+                                navController.navigate(
+                                    buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
+                                )
                             },
                         )
                     }
@@ -288,13 +335,15 @@ fun StoryHomeScreen(
                 if (uiState.feed.trendingPicks.isNotEmpty()) {
                     item(key = "story_trending_list") {
                         StoryHorizontalCarouselSection(
-                            title = AppLocaleManager.localized("Trending Now", "Trending & Populer"),
+                            title = AppLocaleManager.localized("Trending & Popular", "Trending & Populer"),
                             actionLabel = "Top Chart",
                             items = uiState.feed.trendingPicks.take(20),
                             showRank = true,
                             onActionClick = { navController.navigate("story_schedule?tab=RANKING") },
                             onItemClick = { item ->
-                                navController.navigate(buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl))
+                                navController.navigate(
+                                    buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
+                                )
                             },
                         )
                     }
@@ -302,31 +351,64 @@ fun StoryHomeScreen(
 
                 if (uiState.feed.newReleases.isNotEmpty()) {
                     item(key = "story_new_releases") {
+                        val title = when (uiState.server) {
+                            StoryServer.SERVER_1 -> "Serial Terbaru Untukmu"
+                            StoryServer.SERVER_2 -> "Manhwa Populer"
+                            StoryServer.SERVER_4 -> "Koleksi Manhwa"
+                            StoryServer.SERVER_3 -> "Koleksi Pilihan"
+                        }
                         StoryHorizontalCarouselSection(
-                            title = AppLocaleManager.localized("New Series For You", "Serial Terbaru Untukmu"),
+                            title = title,
                             items = uiState.feed.newReleases.take(16),
                             onItemClick = { item ->
-                                navController.navigate(buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl))
+                                navController.navigate(
+                                    buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
+                                )
                             },
                         )
                     }
                 }
 
                 if (uiState.feed.canvasSpotlights.isNotEmpty()) {
-                    item(key = "story_canvas_indie") {
+                    item(key = "story_spotlights_end") {
+                        val title = when (uiState.server) {
+                            StoryServer.SERVER_1 -> "Sorotan Kreator Indie"
+                            StoryServer.SERVER_2 -> "Manhua Pilihan"
+                            StoryServer.SERVER_4 -> "Seri Tamat Pilihan"
+                            StoryServer.SERVER_3 -> "Sorotan"
+                        }
                         StoryHorizontalCarouselSection(
-                            title = AppLocaleManager.localized("Indonesian Canvas Creators", "Sorotan Kreator Canvas Indie"),
-                            actionLabel = "Canvas",
+                            title = title,
+                            actionLabel = if (uiState.server == StoryServer.SERVER_1) "Indie" else "Semua",
                             items = uiState.feed.canvasSpotlights.take(18),
                             onActionClick = { navController.navigate("story_schedule?tab=CANVAS") },
                             onItemClick = { item ->
-                                navController.navigate(buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl))
+                                navController.navigate(
+                                    buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
+                                )
                             },
                         )
                     }
                 }
             }
         }
+    }
+
+    if (showSettingsSheet) {
+        StoryReaderSettingsSheet(
+            settings = readerSettings,
+            activeServer = uiState.server,
+            onSelectServer = { srv ->
+                viewModel.selectServer(srv)
+            },
+            onUpdateSettings = { transform ->
+                StoryReaderSettingsStore.updateSettings(context, transform)
+            },
+            onReset = {
+                StoryReaderSettingsStore.resetSettings(context)
+            },
+            onDismiss = { showSettingsSheet = false },
+        )
     }
 }
 
@@ -385,7 +467,7 @@ private fun StoryHeroCarousel(
                     color = Color.Black.copy(alpha = 0.72f),
                 ) {
                     Text(
-                        text = "#${item.rankInfo?.currentRank ?: (page + 1)} TRENDING",
+                        text = "#${item.rankInfo?.currentRank ?: (page + 1)} POPULER",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White,
@@ -413,10 +495,11 @@ private fun StoryHeroCarousel(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (!item.synopsis.isNullOrBlank()) {
+                    val subtitle = item.synopsis?.takeIf { it.isNotBlank() } ?: item.latestChapterLabel
+                    if (subtitle.isNotBlank()) {
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = item.synopsis,
+                            text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.82f),
                             maxLines = 1,
@@ -464,7 +547,7 @@ private fun ResumeReadingCard(
         shape = RoundedCornerShape(16.dp),
         color = surfaceBg,
         modifier = Modifier
-            .width(240.dp)
+            .width(248.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onContinueClick),
     ) {
@@ -502,16 +585,24 @@ private fun ResumeReadingCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = primaryBg,
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = primaryBg,
+                    ) {
+                        Text(
+                            text = "Lanjut Ep.${progress.lastEpisodeNo}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = primaryFg,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
                     Text(
-                        text = AppLocaleManager.localized("Resume Ep.${progress.lastEpisodeNo}", "Lanjut Ep.${progress.lastEpisodeNo}"),
+                        text = progress.server.label,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = primaryFg,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = surfaceFg.copy(alpha = 0.6f),
                     )
                 }
             }
@@ -569,7 +660,7 @@ private fun StoryHorizontalCarouselSection(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(items, key = { "${title}_${it.type}_${it.titleNo}" }) { item ->
+            items(items, key = { "${title}_${it.identityKey}" }) { item ->
                 StoryPosterCard(
                     item = item,
                     rankBadge = if (showRank) item.rankInfo?.currentRank else null,

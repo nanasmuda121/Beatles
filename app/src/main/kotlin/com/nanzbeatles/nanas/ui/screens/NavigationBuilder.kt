@@ -489,12 +489,16 @@ fun NavGraphBuilder.navigationBuilder(
     }
 
     composable(
-        route = "story_detail/{titleNo}?type={type}&url={url}",
+        route = "story_detail/{titleNo}?type={type}&server={server}&url={url}",
         arguments = listOf(
             navArgument("titleNo") { type = NavType.LongType },
             navArgument("type") {
                 type = NavType.StringType
                 defaultValue = "WEBTOON"
+            },
+            navArgument("server") {
+                type = NavType.StringType
+                defaultValue = "SERVER_1"
             },
             navArgument("url") {
                 type = NavType.StringType
@@ -504,24 +508,30 @@ fun NavGraphBuilder.navigationBuilder(
     ) { backStackEntry ->
         val tNo = backStackEntry.arguments?.getLong("titleNo") ?: 0L
         val typeRaw = backStackEntry.arguments?.getString("type") ?: "WEBTOON"
+        val serverRaw = backStackEntry.arguments?.getString("server") ?: "SERVER_1"
         val encUrl = backStackEntry.arguments?.getString("url").orEmpty()
         val decUrl = runCatching { URLDecoder.decode(encUrl, "UTF-8") }.getOrDefault(encUrl)
         StoryDetailScreen(
             titleNo = tNo,
             typeRaw = typeRaw,
+            serverRaw = serverRaw,
             urlHint = decUrl,
             navController = navController,
         )
     }
 
     composable(
-        route = "story_viewer/{titleNo}/{episodeNo}?type={type}&viewerUrl={viewerUrl}&posterUrl={posterUrl}",
+        route = "story_viewer/{titleNo}/{episodeNo}?type={type}&server={server}&viewerUrl={viewerUrl}&posterUrl={posterUrl}",
         arguments = listOf(
             navArgument("titleNo") { type = NavType.LongType },
             navArgument("episodeNo") { type = NavType.IntType },
             navArgument("type") {
                 type = NavType.StringType
                 defaultValue = "WEBTOON"
+            },
+            navArgument("server") {
+                type = NavType.StringType
+                defaultValue = "SERVER_1"
             },
             navArgument("viewerUrl") {
                 type = NavType.StringType
@@ -536,6 +546,7 @@ fun NavGraphBuilder.navigationBuilder(
         val tNo = backStackEntry.arguments?.getLong("titleNo") ?: 0L
         val epNo = backStackEntry.arguments?.getInt("episodeNo") ?: 1
         val typeRaw = backStackEntry.arguments?.getString("type") ?: "WEBTOON"
+        val serverRaw = backStackEntry.arguments?.getString("server") ?: "SERVER_1"
         val encViewer = backStackEntry.arguments?.getString("viewerUrl").orEmpty()
         val encPoster = backStackEntry.arguments?.getString("posterUrl").orEmpty()
         val decViewer = runCatching { URLDecoder.decode(encViewer, "UTF-8") }.getOrDefault(encViewer)
@@ -544,6 +555,7 @@ fun NavGraphBuilder.navigationBuilder(
             titleNo = tNo,
             episodeNo = epNo,
             typeRaw = typeRaw,
+            serverRaw = serverRaw,
             viewerUrl = decViewer,
             posterUrl = decPoster,
             navController = navController,

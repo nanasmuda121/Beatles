@@ -7,7 +7,6 @@ package com.nanzbeatles.nanas.ui.screens.story
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,24 +19,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInFull
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Visibility
@@ -73,6 +66,7 @@ import com.nanzbeatles.nanas.ui.theme.onColorFor
 import com.nanzbeatles.nanas.ui.utils.liquidGlassPill
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.webtoon.AppExperienceMode
+import com.nanzbeatles.nanas.webtoon.StoryServer
 import com.nanzbeatles.nanas.webtoon.WebtoonParser
 import com.nanzbeatles.nanas.webtoon.WebtoonSummary
 import com.nanzbeatles.nanas.webtoon.WebtoonType
@@ -86,9 +80,10 @@ fun buildStoryDetailRoute(
     titleNo: Long,
     type: WebtoonType,
     url: String = "",
+    server: StoryServer = StoryServer.SERVER_1,
 ): String {
     val encUrl = URLEncoder.encode(url, "UTF-8")
-    return "story_detail/$titleNo?type=${type.apiValue}&url=$encUrl"
+    return "story_detail/$titleNo?type=${type.apiValue}&server=${server.id}&url=$encUrl"
 }
 
 fun buildStoryViewerRoute(
@@ -97,10 +92,11 @@ fun buildStoryViewerRoute(
     type: WebtoonType,
     viewerUrl: String,
     posterUrl: String = "",
+    server: StoryServer = StoryServer.SERVER_1,
 ): String {
     val encViewer = URLEncoder.encode(viewerUrl, "UTF-8")
     val encPoster = URLEncoder.encode(posterUrl, "UTF-8")
-    return "story_viewer/$titleNo/$episodeNo?type=${type.apiValue}&viewerUrl=$encViewer&posterUrl=$encPoster"
+    return "story_viewer/$titleNo/$episodeNo?type=${type.apiValue}&server=${server.id}&viewerUrl=$encViewer&posterUrl=$encPoster"
 }
 
 @Composable
@@ -127,64 +123,15 @@ fun HamburgerModeButton(
 }
 
 /**
- * Floating Hamburger Bar Pop-up allowing instant switching between Music Mode and Story Reading Mode
- * while preserving background music playback & quick audio controls.
+ * Clean 2-button Mode Switcher pop-up: Mode Musik vs Mode Baca.
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AppModeSwitcherDialog(
     currentMode: AppExperienceMode,
     navController: NavController,
     onSelectMode: (AppExperienceMode) -> Unit,
     onOpenFullPlayer: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val playerConnection = LocalPlayerConnection.current
-    val mediaMetadata = playerConnection?.mediaMetadata?.collectAsState()?.value
-    val isPlaying = playerConnection?.isPlaying?.collectAsState()?.value ?: false
-
-    AppModeSwitcherDialogContent(
-        currentMode = currentMode,
-        playingTitle = mediaMetadata?.title,
-        playingArtist = mediaMetadata?.artists?.joinToString(", ") { it.name },
-        playingArtworkUrl = mediaMetadata?.thumbnailUrl,
-        isMusicPlaying = isPlaying,
-        onTogglePlayPause = { playerConnection?.togglePlayPause() },
-        onPrevTrack = { playerConnection?.seekToPrevious() },
-        onNextTrack = { playerConnection?.seekToNext() },
-        onOpenFullPlayer = {
-            onDismiss()
-            onOpenFullPlayer()
-        },
-        onSelectMode = { target ->
-            onDismiss()
-            onSelectMode(target)
-        },
-        onNavigateStorySection = { route ->
-            onDismiss()
-            if (currentMode != AppExperienceMode.STORY) {
-                onSelectMode(AppExperienceMode.STORY)
-            }
-            navController.navigate(route) {
-                launchSingleTop = true
-            }
-        },
-        onDismiss = onDismiss,
-    )
-}
-
-@Composable
-private fun AppModeSwitcherDialogContent(
-    currentMode: AppExperienceMode,
-    playingTitle: String?,
-    playingArtist: String?,
-    playingArtworkUrl: String?,
-    isMusicPlaying: Boolean,
-    onTogglePlayPause: () -> Unit,
-    onPrevTrack: () -> Unit,
-    onNextTrack: () -> Unit,
-    onOpenFullPlayer: () -> Unit,
-    onSelectMode: (AppExperienceMode) -> Unit,
-    onNavigateStorySection: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val surfaceBg = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -204,36 +151,25 @@ private fun AppModeSwitcherDialogContent(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 24.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = AppLocaleManager.localized("Experience Mode", "Pilih Mode Aplikasi"),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                            color = surfaceFg,
-                        )
-                        Text(
-                            text = AppLocaleManager.localized(
-                                "Music stays playing seamlessly in the background",
-                                "Musik tetap berjalan & bisa diatur kapan saja",
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = surfaceFg.copy(alpha = 0.72f),
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
+                    Text(
+                        text = AppLocaleManager.localized("Select Mode", "Pilih Mode"),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = surfaceFg,
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = AppLocaleManager.localized("Close", "Tutup"),
@@ -242,163 +178,39 @@ private fun AppModeSwitcherDialogContent(
                     }
                 }
 
-                // Mode Cards: MUSIC vs STORY
                 ModeChoiceCard(
                     title = AppLocaleManager.localized("Music Mode", "Mode Musik"),
                     subtitle = AppLocaleManager.localized(
-                        "Songs, playlists, synchronized lyrics & equalizer",
-                        "Streaming musik, playlist, lirik berjalan & equalizer",
+                        "Songs, playlists & synced lyrics",
+                        "Streaming lagu, playlist & lirik",
                     ),
-                    badgeText = "Audio",
                     icon = Icons.Rounded.Headphones,
                     selected = currentMode == AppExperienceMode.MUSIC,
                     primaryBg = primaryBg,
                     primaryFg = primaryFg,
                     surfaceFg = surfaceFg,
-                    onClick = { onSelectMode(AppExperienceMode.MUSIC) },
+                    onClick = {
+                        onDismiss()
+                        onSelectMode(AppExperienceMode.MUSIC)
+                    },
                 )
 
                 ModeChoiceCard(
-                    title = AppLocaleManager.localized("Story Mode • Webtoon ID", "Mode Baca Cerita • Webtoon ID"),
+                    title = AppLocaleManager.localized("Story Mode", "Mode Baca"),
                     subtitle = AppLocaleManager.localized(
-                        "Originals, Canvas indie, daily schedule, rankings & search",
-                        "Komik lengkap m.webtoons.com/id/ sambil dengar musik",
+                        "Read comics while music stays playing",
+                        "Baca komik & cerita sambil dengar musik",
                     ),
-                    badgeText = "WEBTOON ID",
                     icon = Icons.Rounded.AutoStories,
                     selected = currentMode == AppExperienceMode.STORY,
                     primaryBg = primaryBg,
                     primaryFg = primaryFg,
                     surfaceFg = surfaceFg,
-                    onClick = { onSelectMode(AppExperienceMode.STORY) },
+                    onClick = {
+                        onDismiss()
+                        onSelectMode(AppExperienceMode.STORY)
+                    },
                 )
-
-                // Quick Jump shortcuts inside Webtoon ID
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = AppLocaleManager.localized("Quick Comic Shortcuts", "Pintasan Baca Cerita"),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = surfaceFg.copy(alpha = 0.8f),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        QuickJumpChip(
-                            label = AppLocaleManager.localized("Schedule", "Jadwal"),
-                            icon = Icons.Rounded.CalendarMonth,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigateStorySection("story_schedule?tab=DAILY") },
-                        )
-                        QuickJumpChip(
-                            label = "Ranking",
-                            icon = Icons.Rounded.Leaderboard,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigateStorySection("story_schedule?tab=RANKING") },
-                        )
-                        QuickJumpChip(
-                            label = "Canvas",
-                            icon = Icons.Rounded.Palette,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigateStorySection("story_schedule?tab=CANVAS") },
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        QuickJumpChip(
-                            label = AppLocaleManager.localized("Home", "Beranda"),
-                            icon = Icons.Rounded.AutoStories,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigateStorySection("story_home") },
-                        )
-                        QuickJumpChip(
-                            label = AppLocaleManager.localized("Search", "Cari Komik"),
-                            icon = Icons.Rounded.Search,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigateStorySection("story_search") },
-                        )
-                        QuickJumpChip(
-                            label = AppLocaleManager.localized("Shelf", "Rak Baca"),
-                            icon = Icons.Rounded.Favorite,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigateStorySection("story_library") },
-                        )
-                    }
-                }
-
-                // Live Audio Mini Controller right inside Hamburger popup
-                if (!playingTitle.isNullOrBlank()) {
-                    val controllerBg = MaterialTheme.colorScheme.surfaceContainerLowest
-                    val controllerFg = onColorFor(controllerBg, minContrast = 4.5f)
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = controllerBg,
-                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable(onClick = onOpenFullPlayer),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            AsyncImage(
-                                model = playingArtworkUrl,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = playingTitle,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = controllerFg,
-                                    maxLines = 1,
-                                    modifier = Modifier.basicMarquee(),
-                                )
-                                if (!playingArtist.isNullOrBlank()) {
-                                    Text(
-                                        text = playingArtist,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = controllerFg.copy(alpha = 0.72f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                            IconButton(onClick = onPrevTrack, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = controllerFg, modifier = Modifier.size(20.dp))
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(primaryBg)
-                                    .clickable(onClick = onTogglePlayPause),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = if (isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = primaryFg,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            IconButton(onClick = onNextTrack, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = controllerFg, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -408,7 +220,6 @@ private fun AppModeSwitcherDialogContent(
 private fun ModeChoiceCard(
     title: String,
     subtitle: String,
-    badgeText: String,
     icon: ImageVector,
     selected: Boolean,
     primaryBg: Color,
@@ -430,7 +241,7 @@ private fun ModeChoiceCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -449,33 +260,18 @@ private fun ModeChoiceCard(
                 )
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = surfaceFg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (selected) primaryBg else MaterialTheme.colorScheme.secondaryContainer,
-                    ) {
-                        val bFg = if (selected) primaryFg else onColorFor(MaterialTheme.colorScheme.secondaryContainer, minContrast = 4.5f)
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
-                            color = bFg,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = surfaceFg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = surfaceFg.copy(alpha = 0.72f),
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -484,44 +280,9 @@ private fun ModeChoiceCard(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = null,
                     tint = primaryBg,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun QuickJumpChip(
-    label: String,
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val bg = MaterialTheme.colorScheme.surfaceContainer
-    val fg = onColorFor(bg, minContrast = 4.5f)
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = bg,
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = fg,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -621,6 +382,7 @@ fun StoryPosterCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     rankBadge: Int? = item.rankInfo?.currentRank,
+    showServerBadge: Boolean = false,
 ) {
     val context = LocalContext.current
     val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -658,7 +420,6 @@ fun StoryPosterCard(
                         )
                     )
             )
-            // Top badges: Rank / UP / BARU / Canvas
             Row(
                 modifier = Modifier
                     .padding(6.dp)
@@ -684,12 +445,38 @@ fun StoryPosterCard(
                 } else if (item.isUp) {
                     BadgePill(text = "UP", containerColor = Color(0xFFFF3D57))
                 }
-                if (item.type == WebtoonType.CANVAS) {
-                    BadgePill(text = "CANVAS", containerColor = Color(0xFF2563EB))
+                val typeTag = when {
+                    item.comicTypeLabel.isNotBlank() -> item.comicTypeLabel.uppercase()
+                    item.server == StoryServer.SERVER_1 && item.type == WebtoonType.CANVAS -> "INDIE"
+                    else -> ""
+                }
+                if (typeTag.isNotBlank()) {
+                    BadgePill(text = typeTag, containerColor = Color(0xFF2563EB))
+                }
+                if (showServerBadge) {
+                    BadgePill(text = item.server.label, containerColor = Color(0xFF1F2937))
                 }
             }
 
-            if (item.likeCount > 0L || item.readCount > 0L) {
+            if (item.latestChapterLabel.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = item.latestChapterLabel,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            } else if (item.likeCount > 0L || item.readCount > 0L) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)

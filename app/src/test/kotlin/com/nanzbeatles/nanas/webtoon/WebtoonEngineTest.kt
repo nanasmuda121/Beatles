@@ -197,4 +197,167 @@ class WebtoonEngineTest {
         assertTrue(page.episodes.first().hasBgm)
         assertFalse(WebtoonParser.formatCompactCount(1250000L).isBlank())
     }
+
+    @Test
+    fun komikuParser_extractsListingDetailAndViewerWithDataSrcAndNxpr() {
+        val listingHtml = """
+            <div class="bge">
+              <div class="bgei">
+                <a href="https://komiku.org/manga/komik-one-piece-indo/">
+                  <img data-src="https://thumbnail.komiku.org/uploads/manga/one-piece.jpg" />
+                  <div class="tpe1_inf"><b>Manga</b> Aksi</div>
+                  <span class="up">Up 1</span>
+                </a>
+              </div>
+              <div class="kan">
+                <a href="https://komiku.org/manga/komik-one-piece-indo/"><h3>One Piece</h3></a>
+                <span class="judul2">Aksi | 2 hari lalu</span>
+                <p>Petualangan Luffy menjadi Raja Bajak Laut.</p>
+                <div class="new1"><a href="/one-piece-chapter-1/"><span>Awal:</span><span>Chapter 1</span></a></div>
+                <div class="new1"><a href="/one-piece-chapter-1201/"><span>Terbaru:</span><span>Chapter 1201</span></a></div>
+              </div>
+            </div>
+        """.trimIndent()
+        val items = KomikuParser.parseListingHtml(listingHtml)
+        assertEquals(1, items.size)
+        val item = items.first()
+        assertEquals(StoryServer.SERVER_2, item.server)
+        assertEquals("One Piece", item.title)
+        assertEquals("Manga", item.comicTypeLabel)
+        assertEquals("Chapter 1201", item.latestChapterLabel)
+        assertTrue(item.isUp)
+
+        val detailHtml = """
+            <html><body>
+            <div id="Judul"><h1><span itemprop="name">One Piece</span></h1></div>
+            <div class="ims"><img src="https://thumbnail.komiku.org/cover.jpg"/></div>
+            <p class="desc">Sinopsis panjang One Piece.</p>
+            <table class="inftable">
+              <tr><td>Tipe:</td><td><strong>Manga</strong></td></tr>
+              <tr><td>Pengarang:</td><td>Eiichiro Oda</td></tr>
+              <tr><td>Status:</td><td>Ongoing</td></tr>
+            </table>
+            <ul class="genre"><li class="genre"><a href="/genre/action/">Action</a></li></ul>
+            <table id="Daftar_Chapter">
+              <tr><td class="judulseries"><a href="/one-piece-chapter-1201/">Chapter 1201</a></td><td class="tanggalseries">04/12/2026</td></tr>
+              <tr><td class="judulseries"><a href="/one-piece-chapter-1200-5/">Chapter 1200.5</a></td><td class="tanggalseries">01/12/2026</td></tr>
+              <tr><td class="judulseries"><a href="/one-piece-chapter-1200/">Chapter 1200</a></td><td class="tanggalseries">28/11/2026</td></tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        val detail = KomikuParser.parseDetailHtml(detailHtml, "https://komiku.org/manga/komik-one-piece-indo/")
+        assertNotNull(detail)
+        assertEquals(StoryServer.SERVER_2, detail!!.server)
+        assertEquals("Eiichiro Oda", detail.authors.first().name)
+        assertEquals(3, detail.episodes.size)
+        assertEquals(3, detail.episodes.map { it.episodeNo }.toSet().size)
+
+        val viewerHtml = """
+            <html><body>
+            <div id="Judul"><h1>One Piece Chapter 1200</h1></div>
+            <div id="Baca_Komik">
+              <img src="https://komiku.org/asset/img/opening.webp" />
+              <img data-src="https://img.mangaku.top/upload5/one-piece/1200/1.webp" />
+              <img data-src="https://img.mangaku.top/upload5/one-piece/1200/2.webp" />
+            </div>
+            <div class="nxpr">
+              <a href="/one-piece-chapter-1199/" class="rl"><svg class="fa-caret-left"></svg></a>
+              <a href="/manga/komik-one-piece-indo/" title="One Piece"><span>Daftar Chapter</span></a>
+              <a href="/one-piece-chapter-1201/" class="rl"><svg class="fa-caret-right"></svg></a>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val viewer = KomikuParser.parseViewerHtml(viewerHtml, "https://komiku.org/one-piece-chapter-1200/")
+        assertNotNull(viewer)
+        assertEquals(2, viewer!!.images.size)
+        assertEquals("https://img.mangaku.top/upload5/one-piece/1200/1.webp", viewer.images[0].url)
+        assertEquals("https://komiku.org/one-piece-chapter-1199/", viewer.prevEpisodeViewerUrl)
+        assertEquals("https://komiku.org/one-piece-chapter-1201/", viewer.nextEpisodeViewerUrl)
+        assertEquals("https://komiku.org/manga/komik-one-piece-indo/", viewer.canonicalTitleUrl)
+    }
+
+    @Test
+    fun komiknesiaParser_extractsListingDetailAndTsReaderJson() {
+        val listHtml = """
+            <div class="listupd">
+              <div class="bs"><div class="bsx"><a href="https://komiknesia.web.id/manga/page/2/">Page 2</a></div></div>
+              <div class="bs"><div class="bsx">
+                <a href="https://komiknesia.web.id/manga/solo-leveling/" title="Solo Leveling">
+                  <div class="limit"><span class="type Manhwa">Manhwa</span><img src="https://i3.wp.com/komiknesia.web.id/cover.jpg"/></div>
+                  <div class="bigor"><div class="tt">Solo Leveling</div><div class="adds"><div class="epxs">Chapter 179</div><div class="numscore">9.50</div></div></div>
+                </a>
+              </div></div>
+            </div>
+        """.trimIndent()
+        val items = KomiknesiaParser.parseListingHtml(listHtml)
+        assertEquals(1, items.size)
+        assertEquals("Solo Leveling", items.first().title)
+        assertEquals(StoryServer.SERVER_4, items.first().server)
+        assertEquals("Manhwa", items.first().comicTypeLabel)
+        assertEquals("Chapter 179", items.first().latestChapterLabel)
+
+        val viewerHtml = """
+            <html><body>
+            <div class="headpost"><h1 class="entry-title">Solo Leveling Chapter 179</h1><div class="allc">Di <a href="https://komiknesia.web.id/manga/solo-leveling/">Solo Leveling</a></div></div>
+            <script>
+            ts_reader.run({"prevUrl":"https:\/\/komiknesia.web.id\/solo-leveling-chapter-178\/","nextUrl":"","sources":[{"source":"Main","images":["https:\/\/images.komiknesia.biz.id\/1.webp","https:\/\/images.komiknesia.biz.id\/2.webp"]}]});
+            </script>
+            </body></html>
+        """.trimIndent()
+        val viewer = KomiknesiaParser.parseViewerHtml(viewerHtml, "https://komiknesia.web.id/solo-leveling-chapter-179/")
+        assertNotNull(viewer)
+        assertEquals(StoryServer.SERVER_4, viewer!!.server)
+        assertEquals(2, viewer.images.size)
+        assertEquals("https://images.komiknesia.biz.id/1.webp", viewer.images[0].url)
+        assertEquals("https://komiknesia.web.id/solo-leveling-chapter-178/", viewer.prevEpisodeViewerUrl)
+        assertEquals(null, viewer.nextEpisodeViewerUrl)
+    }
+
+    @Test
+    fun storyServerAndReaderSettings_roundTripWithoutExternalBranding() {
+        assertEquals("Server 1", StoryServer.SERVER_1.displayName)
+        assertEquals("Server 2", StoryServer.SERVER_2.displayName)
+        assertTrue(StoryServer.SERVER_3.displayName.contains("Classic Comic"))
+        assertTrue(StoryServer.SERVER_3.isAntiBotBlocked)
+        assertFalse(StoryServer.SERVER_1.isAntiBotBlocked)
+        assertFalse(StoryServer.SERVER_2.isAntiBotBlocked)
+        assertFalse(StoryServer.SERVER_4.isAntiBotBlocked)
+
+        for (srv in StoryServer.entries) {
+            val lower = srv.displayName.lowercase()
+            assertFalse(lower.contains("webtoon"))
+            assertFalse(lower.contains("komiku"))
+            assertFalse(lower.contains("komiknesia"))
+            assertFalse(lower.contains("batcave"))
+        }
+
+        val encoded = StoryReaderSettingsStore.encodeSettings(
+            StoryReaderSettings(
+                readingDirection = StoryReadingDirection.HORIZONTAL_RTL,
+                background = StoryReaderBackground.SEPIA,
+                widthMode = StoryReaderWidthMode.COMFORTABLE_PADDING,
+                dimOverlayPercent = 0.25f,
+                autoScrollEnabled = true,
+                autoScrollSpeed = StoryAutoScrollSpeed.FAST,
+                tapEdgeToTurn = false,
+                keepScreenOn = true,
+                showProgressBar = false,
+                autoHideHudOnScroll = false,
+                defaultServer = StoryServer.SERVER_4,
+            )
+        )
+        val decoded = StoryReaderSettingsStore.decodeSettings(encoded)
+        assertEquals(StoryReadingDirection.HORIZONTAL_RTL, decoded.readingDirection)
+        assertEquals(StoryReaderBackground.SEPIA, decoded.background)
+        assertEquals(StoryReaderWidthMode.COMFORTABLE_PADDING, decoded.widthMode)
+        assertEquals(0.25f, decoded.dimOverlayPercent, 0.001f)
+        assertTrue(decoded.autoScrollEnabled)
+        assertEquals(StoryAutoScrollSpeed.FAST, decoded.autoScrollSpeed)
+        assertFalse(decoded.tapEdgeToTurn)
+        assertEquals(StoryServer.SERVER_4, decoded.defaultServer)
+
+        val k1 = storyIdentityKey(StoryServer.SERVER_2, 100L, "https://komiku.org/manga/abc/")
+        val k2 = storyIdentityKey(StoryServer.SERVER_4, 100L, "https://komiknesia.web.id/manga/abc/")
+        assertFalse(k1 == k2)
+    }
 }

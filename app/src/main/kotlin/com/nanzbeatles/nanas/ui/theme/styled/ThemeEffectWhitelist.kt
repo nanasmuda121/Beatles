@@ -87,8 +87,8 @@ object ThemeEffectWhitelist {
         "equalizer",
         "recognition",
         "recognition_history",
-        "story_detail/{titleNo}?type={type}&url={url}",
-        "story_viewer/{titleNo}/{episodeNo}?type={type}&viewerUrl={viewerUrl}&posterUrl={posterUrl}",
+        "story_detail/{titleNo}?type={type}&server={server}&url={url}",
+        "story_viewer/{titleNo}/{episodeNo}?type={type}&server={server}&viewerUrl={viewerUrl}&posterUrl={posterUrl}",
     )
 
     /**

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +65,7 @@ import coil3.request.crossfade
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.webtoon.StorySearchViewModel
+import com.nanzbeatles.nanas.webtoon.StoryServer
 import com.nanzbeatles.nanas.webtoon.WebtoonParser
 import com.nanzbeatles.nanas.webtoon.WebtoonSearchType
 import com.nanzbeatles.nanas.webtoon.WebtoonSummary
@@ -97,18 +96,31 @@ fun StorySearchScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             HamburgerModeButton(onClick = openModeMenu)
-            Text(
-                text = AppLocaleManager.localized("Search Stories", "Cari Komik"),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                color = fgColor,
-            )
+            Column {
+                Text(
+                    text = AppLocaleManager.localized("Search Stories", "Cari Cerita"),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = fgColor,
+                )
+                Text(
+                    text = uiState.server.displayName,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
+
+        ServerSwitcherStrip(
+            selectedServer = uiState.server,
+            onSelectServer = viewModel::selectServer,
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
 
         OutlinedTextField(
             value = uiState.query,
             onValueChange = viewModel::onQueryChange,
             placeholder = {
-                Text(AppLocaleManager.localized("Search Webtoon Originals & Canvas...", "Cari judul atau kreator Webtoon..."))
+                Text(AppLocaleManager.localized("Search comic titles or authors...", "Cari judul cerita, komik, atau kreator..."))
             },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
@@ -138,135 +150,166 @@ fun StorySearchScreen(
                 .padding(horizontal = 16.dp, vertical = 4.dp),
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                WebtoonSearchType.ALL to AppLocaleManager.localized("All", "Semua"),
-                WebtoonSearchType.WEBTOON to "Originals",
-                WebtoonSearchType.CHALLENGE to "Canvas",
-            ).forEach { (t, label) ->
-                FilterChip(
-                    selected = uiState.searchType == t,
-                    onClick = { viewModel.setSearchType(t) },
-                    label = { Text(label) },
-                )
+        if (uiState.server == StoryServer.SERVER_1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    WebtoonSearchType.ALL to AppLocaleManager.localized("All", "Semua"),
+                    WebtoonSearchType.WEBTOON to "Seri Pilihan",
+                    WebtoonSearchType.CHALLENGE to "Indie",
+                ).forEach { (t, label) ->
+                    FilterChip(
+                        selected = uiState.searchType == t,
+                        onClick = { viewModel.setSearchType(t) },
+                        label = { Text(label) },
+                    )
+                }
             }
         }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomAware + 18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (uiState.isLoading) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+        if (uiState.isServerBlocked) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                ServerBlockedNoticeCard(
+                    server = uiState.server,
+                    message = uiState.errorMessage,
+                    onSwitchServer = viewModel::selectServer,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = bottomAware + 18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (uiState.isLoading) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
                     }
                 }
-            }
 
-            // Live instant autocomplete dropdown results
-            if (uiState.instantSuggestions.isNotEmpty() && uiState.searchResult == null && !uiState.isLoading) {
-                item(key = "instant_header") {
-                    Text(
-                        text = AppLocaleManager.localized("Quick Matches", "Hasil Cepat"),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = fgColor.copy(alpha = 0.72f),
-                    )
-                }
-                items(uiState.instantSuggestions, key = { "inst_${it.type}_${it.titleNo}" }) { hit ->
-                    SearchComicRow(
-                        item = hit,
-                        onClick = {
-                            focusManager.clearFocus()
-                            navController.navigate(buildStoryDetailRoute(hit.titleNo, hit.type, hit.titleUrl))
-                        },
-                    )
-                }
-            }
-
-            // Submitted full search results
-            uiState.searchResult?.let { res ->
-                if (res.originals.isEmpty() && res.canvas.isEmpty()) {
-                    item(key = "search_empty") {
+                if (uiState.instantSuggestions.isNotEmpty() && uiState.searchResult == null && !uiState.isLoading) {
+                    item(key = "instant_header") {
                         Text(
-                            text = AppLocaleManager.localized("No comics found for \"${res.keyword}\"", "Komik tidak ditemukan untuk \"${res.keyword}\""),
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = AppLocaleManager.localized("Quick Matches", "Hasil Cepat"),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = fgColor.copy(alpha = 0.72f),
-                            modifier = Modifier.padding(vertical = 24.dp),
                         )
                     }
-                }
-                if (res.originals.isNotEmpty()) {
-                    item(key = "orig_res_hdr") {
-                        Text(
-                            text = "WEBTOON Originals (${res.originalsTotal})",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = fgColor,
-                        )
-                    }
-                    items(res.originals, key = { "orig_${it.titleNo}" }) { item ->
+                    items(uiState.instantSuggestions, key = { "inst_${it.identityKey}" }) { hit ->
                         SearchComicRow(
-                            item = item,
+                            item = hit,
                             onClick = {
                                 focusManager.clearFocus()
-                                navController.navigate(buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl))
+                                navController.navigate(
+                                    buildStoryDetailRoute(hit.titleNo, hit.type, hit.titleUrl, hit.server)
+                                )
                             },
                         )
                     }
                 }
-                if (res.canvas.isNotEmpty()) {
-                    item(key = "canvas_res_hdr") {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "WEBTOON Canvas (${res.canvasTotal})",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = fgColor,
-                        )
-                    }
-                    items(res.canvas, key = { "canv_${it.titleNo}" }) { item ->
-                        SearchComicRow(
-                            item = item,
-                            onClick = {
-                                focusManager.clearFocus()
-                                navController.navigate(buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl))
-                            },
-                        )
-                    }
-                }
-            }
 
-            // Trending titles when idle
-            if (uiState.query.isBlank() && uiState.trending.isNotEmpty()) {
-                item(key = "trending_hdr") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    ) {
-                        Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = AppLocaleManager.localized("Trending Searches", "Pencarian Populer"),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = fgColor,
-                        )
+                uiState.searchResult?.let { res ->
+                    if (res.originals.isEmpty() && res.canvas.isEmpty()) {
+                        item(key = "search_empty") {
+                            Text(
+                                text = AppLocaleManager.localized("No comics found for \"${res.keyword}\"", "Cerita tidak ditemukan untuk \"${res.keyword}\""),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = fgColor.copy(alpha = 0.72f),
+                                modifier = Modifier.padding(vertical = 24.dp),
+                            )
+                        }
+                    }
+                    if (res.originals.isNotEmpty()) {
+                        item(key = "orig_res_hdr") {
+                            val hdrLabel = if (res.server == StoryServer.SERVER_1) {
+                                "Seri Pilihan (${res.originalsTotal})"
+                            } else {
+                                "Hasil (${res.originalsTotal})"
+                            }
+                            Text(
+                                text = hdrLabel,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = fgColor,
+                            )
+                        }
+                        items(res.originals, key = { "orig_${it.identityKey}" }) { item ->
+                            SearchComicRow(
+                                item = item,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    navController.navigate(
+                                        buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    if (res.canvas.isNotEmpty()) {
+                        item(key = "canvas_res_hdr") {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = if (res.server == StoryServer.SERVER_1) {
+                                    "Indie (${res.canvasTotal})"
+                                } else {
+                                    "Manhwa (${res.canvasTotal})"
+                                },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = fgColor,
+                            )
+                        }
+                        items(res.canvas, key = { "canv_${it.identityKey}" }) { item ->
+                            SearchComicRow(
+                                item = item,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    navController.navigate(
+                                        buildStoryDetailRoute(item.titleNo, item.type, item.titleUrl, item.server)
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
-                items(uiState.trending, key = { "tr_${it.titleNo}" }) { trend ->
-                    SearchComicRow(
-                        item = trend,
-                        onClick = {
-                            focusManager.clearFocus()
-                            navController.navigate(buildStoryDetailRoute(trend.titleNo, trend.type, trend.titleUrl))
-                        },
-                    )
+
+                if (uiState.query.isBlank() && uiState.trending.isNotEmpty()) {
+                    item(key = "trending_hdr") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        ) {
+                            Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = AppLocaleManager.localized("Trending Searches", "Pencarian Populer"),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = fgColor,
+                            )
+                        }
+                    }
+                    items(uiState.trending, key = { "tr_${it.identityKey}" }) { trend ->
+                        SearchComicRow(
+                            item = trend,
+                            onClick = {
+                                focusManager.clearFocus()
+                                navController.navigate(
+                                    buildStoryDetailRoute(trend.titleNo, trend.type, trend.titleUrl, trend.server)
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -324,13 +367,19 @@ private fun SearchComicRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (item.type == WebtoonType.CANVAS) {
-                        BadgePill(text = "CANVAS", containerColor = Color(0xFF2563EB))
+                    val tag = when {
+                        item.comicTypeLabel.isNotBlank() -> item.comicTypeLabel.uppercase()
+                        item.server == StoryServer.SERVER_1 && item.type == WebtoonType.CANVAS -> "INDIE"
+                        else -> ""
+                    }
+                    if (tag.isNotBlank()) {
+                        BadgePill(text = tag, containerColor = Color(0xFF2563EB))
                     }
                 }
                 val meta = listOfNotNull(
                     item.genre.takeIf { it.isNotBlank() },
                     item.authorName?.takeIf { it.isNotBlank() },
+                    item.latestChapterLabel.takeIf { it.isNotBlank() },
                 ).joinToString(" • ")
                 if (meta.isNotBlank()) {
                     Text(
