@@ -136,6 +136,7 @@ import com.nanzbeatles.innertube.YouTube
 import com.nanzbeatles.innertube.models.SongItem
 import com.nanzbeatles.innertube.models.WatchEndpoint
 import com.nanzbeatles.nanas.constants.AppBarHeight
+import com.nanzbeatles.nanas.constants.AppExperienceModeKey
 import com.nanzbeatles.nanas.constants.AppLanguageKey
 import com.nanzbeatles.nanas.constants.CheckForUpdatesKey
 import com.nanzbeatles.nanas.constants.DarkModeKey
