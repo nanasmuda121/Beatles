@@ -72,8 +72,11 @@ fun ShareSongBottomSheet(
     var isGenerating by remember { mutableStateOf(true) }
     var showLyricVideoDialog by remember { mutableStateOf(false) }
     var lyricsEntries by remember { mutableStateOf<List<LyricsEntry>?>(null) }
+    var dbSongDurationSec by remember(songData.id) { mutableStateOf(0) }
 
     LaunchedEffect(songData.id) {
+        val dbSong = database.song(songData.id).firstOrNull()
+        dbSongDurationSec = dbSong?.song?.duration ?: 0
         val entity = database.lyrics(songData.id).firstOrNull()
         if (entity != null && entity.lyrics.isNotBlank()) {
             lyricsEntries = LyricsUtils.parseLyrics(entity.lyrics)
@@ -334,18 +337,33 @@ fun ShareSongBottomSheet(
     }
 
     if (showLyricVideoDialog) {
-        val metadata = remember(songData) {
+        val playerConnection = LocalPlayerConnection.current
+        val currentPosition = playerConnection?.player?.currentPosition ?: 0L
+        val activePlayerDurSec = playerConnection
+            ?.takeIf { it.mediaMetadata.value?.id == songData.id }
+            ?.let { conn ->
+                val metaDur = conn.mediaMetadata.value?.duration ?: 0
+                val pDur = conn.player.duration
+                    .takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0L }
+                    ?.div(1000L)
+                    ?.toInt() ?: 0
+                maxOf(metaDur, pDur)
+            } ?: 0
+        val resolvedDurationSec = maxOf(
+            (songData.duration ?: 0L).toInt(),
+            dbSongDurationSec,
+            activePlayerDurSec
+        )
+        val metadata = remember(songData, resolvedDurationSec) {
             MediaMetadata(
                 id = songData.id,
                 title = songData.title,
                 artists = listOf(MediaMetadata.Artist(name = songData.artist, id = null)),
-                duration = (songData.duration ?: 0L).toInt(),
+                duration = resolvedDurationSec,
                 thumbnailUrl = songData.thumbnailUrl,
                 album = songData.album?.let { MediaMetadata.Album(id = "", title = it) }
             )
         }
-        val playerConnection = LocalPlayerConnection.current
-        val currentPosition = playerConnection?.player?.currentPosition ?: 0L
 
         LyricVideoCreationDialog(
             mediaMetadata = metadata,

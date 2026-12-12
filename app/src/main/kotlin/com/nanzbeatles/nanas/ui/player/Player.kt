@@ -2584,13 +2584,17 @@ fun BottomSheetPlayer(
 
     val currentMetadata = mediaMetadata
     if (showShareSheet && currentMetadata != null) {
+        val playerDurSec = playerConnection.player.duration
+            .takeIf { it != androidx.media3.common.C.TIME_UNSET && it > 0L }
+            ?.div(1000L)
         ShareSongBottomSheet(
             songData = ShareUtils.SongShareData(
                 id = currentMetadata.id,
                 title = currentMetadata.title,
                 artist = currentMetadata.artists.joinToString(", ") { it.name },
                 album = currentMetadata.album?.title,
-                thumbnailUrl = currentMetadata.thumbnailUrl
+                thumbnailUrl = currentMetadata.thumbnailUrl,
+                duration = currentMetadata.duration.toLong().takeIf { it > 0L } ?: playerDurSec
             ),
             onDismiss = { showShareSheet = false }
         )

@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,9 +80,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.datastore.preferences.core.edit
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.datasource.cache.SimpleCache
 import coil3.compose.AsyncImage
+import com.nanzbeatles.nanas.LocalDatabase
 import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.constants.AudioStyleMode
@@ -149,14 +152,16 @@ fun LyricVideoCreationDialog(
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val playerConnection = LocalPlayerConnection.current
+    val database = LocalDatabase.current
     val downloadCache: SimpleCache? = playerConnection?.service?.downloadCache
     val playerCache: SimpleCache? = playerConnection?.service?.playerCache
 
-    val songDurationSec = mediaMetadata.duration.takeIf { it > 0 } ?: 180
     val artistNames = remember(mediaMetadata.artists) {
         mediaMetadata.artists.joinToString { it.name }.ifBlank { "Beatles" }
     }
 
+    val dbSong by database.song(mediaMetadata.id).collectAsState(initial = null)
+    val activePlayerMeta by (playerConnection?.mediaMetadata ?: kotlinx.coroutines.flow.MutableStateFlow(null)).collectAsState()
     val currentSongEntity by (playerConnection?.currentSong ?: kotlinx.coroutines.flow.MutableStateFlow(null)).collectAsState(initial = null)
     val activeAudioStyle by (playerConnection?.service?.audioStyleMode ?: kotlinx.coroutines.flow.MutableStateFlow(AudioStyleMode.NORMAL)).collectAsState()
     val activeEqSummary = remember { EQProfileRepository.getActiveEqSummaryLabel(context) }
@@ -185,12 +190,92 @@ fun LyricVideoCreationDialog(
         }
     }
 
+    var livePlayerDurationSec by remember(mediaMetadata.id) {
+        val durMs = if (playerConnection?.mediaMetadata?.value?.id == mediaMetadata.id) {
+            playerConnection.player.duration
+        } else {
+            C.TIME_UNSET
+        }
+        mutableIntStateOf(
+            if (durMs != C.TIME_UNSET && durMs > 0L) (durMs / 1000L).toInt() else 0
+        )
+    }
+    var probedAudioDurationSec by remember(mediaMetadata.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(mediaMetadata.id, activePlayerMeta?.id) {
+        if (activePlayerMeta?.id == mediaMetadata.id) {
+            for (attempt in 0 until 8) {
+                val pDurMs = playerConnection?.player?.duration ?: C.TIME_UNSET
+                if (pDurMs != C.TIME_UNSET && pDurMs > 0L) {
+                    val pDurSec = (pDurMs / 1000L).toInt()
+                    if (pDurSec > livePlayerDurationSec) {
+                        livePlayerDurationSec = pDurSec
+                    }
+                    break
+                }
+                delay(350L)
+            }
+        }
+    }
+
+    val lyricsMaxSec = remember(videoLyricsOnly) {
+        val maxMs = videoLyricsOnly?.maxOfOrNull { entry ->
+            val lastWordEndMs = entry.words?.maxOfOrNull { (it.endTime * 1000.0).toLong() } ?: 0L
+            maxOf(entry.time, lastWordEndMs)
+        } ?: 0L
+        if (maxMs > 0L) (maxMs / 1000L).toInt() + 12 else 0
+    }
+
+    val primaryAuthoritativeSec = maxOf(
+        mediaMetadata.duration.takeIf { it > 0 } ?: 0,
+        dbSong?.song?.duration?.takeIf { it > 0 } ?: 0,
+        currentSongEntity?.takeIf { it.id == mediaMetadata.id }?.song?.duration?.takeIf { it > 0 } ?: 0,
+        activePlayerMeta?.takeIf { it.id == mediaMetadata.id }?.duration?.takeIf { it > 0 } ?: 0,
+        livePlayerDurationSec
+    )
+
+    LaunchedEffect(mediaMetadata.id, primaryAuthoritativeSec) {
+        if (primaryAuthoritativeSec <= 0) {
+            val probed = LyricVideoShareUtils.probeAudioDurationSec(
+                context = context,
+                mediaId = mediaMetadata.id,
+                downloadCache = downloadCache,
+                playerCache = playerCache
+            )
+            if (probed > 0) {
+                probedAudioDurationSec = probed
+            }
+        }
+    }
+
+    val knownSongDurationSec = maxOf(primaryAuthoritativeSec, lyricsMaxSec, probedAudioDurationSec)
+    val currentPosFloorSec = if (currentPlaybackPositionMs > 0L) {
+        (currentPlaybackPositionMs / 1000L).toInt() + 45
+    } else 0
+    // Never artificially cap tracks at 180s (3 min) when full duration metadata is temporarily unavailable
+    val songDurationSec = maxOf(knownSongDurationSec.takeIf { it > 0 } ?: 360, currentPosFloorSec, 15)
+
     val initialStartSec = (currentPlaybackPositionMs / 1000f)
         .coerceIn(0f, maxOf(0f, songDurationSec.toFloat() - 30f))
     val initialEndSec = minOf(songDurationSec.toFloat(), initialStartSec + 30f)
 
-    var startTimeSec by remember { mutableFloatStateOf(initialStartSec) }
-    var endTimeSec by remember { mutableFloatStateOf(initialEndSec) }
+    var startTimeSec by remember(mediaMetadata.id) { mutableFloatStateOf(initialStartSec) }
+    var endTimeSec by remember(mediaMetadata.id) { mutableFloatStateOf(initialEndSec) }
+    var hasUserAdjustedRange by remember(mediaMetadata.id) { mutableStateOf(false) }
+
+    LaunchedEffect(songDurationSec) {
+        val maxDur = songDurationSec.toFloat()
+        if (!hasUserAdjustedRange) {
+            val targetStart = (currentPlaybackPositionMs / 1000f)
+                .coerceIn(0f, maxOf(0f, maxDur - 30f))
+            val targetEnd = minOf(maxDur, maxOf(targetStart + 3f, targetStart + 30f))
+            startTimeSec = targetStart
+            endTimeSec = targetEnd
+        } else {
+            if (startTimeSec > maxDur - 3f) startTimeSec = maxOf(0f, maxDur - 3f)
+            if (endTimeSec > maxDur) endTimeSec = maxDur
+        }
+    }
 
     var isGenerating by remember { mutableStateOf(false) }
     var currentStage by remember { mutableStateOf("Menyiapkan...") }
@@ -1702,12 +1787,19 @@ fun LyricVideoCreationDialog(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "Durasi & Rentang Klip",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
+                                        Column {
+                                            Text(
+                                                text = "Durasi & Rentang Klip",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Total lagu: ${formatTime(songDurationSec.toFloat())}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
                                             color = MaterialTheme.colorScheme.primaryContainer
@@ -1744,6 +1836,7 @@ fun LyricVideoCreationDialog(
                                                     .weight(1f)
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .clickable {
+                                                        hasUserAdjustedRange = true
                                                         if (dur == -1) {
                                                             startTimeSec = 0f
                                                             endTimeSec = songDurationSec.toFloat()
@@ -1788,11 +1881,17 @@ fun LyricVideoCreationDialog(
                                         }
                                     }
 
-                                    // Range Slider
+                                    // Range Slider across full song duration
+                                    val safeSliderStart = startTimeSec.coerceIn(0f, maxOf(0f, songDurationSec.toFloat() - 3f))
+                                    val safeSliderEnd = endTimeSec.coerceIn(
+                                        minOf(songDurationSec.toFloat(), safeSliderStart + 3f),
+                                        songDurationSec.toFloat()
+                                    )
                                     RangeSlider(
-                                        value = startTimeSec..endTimeSec,
+                                        value = safeSliderStart..safeSliderEnd,
                                         onValueChange = { range ->
                                             if (range.endInclusive - range.start >= 3f) {
+                                                hasUserAdjustedRange = true
                                                 startTimeSec = range.start
                                                 endTimeSec = range.endInclusive
                                             }
@@ -1812,6 +1911,7 @@ fun LyricVideoCreationDialog(
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .clickable {
+                                                    hasUserAdjustedRange = true
                                                     val selDur = (endTimeSec - startTimeSec).coerceAtLeast(10f)
                                                     startTimeSec = curSec.coerceIn(0f, maxOf(0f, songDurationSec.toFloat() - 3f))
                                                     endTimeSec = minOf(songDurationSec.toFloat(), startTimeSec + selDur)
@@ -1837,6 +1937,102 @@ fun LyricVideoCreationDialog(
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                                 )
+                                            }
+                                        }
+                                    }
+
+                                    // Compact Lyric Line Jump Picker (easy Reff selection)
+                                    val syncedJumpLines = remember(videoLyricsOnly) {
+                                        videoLyricsOnly?.filter { it.text.isNotBlank() && it.time >= 0L }.orEmpty()
+                                    }
+                                    val hasSyncedTimestamps = remember(syncedJumpLines) {
+                                        syncedJumpLines.count { it.time > 0L } >= 2
+                                    }
+                                    var showLyricJumpPicker by remember { mutableStateOf(false) }
+                                    if (hasSyncedTimestamps) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { showLyricJumpPicker = !showLyricJumpPicker },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Pilih baris lirik (lompat langsung ke Reff)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = if (showLyricJumpPicker) "Tutup ▲" else "${syncedJumpLines.size} baris ▼",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        if (showLyricJumpPicker) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = 176.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                                                    .verticalScroll(rememberScrollState())
+                                                    .padding(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                syncedJumpLines.forEach { entry ->
+                                                    val lineSec = entry.time / 1000f
+                                                    val inSelectedRange = lineSec in startTimeSec..endTimeSec
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(
+                                                                if (inSelectedRange) {
+                                                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                                                } else {
+                                                                    Color.Transparent
+                                                                }
+                                                            )
+                                                            .clickable {
+                                                                hasUserAdjustedRange = true
+                                                                val clipLen = (endTimeSec - startTimeSec).coerceIn(10f, maxOf(10f, songDurationSec.toFloat()))
+                                                                val newStart = lineSec.coerceIn(0f, maxOf(0f, songDurationSec.toFloat() - 3f))
+                                                                val newEnd = minOf(songDurationSec.toFloat(), maxOf(newStart + 3f, newStart + clipLen))
+                                                                startTimeSec = newStart
+                                                                endTimeSec = newEnd
+                                                                showLyricJumpPicker = false
+                                                            }
+                                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = formatTime(lineSec),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                        Text(
+                                                            text = entry.text,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }

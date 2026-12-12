@@ -85,6 +85,69 @@ object LyricVideoShareUtils {
     private const val TAG = "LyricVideoShareUtils"
     private val clipMutex = Mutex()
 
+    private fun extractDurationSecFromFile(file: File): Int {
+        if (!file.exists() || file.length() < 1024L) return 0
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("audio/") && format.containsKey(MediaFormat.KEY_DURATION)) {
+                    val durUs = format.getLong(MediaFormat.KEY_DURATION)
+                    if (durUs > 0L) return (durUs / 1_000_000L).toInt()
+                }
+            }
+            0
+        } catch (_: Exception) {
+            0
+        } finally {
+            try { extractor.release() } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Resolves full audio duration in seconds from local cache, ExoPlayer cache,
+     * or YouTube player metadata when MediaMetadata.duration is missing/zero.
+     */
+    suspend fun probeAudioDurationSec(
+        context: Context,
+        mediaId: String,
+        downloadCache: SimpleCache? = null,
+        playerCache: SimpleCache? = null,
+    ): Int = withContext(Dispatchers.IO) {
+        if (mediaId.isBlank()) return@withContext 0
+        FallbackAudioResolver.getCachedStreamFile(mediaId)?.let { fallbackFile ->
+            val dur = extractDurationSecFromFile(fallbackFile)
+            if (dur > 0) return@withContext dur
+        }
+        val audioDir = File(context.cacheDir, "temp_lyric_audio").apply { mkdirs() }
+        for (cache in listOfNotNull(downloadCache, playerCache)) {
+            val matchingKey = cache.keys.firstOrNull { it == mediaId || it.contains(mediaId) } ?: continue
+            val tempProbe = File(audioDir, "probe_${mediaId}_${System.currentTimeMillis()}.tmp")
+            try {
+                if (copyFromCache(cache, matchingKey, tempProbe)) {
+                    val dur = extractDurationSecFromFile(tempProbe)
+                    if (dur > 0) return@withContext dur
+                }
+            } finally {
+                tempProbe.delete()
+            }
+        }
+        try {
+            val cm = context.getSystemService<ConnectivityManager>() ?: return@withContext 0
+            val playbackData = YTPlayerUtils.playerResponseForPlayback(
+                videoId = mediaId,
+                audioQuality = AudioQuality.LOW,
+                connectivityManager = cm,
+                preferMp4Audio = true
+            ).getOrNull()
+            playbackData?.videoDetails?.lengthSeconds?.toIntOrNull()?.takeIf { it > 0 } ?: 0
+        } catch (_: Exception) {
+            0
+        }
+    }
+
     /**
      * Checks if the given local file is a valid, readable AAC audio file that MediaExtractor and MediaMuxer can handle.
      */

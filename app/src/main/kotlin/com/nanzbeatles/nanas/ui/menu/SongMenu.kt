@@ -400,7 +400,8 @@ fun SongMenu(
                         title = song.song.title,
                         artist = orderedArtists.joinToString(", ") { it.name },
                         album = song.song.albumName,
-                        thumbnailUrl = song.thumbnailUrl
+                        thumbnailUrl = song.thumbnailUrl,
+                        duration = song.song.duration.toLong().takeIf { it > 0L }
                     ),
                     onDismiss = {
                         showShareDialog = false

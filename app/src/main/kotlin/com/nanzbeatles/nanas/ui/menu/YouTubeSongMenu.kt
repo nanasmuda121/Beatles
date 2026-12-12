@@ -330,7 +330,8 @@ fun YouTubeSongMenu(
                         title = song.title,
                         artist = song.artists.joinToString(", ") { it.name },
                         album = song.album?.name,
-                        thumbnailUrl = song.thumbnail
+                        thumbnailUrl = song.thumbnail,
+                        duration = song.duration?.toLong()?.takeIf { it > 0L }
                     ),
                     onDismiss = {
                         showShareDialog = false
