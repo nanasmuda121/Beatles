@@ -853,7 +853,14 @@ object LyricVideoShareUtils {
 
             val result = context.imageLoader.execute(request)
             if (result is SuccessResult) {
-                result.image.toBitmap()
+                val sharedBmp = result.image.toBitmap()
+                // Always clone Coil's cached Bitmap before any caller can mutate or recycle it;
+                // otherwise MemoryCache holds a recycled Bitmap and AsyncImage crashes on draw.
+                if (!sharedBmp.isRecycled) {
+                    sharedBmp.copy(Bitmap.Config.ARGB_8888, false)
+                } else {
+                    null
+                }
             } else null
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Could not load cover bitmap")

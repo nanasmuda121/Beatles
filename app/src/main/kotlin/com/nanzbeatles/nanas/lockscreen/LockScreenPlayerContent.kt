@@ -264,7 +264,7 @@ fun LockScreenPlayerContent(
                     .build()
                 val result = context.imageLoader.execute(request)
                 val rawBmp = result.image?.toBitmap()
-                if (rawBmp != null) {
+                if (rawBmp != null && !rawBmp.isRecycled) {
                     val palette = Palette.from(rawBmp).maximumColorCount(16).generate()
                     val pickedRgb = palette.darkMutedSwatch?.rgb
                         ?: palette.mutedSwatch?.rgb

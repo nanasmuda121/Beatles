@@ -828,7 +828,7 @@ fun BottomSheetPlayer(
                                         .build()
                                     val result = context.imageLoader.execute(req)
                                     val raw = result.image?.toBitmap()
-                                    if (raw != null) {
+                                    if (raw != null && !raw.isRecycled) {
                                         fastBoxBlurBitmap(raw, radius = if (useDarkTheme) 6 else 5).asImageBitmap()
                                     } else {
                                         null

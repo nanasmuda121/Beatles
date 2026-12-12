@@ -349,7 +349,7 @@ class LyricVideoRenderer(
      * Prepares and caches circular cropped cover art.
      */
     fun setCoverBitmap(cover: Bitmap?) {
-        if (cover == null) {
+        if (cover == null || cover.isRecycled) {
             circularCoverBitmap = null
             cachedSourceCover = null
             entryLinesCache.clear()

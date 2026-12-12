@@ -379,7 +379,7 @@ class NanzBeatlesWidgetManager @Inject constructor(
         canvas.drawRect(rect, basePaint)
 
         // 2. Subtle airy refractive album art tint (only ~10% alpha so glass stays ultra-clear)
-        if (albumArt != null) {
+        if (albumArt != null && !albumArt.isRecycled) {
             try {
                 val tinyW = 24
                 val tinyH = 16
@@ -389,8 +389,8 @@ class NanzBeatlesWidgetManager @Inject constructor(
                     alpha = 26
                 }
                 canvas.drawBitmap(blurred, 0f, 0f, artPaint)
-                if (blurred != tiny) blurred.recycle()
-                if (tiny != albumArt) tiny.recycle()
+                if (blurred !== tiny && !blurred.isRecycled) blurred.recycle()
+                if (tiny !== albumArt && !tiny.isRecycled) tiny.recycle()
             } catch (_: Exception) {
             }
         }
@@ -534,8 +534,8 @@ class NanzBeatlesWidgetManager @Inject constructor(
         val scaledArt = Bitmap.createScaledBitmap(squareArt, artDiameter, artDiameter, true)
         val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(scaledArt, artInset, artInset, artPaint)
-        if (scaledArt != squareArt) scaledArt.recycle()
-        if (squareArt != sourceArt) squareArt.recycle()
+        if (scaledArt !== squareArt && !scaledArt.isRecycled) scaledArt.recycle()
+        if (squareArt !== sourceArt && !squareArt.isRecycled) squareArt.recycle()
 
         // 2. Subtle glass rim around artwork
         val innerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -677,7 +677,12 @@ class NanzBeatlesWidgetManager @Inject constructor(
                     .crossfade(300)
                     .build()
                 val result = imageLoader.execute(request)
-                result.image?.toBitmap()
+                val rawBmp = result.image?.toBitmap()
+                if (rawBmp != null && !rawBmp.isRecycled) {
+                    rawBmp.copy(Bitmap.Config.ARGB_8888, false)
+                } else {
+                    null
+                }
             } catch (e: Exception) {
                 null
             }
@@ -685,6 +690,9 @@ class NanzBeatlesWidgetManager @Inject constructor(
     }
 
     private fun getRoundedCornerBitmap(bitmap: Bitmap, cornerRadius: Float): Bitmap {
+        if (bitmap.isRecycled) {
+            return Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        }
         // Ensure the bitmap is square for thumbnails
         val size = minOf(bitmap.width, bitmap.height)
         val xOffset = (bitmap.width - size) / 2
@@ -701,7 +709,7 @@ class NanzBeatlesWidgetManager @Inject constructor(
         val rect = RectF(0f, 0f, size.toFloat(), size.toFloat())
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, paint)
 
-        if (squareBitmap != bitmap) {
+        if (squareBitmap !== bitmap && !squareBitmap.isRecycled) {
             squareBitmap.recycle()
         }
 
