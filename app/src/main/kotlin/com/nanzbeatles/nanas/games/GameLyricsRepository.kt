@@ -28,6 +28,39 @@ data class MissingLyricsQuestion(
     val source: LyricsQuizSource,
 )
 
+enum class SongQuizKind {
+    FROM_LYRICS,
+    FROM_BLUR_COVER,
+}
+
+data class SongTriviaQuestion(
+    val kind: SongQuizKind,
+    val songId: String?,
+    val correctTitle: String,
+    val correctArtist: String,
+    val thumbnailUrl: String?,
+    val clueLines: List<String>,
+    val choices: List<String>,
+    val source: LyricsQuizSource,
+)
+
+data class LyricScrambleChallenge(
+    val songTitle: String,
+    val artistName: String,
+    val thumbnailUrl: String?,
+    val wordsInOrder: List<String>,
+    val scrambledWords: List<String>,
+    val source: LyricsQuizSource,
+)
+
+data class MemoryMatchDeckItem(
+    val pairKey: String,
+    val songTitle: String,
+    val artistName: String,
+    val thumbnailUrl: String?,
+    val accentArgb: Long,
+)
+
 private data class BuiltInSongLyricSample(
     val title: String,
     val artist: String,
@@ -338,5 +371,206 @@ object GameLyricsRepository {
         }
 
         deck.shuffled().take(targetCount)
+    }
+
+    suspend fun loadSongTriviaDeck(
+        database: MusicDatabase,
+        targetCount: Int = 8,
+    ): List<SongTriviaQuestion> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<SongTriviaQuestion>()
+        val dbSongsWithLyrics = runCatching { database.getSongsWithLyrics(limit = 50) }.getOrNull().orEmpty()
+        val allTopSongs = runCatching { database.getTopSongsForGames(limit = 60) }.getOrNull().orEmpty()
+
+        val titlePool = (
+            dbSongsWithLyrics.map { "${it.title} — ${it.artists.joinToString { a -> a.name }.ifBlank { "Artist" }}" } +
+                allTopSongs.map { "${it.title} — ${it.artists.joinToString { a -> a.name }.ifBlank { "Artist" }}" } +
+                builtInBank.map { "${it.title} — ${it.artist}" }
+            ).distinct()
+
+        // Prefer cover-blur quiz for songs with thumbnails & lyric-snippet quiz for songs with lyrics
+        for (song in allTopSongs.shuffled()) {
+            if (out.size >= targetCount) break
+            if (!song.thumbnailUrl.isNullOrBlank()) {
+                val artistStr = song.artists.joinToString { it.name }.ifBlank { "Artist" }
+                val correct = "${song.title} — $artistStr"
+                val distractors = titlePool.filter { it != correct }.shuffled().take(3)
+                if (distractors.size == 3) {
+                    out.add(
+                        SongTriviaQuestion(
+                            kind = SongQuizKind.FROM_BLUR_COVER,
+                            songId = song.id,
+                            correctTitle = song.title,
+                            correctArtist = artistStr,
+                            thumbnailUrl = song.thumbnailUrl,
+                            clueLines = emptyList(),
+                            choices = (distractors + correct).shuffled(),
+                            source = LyricsQuizSource.USER_LIBRARY,
+                        ),
+                    )
+                }
+            }
+        }
+
+        for (song in dbSongsWithLyrics.shuffled()) {
+            if (out.size >= targetCount) break
+            val entity = runCatching { database.getLyricsById(song.id) }.getOrNull() ?: continue
+            val lines = parseCleanLines(entity.lyrics)
+            if (lines.size < 2) continue
+            val idx = Random.nextInt(0, lines.size - 1)
+            val artistStr = song.artists.joinToString { it.name }.ifBlank { "Artist" }
+            val correct = "${song.title} — $artistStr"
+            val distractors = titlePool.filter { it != correct }.shuffled().take(3)
+            if (distractors.size == 3) {
+                out.add(
+                    SongTriviaQuestion(
+                        kind = SongQuizKind.FROM_LYRICS,
+                        songId = song.id,
+                        correctTitle = song.title,
+                        correctArtist = artistStr,
+                        thumbnailUrl = song.thumbnailUrl,
+                        clueLines = listOf(lines[idx], lines[idx + 1]),
+                        choices = (distractors + correct).shuffled(),
+                        source = LyricsQuizSource.USER_LIBRARY,
+                    ),
+                )
+            }
+        }
+
+        for (sample in builtInBank.shuffled()) {
+            if (out.size >= targetCount) break
+            val correct = "${sample.title} — ${sample.artist}"
+            if (out.any { "${it.correctTitle} — ${it.correctArtist}" == correct }) continue
+            val distractors = titlePool.filter { it != correct }.shuffled().take(3)
+            val idx = Random.nextInt(0, (sample.lines.size - 1).coerceAtLeast(1))
+            val clue = listOfNotNull(sample.lines.getOrNull(idx), sample.lines.getOrNull(idx + 1))
+            if (distractors.size == 3 && clue.isNotEmpty()) {
+                out.add(
+                    SongTriviaQuestion(
+                        kind = SongQuizKind.FROM_LYRICS,
+                        songId = null,
+                        correctTitle = sample.title,
+                        correctArtist = sample.artist,
+                        thumbnailUrl = null,
+                        clueLines = clue,
+                        choices = (distractors + correct).shuffled(),
+                        source = LyricsQuizSource.BUILTIN_BANK,
+                    ),
+                )
+            }
+        }
+
+        out.shuffled().take(targetCount)
+    }
+
+    suspend fun loadScrambleDeck(
+        database: MusicDatabase,
+        targetCount: Int = 6,
+    ): List<LyricScrambleChallenge> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<LyricScrambleChallenge>()
+        val dbSongs = runCatching { database.getSongsWithLyrics(limit = 40) }.getOrNull().orEmpty().shuffled()
+
+        fun buildFromLine(
+            title: String,
+            artist: String,
+            thumb: String?,
+            rawLine: String,
+            source: LyricsQuizSource,
+        ): LyricScrambleChallenge? {
+            val tokens = rawLine.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            if (tokens.size !in 4..9) return null
+            var scrambled = tokens.shuffled()
+            if (scrambled == tokens) {
+                scrambled = tokens.reversed()
+            }
+            return LyricScrambleChallenge(
+                songTitle = title,
+                artistName = artist,
+                thumbnailUrl = thumb,
+                wordsInOrder = tokens,
+                scrambledWords = scrambled,
+                source = source,
+            )
+        }
+
+        for (song in dbSongs) {
+            if (out.size >= targetCount) break
+            val entity = runCatching { database.getLyricsById(song.id) }.getOrNull() ?: continue
+            val lines = parseCleanLines(entity.lyrics).shuffled()
+            for (line in lines) {
+                buildFromLine(
+                    title = song.title,
+                    artist = song.artists.joinToString { it.name }.ifBlank { "Artist" },
+                    thumb = song.thumbnailUrl,
+                    rawLine = line,
+                    source = LyricsQuizSource.USER_LIBRARY,
+                )?.let {
+                    out.add(it)
+                    break
+                }
+            }
+        }
+
+        for (sample in builtInBank.shuffled()) {
+            if (out.size >= targetCount) break
+            for (line in sample.lines.shuffled()) {
+                buildFromLine(
+                    title = sample.title,
+                    artist = sample.artist,
+                    thumb = null,
+                    rawLine = line,
+                    source = LyricsQuizSource.BUILTIN_BANK,
+                )?.let {
+                    out.add(it)
+                    break
+                }
+            }
+        }
+
+        out.take(targetCount)
+    }
+
+    suspend fun loadMemoryMatchDeck(
+        database: MusicDatabase,
+        pairCount: Int = 8,
+    ): List<MemoryMatchDeckItem> = withContext(Dispatchers.IO) {
+        val palette = longArrayOf(
+            0xFF38BDF8L, 0xFF8B5CF6L, 0xFF22C55EL, 0xFFF59E0BL,
+            0xFFEC4899L, 0xFFEF4444L, 0xFF14B8A6L, 0xFF6366F1L,
+        )
+        val items = mutableListOf<MemoryMatchDeckItem>()
+        val usedTitles = HashSet<String>()
+        val dbSongs = runCatching { database.getTopSongsForGames(limit = 50) }.getOrNull().orEmpty().shuffled()
+
+        for (song in dbSongs) {
+            if (items.size >= pairCount) break
+            if (usedTitles.add(song.title.lowercase())) {
+                items.add(
+                    MemoryMatchDeckItem(
+                        pairKey = "db_${song.id}",
+                        songTitle = song.title,
+                        artistName = song.artists.joinToString { it.name }.ifBlank { "Artist" },
+                        thumbnailUrl = song.thumbnailUrl,
+                        accentArgb = palette[items.size % palette.size],
+                    ),
+                )
+            }
+        }
+
+        for (sample in builtInBank.shuffled()) {
+            if (items.size >= pairCount) break
+            if (usedTitles.add(sample.title.lowercase())) {
+                items.add(
+                    MemoryMatchDeckItem(
+                        pairKey = "builtin_${sample.title}",
+                        songTitle = sample.title,
+                        artistName = sample.artist,
+                        thumbnailUrl = null,
+                        accentArgb = palette[items.size % palette.size],
+                    ),
+                )
+            }
+        }
+
+        items.take(pairCount)
     }
 }

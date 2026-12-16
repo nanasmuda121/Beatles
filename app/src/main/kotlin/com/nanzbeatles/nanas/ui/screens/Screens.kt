@@ -131,9 +131,91 @@ sealed class Screens(
         vectorActive = Icons.Rounded.Bolt,
     )
 
+    object GamePitchQuiz : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_pitch_quiz",
+    )
+
+    object GameChordMaster : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_chord_master",
+    )
+
+    object GameTempoTap : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_tempo_tap",
+    )
+
+    object GamePianoTiles : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_piano_tiles",
+    )
+
+    object GameBeatDodger : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_beat_dodger",
+    )
+
+    object GameWaveRider : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_wave_rider",
+    )
+
+    object GameVinylStop : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_vinyl_stop",
+    )
+
+    object GameSongQuiz : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_song_quiz",
+    )
+
+    object GameLyricScramble : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.lyrics,
+        iconIdActive = R.drawable.lyrics,
+        route = "game_lyric_scramble",
+    )
+
+    object GameMemoryMatch : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_memory_match",
+    )
+
     companion object {
         val MainScreens = listOf(Home, Search, Library, Profile)
         val StoryScreens = listOf(StoryHome, StorySchedule, StorySearch, StoryLibrary)
         val GameScreens = listOf(GameHome, GameRhythm, GameLyrics, GameCatcher)
+        val ImmersiveGameRoutes = setOf(
+            GameRhythm.route,
+            GameCatcher.route,
+            GamePitchQuiz.route,
+            GameChordMaster.route,
+            GameTempoTap.route,
+            GamePianoTiles.route,
+            GameBeatDodger.route,
+            GameWaveRider.route,
+            GameVinylStop.route,
+            GameMemoryMatch.route,
+        )
     }
 }

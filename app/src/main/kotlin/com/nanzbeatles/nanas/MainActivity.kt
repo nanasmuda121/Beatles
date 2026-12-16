@@ -844,9 +844,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val isGameRoute = currentRoute?.startsWith("game_") == true
-                val isImmersiveGameRoute =
-                    currentRoute == Screens.GameRhythm.route ||
-                        currentRoute == Screens.GameCatcher.route
+                val isImmersiveGameRoute = currentRoute in Screens.ImmersiveGameRoutes
                 val shouldShowNavigationBar = remember(currentRoute, navigationItemRoutes, isGameRoute) {
                     !isGameRoute && (
                         currentRoute == null ||

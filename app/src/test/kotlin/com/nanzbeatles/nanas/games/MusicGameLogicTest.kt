@@ -74,5 +74,10 @@ class MusicGameLogicTest {
         assertTrue(rhythmXp in 8..55)
         assertTrue(lyricsXp in 8..55)
         assertTrue(catcherXp in 8..55)
+        assertEquals(13, MusicGameType.entries.size)
+        for (type in MusicGameType.entries) {
+            val xp = MusicGameManager.computeRewardXp(type, 500, 5)
+            assertTrue("XP out of bounds for $type", xp in 8..55)
+        }
     }
 }

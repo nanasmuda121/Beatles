@@ -29,6 +29,16 @@ enum class MusicGameType {
     RHYTHM_MEMORY,
     MISSING_LYRICS,
     BEAT_CATCHER,
+    PITCH_QUIZ,
+    CHORD_MASTER,
+    TEMPO_TAP,
+    PIANO_TILES,
+    BEAT_DODGER,
+    WAVE_RIDER,
+    VINYL_STOP,
+    SONG_QUIZ,
+    LYRIC_SCRAMBLE,
+    MEMORY_MATCH,
 }
 
 data class MusicGameStats(
@@ -38,12 +48,28 @@ data class MusicGameStats(
     val lyricsBestStreak: Int = 0,
     val catcherBestScore: Int = 0,
     val catcherBestAccuracy: Int = 0,
+    val extraScores: Map<String, Int> = emptyMap(),
+    val extraMetrics: Map<String, Int> = emptyMap(),
     val totalGamesPlayed: Int = 0,
     val dailyExpEpochDay: Long = LocalDate.now().toEpochDay(),
     val dailyGameXpEarned: Int = 0,
 ) {
     val dailyCapRemaining: Int
         get() = (MusicGameManager.DAILY_GAME_XP_CAP - dailyGameXpEarned).coerceAtLeast(0)
+
+    fun bestScoreFor(type: MusicGameType): Int = when (type) {
+        MusicGameType.RHYTHM_MEMORY -> rhythmBestScore
+        MusicGameType.MISSING_LYRICS -> lyricsBestScore
+        MusicGameType.BEAT_CATCHER -> catcherBestScore
+        else -> extraScores[type.name] ?: 0
+    }
+
+    fun bestMetricFor(type: MusicGameType): Int = when (type) {
+        MusicGameType.RHYTHM_MEMORY -> rhythmBestRound
+        MusicGameType.MISSING_LYRICS -> lyricsBestStreak
+        MusicGameType.BEAT_CATCHER -> catcherBestAccuracy
+        else -> extraMetrics[type.name] ?: 0
+    }
 }
 
 data class GameSessionReward(
@@ -61,7 +87,7 @@ data class GameSessionReward(
  */
 object MusicGameManager {
 
-    const val DAILY_GAME_XP_CAP = 150
+    const val DAILY_GAME_XP_CAP = 220
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -163,6 +189,25 @@ object MusicGameManager {
                         dailyGameXpEarned = alreadyEarned + grantedXp,
                     )
                 }
+
+                else -> {
+                    val prevBest = current.extraScores[gameType.name] ?: 0
+                    val prevMetric = current.extraMetrics[gameType.name] ?: 0
+                    isNewHighScore = safeScore > prevBest
+                    val updatedScores = current.extraScores.toMutableMap().apply {
+                        put(gameType.name, maxOf(prevBest, safeScore))
+                    }
+                    val updatedMetrics = current.extraMetrics.toMutableMap().apply {
+                        put(gameType.name, maxOf(prevMetric, safeMetric))
+                    }
+                    current.copy(
+                        extraScores = updatedScores,
+                        extraMetrics = updatedMetrics,
+                        totalGamesPlayed = current.totalGamesPlayed + 1,
+                        dailyExpEpochDay = today,
+                        dailyGameXpEarned = alreadyEarned + grantedXp,
+                    )
+                }
             }
             _stats.value = updated
             persistLocked(appContext, updated)
@@ -198,6 +243,7 @@ object MusicGameManager {
             MusicGameType.RHYTHM_MEMORY -> (6 + secondaryMetric * 4 + (score / 180)).coerceIn(8, 55)
             MusicGameType.MISSING_LYRICS -> (6 + secondaryMetric * 5 + (score / 150)).coerceIn(8, 55)
             MusicGameType.BEAT_CATCHER -> (6 + (secondaryMetric / 8) + (score / 220)).coerceIn(8, 55)
+            else -> (8 + secondaryMetric * 2 + (score / 180)).coerceIn(8, 55)
         }
     }
 
@@ -217,6 +263,8 @@ object MusicGameManager {
                 put("totalGamesPlayed", stats.totalGamesPlayed)
                 put("dailyExpEpochDay", stats.dailyExpEpochDay)
                 put("dailyGameXpEarned", stats.dailyGameXpEarned)
+                put("extraScores", JSONObject(stats.extraScores))
+                put("extraMetrics", JSONObject(stats.extraMetrics))
             }.toString()
             appContext.dataStore.edit { prefs ->
                 prefs[GameStatsJsonKey] = json
@@ -229,6 +277,26 @@ object MusicGameManager {
     private fun parseJson(raw: String?): MusicGameStats? = runCatching {
         if (raw.isNullOrBlank()) return@runCatching null
         val obj = JSONObject(raw)
+        val extraScoresObj = obj.optJSONObject("extraScores")
+        val parsedScores = buildMap {
+            if (extraScoresObj != null) {
+                val keys = extraScoresObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    put(k, extraScoresObj.optInt(k, 0))
+                }
+            }
+        }
+        val extraMetricsObj = obj.optJSONObject("extraMetrics")
+        val parsedMetrics = buildMap {
+            if (extraMetricsObj != null) {
+                val keys = extraMetricsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    put(k, extraMetricsObj.optInt(k, 0))
+                }
+            }
+        }
         MusicGameStats(
             rhythmBestScore = obj.optInt("rhythmBestScore", 0),
             rhythmBestRound = obj.optInt("rhythmBestRound", 0),
@@ -236,6 +304,8 @@ object MusicGameManager {
             lyricsBestStreak = obj.optInt("lyricsBestStreak", 0),
             catcherBestScore = obj.optInt("catcherBestScore", 0),
             catcherBestAccuracy = obj.optInt("catcherBestAccuracy", 0),
+            extraScores = parsedScores,
+            extraMetrics = parsedMetrics,
             totalGamesPlayed = obj.optInt("totalGamesPlayed", 0),
             dailyExpEpochDay = obj.optLong("dailyExpEpochDay", LocalDate.now().toEpochDay()),
             dailyGameXpEarned = obj.optInt("dailyGameXpEarned", 0),

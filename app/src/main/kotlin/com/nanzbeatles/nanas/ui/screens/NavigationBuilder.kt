@@ -65,9 +65,19 @@ import com.nanzbeatles.nanas.ui.screens.story.StoryLibraryScreen
 import com.nanzbeatles.nanas.ui.screens.story.StorySearchScreen
 import com.nanzbeatles.nanas.ui.screens.story.StoryViewerScreen
 import com.nanzbeatles.nanas.ui.screens.game.BeatCatcherScreen
+import com.nanzbeatles.nanas.ui.screens.game.BeatDodgerScreen
+import com.nanzbeatles.nanas.ui.screens.game.ChordMasterScreen
 import com.nanzbeatles.nanas.ui.screens.game.GameHomeScreen
+import com.nanzbeatles.nanas.ui.screens.game.LyricScrambleScreen
+import com.nanzbeatles.nanas.ui.screens.game.MemoryMatchScreen
 import com.nanzbeatles.nanas.ui.screens.game.MissingLyricsScreen
+import com.nanzbeatles.nanas.ui.screens.game.PianoTilesScreen
+import com.nanzbeatles.nanas.ui.screens.game.PitchQuizScreen
 import com.nanzbeatles.nanas.ui.screens.game.RhythmMemoryScreen
+import com.nanzbeatles.nanas.ui.screens.game.SongQuizScreen
+import com.nanzbeatles.nanas.ui.screens.game.TempoTapScreen
+import com.nanzbeatles.nanas.ui.screens.game.VinylStopScreen
+import com.nanzbeatles.nanas.ui.screens.game.WaveRiderScreen
 import com.nanzbeatles.nanas.ui.screens.wrapped.WrappedScreen
 import com.nanzbeatles.nanas.poster.PosterScreen
 import com.nanzbeatles.nanas.utils.rememberEnumPreference
@@ -591,5 +601,45 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable(Screens.GameCatcher.route) {
         BeatCatcherScreen(navController)
+    }
+
+    composable(Screens.GamePitchQuiz.route) {
+        PitchQuizScreen(navController)
+    }
+
+    composable(Screens.GameChordMaster.route) {
+        ChordMasterScreen(navController)
+    }
+
+    composable(Screens.GameTempoTap.route) {
+        TempoTapScreen(navController)
+    }
+
+    composable(Screens.GamePianoTiles.route) {
+        PianoTilesScreen(navController)
+    }
+
+    composable(Screens.GameBeatDodger.route) {
+        BeatDodgerScreen(navController)
+    }
+
+    composable(Screens.GameWaveRider.route) {
+        WaveRiderScreen(navController)
+    }
+
+    composable(Screens.GameVinylStop.route) {
+        VinylStopScreen(navController)
+    }
+
+    composable(Screens.GameSongQuiz.route) {
+        SongQuizScreen(navController)
+    }
+
+    composable(Screens.GameLyricScramble.route) {
+        LyricScrambleScreen(navController)
+    }
+
+    composable(Screens.GameMemoryMatch.route) {
+        MemoryMatchScreen(navController)
     }
 }

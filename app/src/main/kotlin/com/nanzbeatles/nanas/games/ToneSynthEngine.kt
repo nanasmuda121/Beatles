@@ -25,7 +25,7 @@ class ToneSynthEngine {
 
     private val sampleRate = 22050
     private val released = AtomicBoolean(false)
-    private val executor = Executors.newSingleThreadExecutor { runnable ->
+    private val executor = Executors.newFixedThreadPool(4) { runnable ->
         Thread(runnable, "BeatlesGameSynthThread").apply { isDaemon = true }
     }
     private val fxExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -79,6 +79,16 @@ class ToneSynthEngine {
         fxExecutor.execute {
             if (released.get()) return@execute
             val samples = synthesizeBellNote(freq, 75, 0.42f)
+            playPcmSamples(samples)
+        }
+    }
+
+    fun playMetronomeTick(isStrongBeat: Boolean) {
+        if (released.get()) return
+        val freq = if (isStrongBeat) 1046.5 else 783.99
+        fxExecutor.execute {
+            if (released.get()) return@execute
+            val samples = synthesizeBellNote(freq, 48, if (isStrongBeat) 0.72f else 0.48f)
             playPcmSamples(samples)
         }
     }

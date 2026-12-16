@@ -93,6 +93,16 @@ object ThemeEffectWhitelist {
         Screens.GameRhythm.route,
         Screens.GameLyrics.route,
         Screens.GameCatcher.route,
+        Screens.GamePitchQuiz.route,
+        Screens.GameChordMaster.route,
+        Screens.GameTempoTap.route,
+        Screens.GamePianoTiles.route,
+        Screens.GameBeatDodger.route,
+        Screens.GameWaveRider.route,
+        Screens.GameVinylStop.route,
+        Screens.GameSongQuiz.route,
+        Screens.GameLyricScramble.route,
+        Screens.GameMemoryMatch.route,
     )
 
     /**

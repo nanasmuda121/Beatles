@@ -216,8 +216,8 @@ fun AppModeSwitcherDialog(
                 ModeChoiceCard(
                     title = AppLocaleManager.localized("Game Mode", "Mode Game"),
                     subtitle = AppLocaleManager.localized(
-                        "Rhythm Memory, Missing Lyrics & Beat Catcher",
-                        "Rhythm Memory, Missing Lyrics & Beat Catcher",
+                        "13 music & ear-training mini-games + EXP",
+                        "13 mini-game musik, ritme & tebak lagu + EXP",
                     ),
                     icon = Icons.Rounded.SportsEsports,
                     selected = currentMode == AppExperienceMode.GAME,

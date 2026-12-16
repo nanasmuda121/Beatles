@@ -6,6 +6,7 @@ package com.nanzbeatles.nanas.ui.screens.game
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.nanzbeatles.nanas.games.GameSessionReward
+import com.nanzbeatles.nanas.games.MusicGameManager
 import com.nanzbeatles.nanas.ui.theme.onColorFor
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 
@@ -140,6 +142,46 @@ fun GameHudStatPill(
                 color = accentColor,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+@Composable
+fun <T> GameOptionSelectorRow(
+    options: List<T>,
+    selected: T,
+    labelProvider: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val fg = MaterialTheme.colorScheme.onBackground
+    val primary = MaterialTheme.colorScheme.primary
+    val primaryFg = onColorFor(primary, minContrast = 4.5f)
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { option ->
+            val isSel = option == selected
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelect(option) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (isSel) primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = if (isSel) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+            ) {
+                Text(
+                    text = labelProvider(option),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = if (isSel) primaryFg else fg,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+                )
+            }
         }
     }
 }
@@ -291,8 +333,8 @@ fun GameSessionResultDialog(
                                 )
                             } else {
                                 AppLocaleManager.localized(
-                                    "Daily Game EXP limit reached (150/day)",
-                                    "Batas EXP Game hari ini tercapai (150/hari)",
+                                    "Daily Game EXP limit reached (${MusicGameManager.DAILY_GAME_XP_CAP}/day)",
+                                    "Batas EXP Game hari ini tercapai (${MusicGameManager.DAILY_GAME_XP_CAP}/hari)",
                                 )
                             }
                             Text(
