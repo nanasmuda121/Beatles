@@ -1104,10 +1104,14 @@ fun LyricVideoCreationDialog(
                                         VideoLyricsCardStyle.NORMAL -> "Kartu Album"
                                         VideoLyricsCardStyle.LYRICS_CODE -> "LyricsCode Style"
                                         VideoLyricsCardStyle.CYBER_ORBIT -> "Cyber Orbit HUD"
+                                        VideoLyricsCardStyle.LIQUID_RAIN -> "Rain & Glass Wave"
+                                        VideoLyricsCardStyle.MINIMALIST_WHITE -> "Minimalist White"
                                     }
                                     val renderStyleSummary = when (cardStyle) {
                                         VideoLyricsCardStyle.LYRICS_CODE -> "LyricsCode Style • Dark IDE Neon"
                                         VideoLyricsCardStyle.CYBER_ORBIT -> "Cyber Orbit HUD • 3D Grid & RGB Glitch"
+                                        VideoLyricsCardStyle.LIQUID_RAIN -> "Rain & Glass Wave • Water Streams & Audio Glow"
+                                        VideoLyricsCardStyle.MINIMALIST_WHITE -> "Minimalist White • Clean Paper Studio"
                                         else -> "$effectLabel • $cardLabel"
                                     }
                                     Text(
@@ -1509,10 +1513,258 @@ fun LyricVideoCreationDialog(
                                     }
                                 }
 
+                                // Pilihan Style Baru 1 (Kit): Rain & Glass Wave
+                                val isLiquidRainSelected = cardStyle == VideoLyricsCardStyle.LIQUID_RAIN
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .testTag("style_liquid_rain_card")
+                                        .clickable {
+                                            cardStyle = VideoLyricsCardStyle.LIQUID_RAIN
+                                            scope.launch {
+                                                context.dataStore.edit {
+                                                    it[VideoLyricsCardStyleKey] = VideoLyricsCardStyle.LIQUID_RAIN.name
+                                                }
+                                            }
+                                        },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isLiquidRainSelected) {
+                                        Color(0xFF050A14)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isLiquidRainSelected) 1.6.dp else 1.dp,
+                                        color = if (isLiquidRainSelected) {
+                                            Color(0xFF60A5FA)
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        }
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (isLiquidRainSelected) {
+                                                        Color(0xFF1D4ED8)
+                                                    } else {
+                                                        Color(0xFF131926)
+                                                    }
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.opacity),
+                                                contentDescription = "Rain & Glass Wave",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Rain & Glass Wave",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isLiquidRainSelected) {
+                                                        Color.White
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = Color(0xFF60A5FA).copy(alpha = 0.22f)
+                                                ) {
+                                                    Text(
+                                                        text = "NEW",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF93C5FD),
+                                                        fontSize = 9.sp,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "Wave Warp • Aliran Air Kaca • Hujan & Glow Audio",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isLiquidRainSelected) {
+                                                    Color(0xFFBFDBFE)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFF040812),
+                                            border = BorderStroke(
+                                                0.8.dp,
+                                                Color(0xFF60A5FA).copy(alpha = 0.45f)
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "RAIN",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF93C5FD),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Pilihan Style Baru 2 (Kit v1): Minimalist White
+                                val isMinimalistWhiteSelected = cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .testTag("style_minimalist_white_card")
+                                        .clickable {
+                                            cardStyle = VideoLyricsCardStyle.MINIMALIST_WHITE
+                                            scope.launch {
+                                                context.dataStore.edit {
+                                                    it[VideoLyricsCardStyleKey] = VideoLyricsCardStyle.MINIMALIST_WHITE.name
+                                                }
+                                            }
+                                        },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isMinimalistWhiteSelected) {
+                                        Color(0xFFF8FAFC)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isMinimalistWhiteSelected) 1.6.dp else 1.dp,
+                                        color = if (isMinimalistWhiteSelected) {
+                                            Color(0xFF0F172A)
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        }
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (isMinimalistWhiteSelected) {
+                                                        Color(0xFFE2E8F0)
+                                                    } else {
+                                                        Color(0xFFFFFFFF)
+                                                    }
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.lyrics),
+                                                contentDescription = "Minimalist White",
+                                                tint = Color(0xFF0F172A),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Minimalist White",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isMinimalistWhiteSelected) {
+                                                        Color(0xFF0F172A)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = if (isMinimalistWhiteSelected) {
+                                                        Color(0xFF0F172A).copy(alpha = 0.12f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = "NEW",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isMinimalistWhiteSelected) {
+                                                            Color(0xFF0F172A)
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        },
+                                                        fontSize = 9.sp,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "Latar Putih Bersih • Teks Hitam • Transisi Fade Halus",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isMinimalistWhiteSelected) {
+                                                    Color(0xFF475569)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color.White,
+                                            border = BorderStroke(
+                                                0.8.dp,
+                                                Color(0xFF94A3B8)
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "WHITE",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF0F172A),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
                                 Spacer(Modifier.height(2.dp))
 
-                                if (cardStyle != VideoLyricsCardStyle.LYRICS_CODE &&
-                                    cardStyle != VideoLyricsCardStyle.CYBER_ORBIT
+                                if (cardStyle == VideoLyricsCardStyle.NORMAL ||
+                                    cardStyle == VideoLyricsCardStyle.KASET
                                 ) {
                                     Text(
                                         text = "Efek Gerak & Animasi Lirik",
@@ -1633,9 +1885,28 @@ fun LyricVideoCreationDialog(
                                             }
                                         )
                                     }
+                                } else if (cardStyle == VideoLyricsCardStyle.LIQUID_RAIN) {
+                                    WaveSettingsWithDummyPreviewCard(
+                                        effectStyle = VideoLyricsEffectStyle.SMOOTH_FLOAT,
+                                        floatAnimation = VideoLyricsFloatAnimation.WAVE_CASCADE,
+                                        waveAmplitudePercent = waveAmplitudePercent,
+                                        waveSpeedPercent = waveSpeedPercent,
+                                        previewTimeMs = previewClockMs,
+                                        onAmplitudeChange = { newAmp ->
+                                            waveAmplitudePercent = newAmp.coerceIn(20, 250)
+                                        },
+                                        onSpeedChange = { newSpd ->
+                                            waveSpeedPercent = newSpd.coerceIn(30, 250)
+                                        },
+                                        onReset = {
+                                            waveAmplitudePercent = 100
+                                            waveSpeedPercent = 100
+                                        }
+                                    )
                                 }
 
-                                // Tombol Tuas 1: Getar Bass (Jedag-Jedug)
+                                if (cardStyle != VideoLyricsCardStyle.MINIMALIST_WHITE) {
+                                    // Tombol Tuas 1: Getar Bass (Jedag-Jedug)
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1677,7 +1948,11 @@ fun LyricVideoCreationDialog(
                                         )
                                     }
                                 }
+                                }
 
+                                if (cardStyle != VideoLyricsCardStyle.MINIMALIST_WHITE &&
+                                    cardStyle != VideoLyricsCardStyle.LIQUID_RAIN
+                                ) {
                                 // Tombol Tuas 2: Efek Salju / Tanpa Salju
                                 Surface(
                                     modifier = Modifier
@@ -1720,9 +1995,10 @@ fun LyricVideoCreationDialog(
                                         )
                                     }
                                 }
+                                }
 
-                                if (cardStyle != VideoLyricsCardStyle.LYRICS_CODE &&
-                                    cardStyle != VideoLyricsCardStyle.CYBER_ORBIT &&
+                                if ((cardStyle == VideoLyricsCardStyle.NORMAL ||
+                                        cardStyle == VideoLyricsCardStyle.KASET) &&
                                     (effectStyle == VideoLyricsEffectStyle.STATIC_CLASSIC ||
                                         effectStyle == VideoLyricsEffectStyle.SMOOTH_FLOAT)
                                 ) {
@@ -2263,7 +2539,9 @@ private fun LyricVideoLivePreview(
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.Black)
+            .background(
+                if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) Color.White else Color.Black
+            )
             .border(
                 width = 1.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),

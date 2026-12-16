@@ -94,6 +94,8 @@ class LyricVideoRenderer(
 
     private val lyricsCodeRenderer by lazy { LyricsCodeStyleRenderer(width, height, appLogoBitmap) }
     private val cyberOrbitRenderer by lazy { CyberOrbitStyleRenderer(width, height, appLogoBitmap) }
+    private var liquidRainRenderer: LiquidRainStyleRenderer? = null
+    private var minimalistWhiteRenderer: MinimalistWhiteStyleRenderer? = null
 
     // Paints
     private val bgPaint = Paint().apply {
@@ -509,6 +511,11 @@ class LyricVideoRenderer(
         try {
             if (!softGlowSprite.isRecycled) softGlowSprite.recycle()
         } catch (_: Exception) {}
+        try {
+            liquidRainRenderer?.release()
+            liquidRainRenderer = null
+        } catch (_: Exception) {}
+        minimalistWhiteRenderer = null
     }
 
     private data class FloatDepthOrb(
@@ -1073,6 +1080,41 @@ class LyricVideoRenderer(
                 snowEnabled = snowEnabled,
                 waveAmplitudeScale = waveAmplitudeScale,
                 waveSpeedScale = waveSpeedScale
+            )
+            canvas.restoreToCount(frameSaveCount)
+            return
+        }
+
+        // Dedicated full-frame renderer for Rain & Glass Wave Style (from LyricVideoGenerator_Kit)
+        if (cardStyle == VideoLyricsCardStyle.LIQUID_RAIN) {
+            val renderer = liquidRainRenderer ?: LiquidRainStyleRenderer(width, height).also { liquidRainRenderer = it }
+            renderer.renderFrame(
+                canvas = canvas,
+                currentTimeMs = currentTimeMs,
+                amplitude = amplitude,
+                coverBitmap = cachedSourceCover,
+                lyrics = lyrics,
+                songTitle = songTitle,
+                songArtist = songArtist,
+                jedagJedugEnabled = jedagJedugEnabled,
+                waveAmplitudeScale = waveAmplitudeScale,
+                waveSpeedScale = waveSpeedScale,
+            )
+            canvas.restoreToCount(frameSaveCount)
+            return
+        }
+
+        // Dedicated full-frame renderer for Minimalist White Style (from LyricVideoGenerator_v1_Kit)
+        if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) {
+            val effectiveClipStartMs = if (clipStartTimeMs >= 0L) clipStartTimeMs else detectedFirstFrameMs.coerceAtLeast(0L)
+            val renderer = minimalistWhiteRenderer ?: MinimalistWhiteStyleRenderer(width, height).also { minimalistWhiteRenderer = it }
+            renderer.renderFrame(
+                canvas = canvas,
+                currentTimeMs = currentTimeMs,
+                clipStartTimeMs = effectiveClipStartMs,
+                lyrics = lyrics,
+                songTitle = songTitle,
+                songArtist = songArtist,
             )
             canvas.restoreToCount(frameSaveCount)
             return
