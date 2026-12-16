@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -209,6 +210,23 @@ fun AppModeSwitcherDialog(
                     onClick = {
                         onDismiss()
                         onSelectMode(AppExperienceMode.STORY)
+                    },
+                )
+
+                ModeChoiceCard(
+                    title = AppLocaleManager.localized("Game Mode", "Mode Game"),
+                    subtitle = AppLocaleManager.localized(
+                        "Rhythm Memory, Missing Lyrics & Beat Catcher",
+                        "Rhythm Memory, Missing Lyrics & Beat Catcher",
+                    ),
+                    icon = Icons.Rounded.SportsEsports,
+                    selected = currentMode == AppExperienceMode.GAME,
+                    primaryBg = primaryBg,
+                    primaryFg = primaryFg,
+                    surfaceFg = surfaceFg,
+                    onClick = {
+                        onDismiss()
+                        onSelectMode(AppExperienceMode.GAME)
                     },
                 )
             }

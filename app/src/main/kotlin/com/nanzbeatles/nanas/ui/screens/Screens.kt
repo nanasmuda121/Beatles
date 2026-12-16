@@ -11,9 +11,13 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.nanzbeatles.nanas.R
@@ -91,8 +95,45 @@ sealed class Screens(
         vectorActive = Icons.Rounded.Bookmark,
     )
 
+    object GameHome : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_home",
+        vectorInactive = Icons.Rounded.SportsEsports,
+        vectorActive = Icons.Rounded.SportsEsports,
+    )
+
+    object GameRhythm : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_rhythm_memory",
+        vectorInactive = Icons.Rounded.MusicNote,
+        vectorActive = Icons.Rounded.MusicNote,
+    )
+
+    object GameLyrics : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.lyrics,
+        iconIdActive = R.drawable.lyrics,
+        route = "game_missing_lyrics",
+        vectorInactive = Icons.Rounded.Lyrics,
+        vectorActive = Icons.Rounded.Lyrics,
+    )
+
+    object GameCatcher : Screens(
+        titleId = R.string.mode_game,
+        iconIdInactive = R.drawable.music_note,
+        iconIdActive = R.drawable.music_note,
+        route = "game_beat_catcher",
+        vectorInactive = Icons.Rounded.Bolt,
+        vectorActive = Icons.Rounded.Bolt,
+    )
+
     companion object {
         val MainScreens = listOf(Home, Search, Library, Profile)
         val StoryScreens = listOf(StoryHome, StorySchedule, StorySearch, StoryLibrary)
+        val GameScreens = listOf(GameHome, GameRhythm, GameLyrics, GameCatcher)
     }
 }

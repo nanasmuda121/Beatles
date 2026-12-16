@@ -87,6 +87,10 @@ class StyledThemeTest {
             "recognition_history",
             "story_detail/{titleNo}?type={type}&server={server}&url={url}",
             "story_viewer/{titleNo}/{episodeNo}?type={type}&server={server}&viewerUrl={viewerUrl}&posterUrl={posterUrl}",
+            Screens.GameHome.route,
+            Screens.GameRhythm.route,
+            Screens.GameLyrics.route,
+            Screens.GameCatcher.route,
         )
 
         expectedAllowed.forEach { route ->

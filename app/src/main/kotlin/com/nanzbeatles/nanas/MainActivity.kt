@@ -843,13 +843,19 @@ class MainActivity : ComponentActivity() {
                     navigationItems.map { it.route }.toSet()
                 }
 
-                val shouldShowNavigationBar = remember(currentRoute, navigationItemRoutes) {
-                    currentRoute == null ||
-                        navigationItemRoutes.contains(currentRoute) ||
-                        currentRoute!!.startsWith("search/") ||
-                        currentRoute!!.startsWith("story_schedule")
+                val isGameRoute = currentRoute?.startsWith("game_") == true
+                val isImmersiveGameRoute =
+                    currentRoute == Screens.GameRhythm.route ||
+                        currentRoute == Screens.GameCatcher.route
+                val shouldShowNavigationBar = remember(currentRoute, navigationItemRoutes, isGameRoute) {
+                    !isGameRoute && (
+                        currentRoute == null ||
+                            navigationItemRoutes.contains(currentRoute) ||
+                            currentRoute!!.startsWith("search/") ||
+                            currentRoute!!.startsWith("story_schedule")
+                        )
                 }
-                val isStoryViewerRoute = currentRoute?.startsWith("story_viewer") == true
+                val isStoryViewerRoute = currentRoute?.startsWith("story_viewer") == true || isImmersiveGameRoute
 
                 val windowSize = configuration.containerDpSize
                 val isLandscape = windowSize.width > windowSize.height
@@ -899,7 +905,8 @@ class MainActivity : ComponentActivity() {
                     val topOffset = if (
                         currentRoute == Screens.Search.route ||
                         currentRoute == Screens.Profile.route ||
-                        currentRoute?.startsWith("story_") == true
+                        currentRoute?.startsWith("story_") == true ||
+                        currentRoute?.startsWith("game_") == true
                     ) {
                         0.dp
                     } else {
@@ -1041,10 +1048,10 @@ class MainActivity : ComponentActivity() {
                     if (playerBottomSheetState.isExpanded) {
                         playerBottomSheetState.collapseSoft()
                     }
-                    val destRoute = if (targetMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY) {
-                        Screens.StoryHome.route
-                    } else {
-                        Screens.Home.route
+                    val destRoute = when (targetMode) {
+                        com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY -> Screens.StoryHome.route
+                        com.nanzbeatles.nanas.webtoon.AppExperienceMode.GAME -> Screens.GameHome.route
+                        com.nanzbeatles.nanas.webtoon.AppExperienceMode.MUSIC -> Screens.Home.route
                     }
                     navController.navigate(destRoute) {
                         popUpTo(navController.graph.startDestinationId) {
@@ -1519,7 +1526,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            if (showRail && currentRoute != "wrapped") {
+                            if (showRail && currentRoute != "wrapped" && !isImmersiveGameRoute) {
                                 AppNavigationRail(
                                     navigationItems = navigationItems,
                                     currentRoute = currentRoute,
@@ -1588,6 +1595,7 @@ class MainActivity : ComponentActivity() {
                                         tabOpenedFromShortcut == NavigationTab.LIBRARY -> Screens.Library.route
                                         tabOpenedFromShortcut == NavigationTab.PROFILE -> Screens.Profile.route
                                         activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY -> Screens.StoryHome.route
+                                        activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.GAME -> Screens.GameHome.route
                                         defaultOpenTab == NavigationTab.HOME -> Screens.Home.route
                                         defaultOpenTab == NavigationTab.LIBRARY -> Screens.Library.route
                                         defaultOpenTab == NavigationTab.PROFILE -> Screens.Profile.route

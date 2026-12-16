@@ -64,6 +64,10 @@ import com.nanzbeatles.nanas.ui.screens.story.StoryHomeScreen
 import com.nanzbeatles.nanas.ui.screens.story.StoryLibraryScreen
 import com.nanzbeatles.nanas.ui.screens.story.StorySearchScreen
 import com.nanzbeatles.nanas.ui.screens.story.StoryViewerScreen
+import com.nanzbeatles.nanas.ui.screens.game.BeatCatcherScreen
+import com.nanzbeatles.nanas.ui.screens.game.GameHomeScreen
+import com.nanzbeatles.nanas.ui.screens.game.MissingLyricsScreen
+import com.nanzbeatles.nanas.ui.screens.game.RhythmMemoryScreen
 import com.nanzbeatles.nanas.ui.screens.wrapped.WrappedScreen
 import com.nanzbeatles.nanas.poster.PosterScreen
 import com.nanzbeatles.nanas.utils.rememberEnumPreference
@@ -570,5 +574,22 @@ fun NavGraphBuilder.navigationBuilder(
             posterUrl = decPoster,
             navController = navController,
         )
+    }
+
+    // Mode Game / Music Arcade Routes
+    composable(Screens.GameHome.route) {
+        GameHomeScreen(navController)
+    }
+
+    composable(Screens.GameRhythm.route) {
+        RhythmMemoryScreen(navController)
+    }
+
+    composable(Screens.GameLyrics.route) {
+        MissingLyricsScreen(navController)
+    }
+
+    composable(Screens.GameCatcher.route) {
+        BeatCatcherScreen(navController)
     }
 }

@@ -1168,4 +1168,5 @@
     <string name="tab_story_schedule">Explore</string>
     <string name="tab_story_search">Search</string>
     <string name="tab_story_library">Shelf</string>
+    <string name="mode_game">Game Mode</string>
 </resources>
