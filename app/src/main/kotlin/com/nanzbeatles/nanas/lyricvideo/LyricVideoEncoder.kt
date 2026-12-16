@@ -76,7 +76,11 @@ object LyricVideoEncoder {
         val snowEnabled: Boolean = false,
         val waveAmplitudeScale: Float = 1.0f,
         val waveSpeedScale: Float = 1.0f,
-        val audioSpeed: Float = 1.0f
+        val audioSpeed: Float = 1.0f,
+        val outputWidth: Int = VIDEO_WIDTH,
+        val outputHeight: Int = VIDEO_HEIGHT,
+        val rainFlowerBitmap: Bitmap? = null,
+        val bratDarkBackground: Boolean = false
     )
 
     /**
@@ -129,9 +133,11 @@ object LyricVideoEncoder {
             "@Beatles"
         }
 
+        val targetW = config.outputWidth.coerceAtLeast(64)
+        val targetH = config.outputHeight.coerceAtLeast(64)
         return LyricVideoRenderer(
-            width = VIDEO_WIDTH,
-            height = VIDEO_HEIGHT,
+            width = targetW,
+            height = targetH,
             caseBitmap = config.caseBitmap,
             appLogoBitmap = config.appLogoBitmap,
             brandText = "@BeatlesMusic",
@@ -155,7 +161,9 @@ object LyricVideoEncoder {
             jedagJedugEnabled = config.jedagJedugEnabled,
             snowEnabled = config.snowEnabled,
             waveAmplitudeScale = config.waveAmplitudeScale,
-            waveSpeedScale = config.waveSpeedScale
+            waveSpeedScale = config.waveSpeedScale,
+            rainFlowerBitmap = config.rainFlowerBitmap,
+            bratDarkBackground = config.bratDarkBackground
         ).apply {
             setCoverBitmap(config.coverBitmap)
         }
@@ -175,8 +183,12 @@ object LyricVideoEncoder {
         }
     }
 
-    private fun createAndConfigureEncoder(preferSoftwareCodec: Boolean): MediaCodec {
-        val format = MediaFormat.createVideoFormat(MIME_TYPE_VIDEO, VIDEO_WIDTH, VIDEO_HEIGHT).apply {
+    private fun createAndConfigureEncoder(
+        preferSoftwareCodec: Boolean,
+        width: Int,
+        height: Int
+    ): MediaCodec {
+        val format = MediaFormat.createVideoFormat(MIME_TYPE_VIDEO, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BITRATE)
             setInteger(MediaFormat.KEY_FRAME_RATE, VIDEO_FPS)
@@ -212,10 +224,12 @@ object LyricVideoEncoder {
         preferSoftwareCodec: Boolean,
         onProgress: (stage: String, progress: Float) -> Unit
     ): Result<File> {
+        val targetW = config.outputWidth.coerceAtLeast(64)
+        val targetH = config.outputHeight.coerceAtLeast(64)
         val muxSession = Mp4ContainerWriter.Mp4MuxSession(
             outputFile = config.outputFile,
-            videoWidth = VIDEO_WIDTH,
-            videoHeight = VIDEO_HEIGHT
+            videoWidth = targetW,
+            videoHeight = targetH
         )
 
         var encoder: MediaCodec? = null
@@ -226,17 +240,21 @@ object LyricVideoEncoder {
             val totalFrames = maxOf(1, ((config.durationMs / 1000.0) * VIDEO_FPS).toInt())
             val frameDurationUs = 1_000_000L / VIDEO_FPS
 
-            val enc = createAndConfigureEncoder(preferSoftwareCodec = preferSoftwareCodec)
+            val enc = createAndConfigureEncoder(
+                preferSoftwareCodec = preferSoftwareCodec,
+                width = targetW,
+                height = targetH
+            )
             encoder = enc
 
             val activeRenderer = createRenderer(config)
             renderer = activeRenderer
 
-            val localBitmap = Bitmap.createBitmap(VIDEO_WIDTH, VIDEO_HEIGHT, Bitmap.Config.ARGB_8888)
+            val localBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
             frameBitmap = localBitmap
             val frameCanvas = Canvas(localBitmap)
-            val argbPixels = IntArray(VIDEO_WIDTH * VIDEO_HEIGHT)
-            val yuvScratch = ByteArray((VIDEO_WIDTH * VIDEO_HEIGHT * 3) / 2)
+            val argbPixels = IntArray(targetW * targetH)
+            val yuvScratch = ByteArray((targetW * targetH * 3) / 2)
 
             var encoderOutputFormat: MediaFormat? = null
             var videoSamplesWritten = 0
@@ -248,7 +266,7 @@ object LyricVideoEncoder {
             var lastActivityNs = System.nanoTime()
             var lastReportedPercent = -1
 
-            Timber.tag(TAG).d("Starting safe bulk-YUV encode loop for $totalFrames frames (sw=$preferSoftwareCodec)")
+            Timber.tag(TAG).d("Starting safe bulk-YUV encode loop (${targetW}x${targetH}) for $totalFrames frames (sw=$preferSoftwareCodec)")
 
             while (!isOutputEOS && coroutineContext.isActive) {
                 if (System.nanoTime() - lastActivityNs > 30_000_000_000L) {
@@ -284,19 +302,19 @@ object LyricVideoEncoder {
                                 config.songArtist
                             )
 
-                            localBitmap.getPixels(argbPixels, 0, VIDEO_WIDTH, 0, 0, VIDEO_WIDTH, VIDEO_HEIGHT)
+                            localBitmap.getPixels(argbPixels, 0, targetW, 0, 0, targetW, targetH)
                             val inputImage = try { enc.getInputImage(inputBufferIndex) } catch (_: Exception) { null }
                             var queuedSize = yuvScratch.size
                             if (inputImage != null) {
                                 try {
-                                    copyArgbToImageYuvFast(argbPixels, inputImage, VIDEO_WIDTH, VIDEO_HEIGHT, yuvScratch)
+                                    copyArgbToImageYuvFast(argbPixels, inputImage, targetW, targetH, yuvScratch)
                                 } finally {
                                     try { inputImage.close() } catch (_: Exception) {}
                                 }
                             } else {
                                 val inputBuffer = enc.getInputBuffer(inputBufferIndex)
                                 if (inputBuffer != null) {
-                                    fillNv12ByteArray(argbPixels, yuvScratch, VIDEO_WIDTH, VIDEO_HEIGHT)
+                                    fillNv12ByteArray(argbPixels, yuvScratch, targetW, targetH)
                                     inputBuffer.clear()
                                     val writable = minOf(yuvScratch.size, inputBuffer.remaining())
                                     inputBuffer.put(yuvScratch, 0, writable)

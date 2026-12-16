@@ -33,6 +33,7 @@ import com.nanzbeatles.nanas.constants.AudioQuality
 import com.nanzbeatles.nanas.constants.AudioQualityKey
 import com.nanzbeatles.nanas.constants.AudioStyleMode
 import com.nanzbeatles.nanas.constants.AudioStyleModeKey
+import com.nanzbeatles.nanas.constants.VideoLyricsBratDarkBgKey
 import com.nanzbeatles.nanas.constants.VideoLyricsCardStyle
 import com.nanzbeatles.nanas.constants.VideoLyricsCardStyleKey
 import com.nanzbeatles.nanas.constants.VideoLyricsEffectStyle
@@ -885,6 +886,7 @@ object LyricVideoShareUtils {
         snowEnabled: Boolean? = null,
         waveAmplitudeScale: Float? = null,
         waveSpeedScale: Float? = null,
+        bratDarkBackground: Boolean? = null,
         audioStyleMode: AudioStyleMode? = null,
         downloadCache: SimpleCache? = null,
         playerCache: SimpleCache? = null,
@@ -903,11 +905,19 @@ object LyricVideoShareUtils {
                 effectiveAudioStyle.label
             }
 
+            val styleStr = prefs[VideoLyricsCardStyleKey] ?: VideoLyricsCardStyle.KASET.name
+            val effectiveCardStyle = cardStyle ?: try {
+                VideoLyricsCardStyle.valueOf(styleStr)
+            } catch (e: Exception) {
+                VideoLyricsCardStyle.KASET
+            }
+
             lateinit var audioFile: File
             lateinit var amplitudes: FloatArray
             var coverBitmap: Bitmap? = null
             var caseBitmap: Bitmap? = null
             var appLogoBitmap: Bitmap? = null
+            var rainFlowerBitmap: Bitmap? = null
 
             coroutineScope {
                 val coverDeferred = async(Dispatchers.IO) {
@@ -920,6 +930,15 @@ object LyricVideoShareUtils {
                         null
                     }
                 }
+                val rainFlowerDeferred = if (effectiveCardStyle == VideoLyricsCardStyle.LIQUID_RAIN) {
+                    async(Dispatchers.IO) {
+                        try {
+                            BitmapFactory.decodeResource(context.resources, R.drawable.lyric_video_rain_flower)
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                } else null
                 val appLogoDeferred = async(Dispatchers.IO) {
                     com.nanzbeatles.nanas.ui.component.loadTintedBeatlesLogoBitmap(
                         context = context,
@@ -953,18 +972,12 @@ object LyricVideoShareUtils {
                 onProgress("Menyiapkan gambar & aset...", 0.38f)
                 coverBitmap = coverDeferred.await()
                 caseBitmap = caseDeferred.await()
+                rainFlowerBitmap = rainFlowerDeferred?.await()
                 appLogoBitmap = appLogoDeferred.await()
             }
 
             val outputDir = File(context.cacheDir, "lyric_videos").apply { mkdirs() }
             val outputFile = File(outputDir, "Beatles_${mediaMetadata.id}_${System.currentTimeMillis()}.mp4")
-
-            val styleStr = prefs[VideoLyricsCardStyleKey] ?: VideoLyricsCardStyle.KASET.name
-            val effectiveCardStyle = cardStyle ?: try {
-                VideoLyricsCardStyle.valueOf(styleStr)
-            } catch (e: Exception) {
-                VideoLyricsCardStyle.KASET
-            }
             val effectStr = prefs[VideoLyricsEffectStyleKey] ?: VideoLyricsEffectStyle.KINETIC_SHAKE.name
             val effectiveEffectStyle = effectStyle ?: try {
                 VideoLyricsEffectStyle.valueOf(effectStr)
@@ -983,6 +996,10 @@ object LyricVideoShareUtils {
             val effectiveSnow = snowEnabled ?: (prefs[VideoLyricsSnowKey] ?: false)
             val effectiveWaveAmp = waveAmplitudeScale ?: ((prefs[VideoLyricsWaveAmplitudePercentKey] ?: 100) / 100f)
             val effectiveWaveSpeed = waveSpeedScale ?: ((prefs[VideoLyricsWaveSpeedPercentKey] ?: 100) / 100f)
+            val effectiveBratDarkBg = bratDarkBackground ?: (prefs[VideoLyricsBratDarkBgKey] ?: false)
+            val isSquareBrat = effectiveCardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE
+            val outWidth = if (isSquareBrat) 960 else 1280
+            val outHeight = if (isSquareBrat) 960 else 720
 
             val config = LyricVideoEncoder.EncodeConfig(
                 audioFile = audioFile,
@@ -1015,7 +1032,11 @@ object LyricVideoShareUtils {
                 snowEnabled = effectiveSnow,
                 waveAmplitudeScale = effectiveWaveAmp,
                 waveSpeedScale = effectiveWaveSpeed,
-                audioSpeed = effectiveAudioStyle.speed
+                audioSpeed = effectiveAudioStyle.speed,
+                outputWidth = outWidth,
+                outputHeight = outHeight,
+                rainFlowerBitmap = rainFlowerBitmap,
+                bratDarkBackground = effectiveBratDarkBg,
             )
 
             try {
@@ -1024,6 +1045,7 @@ object LyricVideoShareUtils {
                 try { coverBitmap?.let { if (!it.isRecycled) it.recycle() } } catch (_: Exception) {}
                 try { caseBitmap?.let { if (!it.isRecycled) it.recycle() } } catch (_: Exception) {}
                 try { appLogoBitmap?.let { if (!it.isRecycled) it.recycle() } } catch (_: Exception) {}
+                try { rainFlowerBitmap?.let { if (!it.isRecycled) it.recycle() } } catch (_: Exception) {}
             }
 
         } catch (e: Exception) {

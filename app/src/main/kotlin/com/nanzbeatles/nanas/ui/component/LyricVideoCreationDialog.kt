@@ -89,6 +89,7 @@ import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.constants.AudioStyleMode
 import com.nanzbeatles.nanas.constants.AudioStyleModeKey
+import com.nanzbeatles.nanas.constants.VideoLyricsBratDarkBgKey
 import com.nanzbeatles.nanas.constants.VideoLyricsCardStyle
 import com.nanzbeatles.nanas.constants.VideoLyricsCardStyleKey
 import com.nanzbeatles.nanas.constants.VideoLyricsEffectStyle
@@ -292,14 +293,27 @@ fun LyricVideoCreationDialog(
     var snowEnabled by rememberPreference(VideoLyricsSnowKey, defaultValue = false)
     var waveAmplitudePercent by rememberPreference(VideoLyricsWaveAmplitudePercentKey, defaultValue = 100)
     var waveSpeedPercent by rememberPreference(VideoLyricsWaveSpeedPercentKey, defaultValue = 100)
+    var bratDarkBackground by rememberPreference(VideoLyricsBratDarkBgKey, defaultValue = false)
 
-    // Live 16:9 canvas preview state
+    // Live canvas preview state (16:9 HD or 1:1 Square for BratLyrics)
     var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val caseBitmap = remember {
         try {
             BitmapFactory.decodeResource(context.resources, R.drawable.lyric_video_cd_case)
         } catch (_: Exception) {
             null
+        }
+    }
+    val rainFlowerBitmap = remember {
+        try {
+            BitmapFactory.decodeResource(context.resources, R.drawable.lyric_video_rain_flower)
+        } catch (_: Exception) {
+            null
+        }
+    }
+    DisposableEffect(rainFlowerBitmap) {
+        onDispose {
+            try { rainFlowerBitmap?.let { if (!it.isRecycled) it.recycle() } } catch (_: Exception) {}
         }
     }
     val activeIconRes = com.nanzbeatles.nanas.ui.theme.BeatlesThemeRuntimeState.activeIconDrawableRes
@@ -319,19 +333,22 @@ fun LyricVideoCreationDialog(
         coverBitmap = LyricVideoShareUtils.loadCoverBitmap(context, mediaMetadata.thumbnailUrl)
     }
 
-    val previewRenderer = remember(caseBitmap, appLogoBitmap, artistNames) {
+    val previewWidth = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) 960 else 1280
+    val previewHeight = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) 960 else 720
+    val previewRenderer = remember(caseBitmap, rainFlowerBitmap, appLogoBitmap, artistNames, previewWidth, previewHeight) {
         val handle = if (artistNames.startsWith("@")) artistNames else "@$artistNames"
         LyricVideoRenderer(
-            width = 1280,
-            height = 720,
+            width = previewWidth,
+            height = previewHeight,
             caseBitmap = caseBitmap,
             appLogoBitmap = appLogoBitmap,
             brandText = "@BeatlesMusic",
             artistHandle = handle,
+            rainFlowerBitmap = rainFlowerBitmap,
         )
     }
 
-    LaunchedEffect(coverBitmap) {
+    LaunchedEffect(previewRenderer, coverBitmap) {
         previewRenderer.setCoverBitmap(coverBitmap)
     }
 
@@ -626,10 +643,12 @@ fun LyricVideoCreationDialog(
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(4.dp))
+                            val resEn = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) "1:1 Square HD" else "720p HD Resolution"
+                            val resId = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) "Resolusi 1:1 Persegi" else "Resolusi 720p HD"
                             Text(
                                 text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "720p HD Resolution • ${(effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)} sec",
-                                    "Resolusi 720p HD • ${(effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)} detik"
+                                    "$resEn • ${(effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)} sec",
+                                    "$resId • ${(effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)} detik"
                                 ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1029,11 +1048,11 @@ fun LyricVideoCreationDialog(
                                 .padding(horizontal = 18.dp, vertical = 22.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // Lightweight 16:9 rendering preview card (avoids concurrent 1280x720 canvas drawing while encoder runs)
+                            // Lightweight preview card (avoids concurrent canvas drawing while encoder runs)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .aspectRatio(16f / 9f)
+                                    .aspectRatio(if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) 1f else 16f / 9f)
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(Color(0xFF0B0E17))
                                     .border(
@@ -1105,13 +1124,13 @@ fun LyricVideoCreationDialog(
                                         VideoLyricsCardStyle.LYRICS_CODE -> "LyricsCode Style"
                                         VideoLyricsCardStyle.CYBER_ORBIT -> "Cyber Orbit HUD"
                                         VideoLyricsCardStyle.LIQUID_RAIN -> "Rain & Glass Wave"
-                                        VideoLyricsCardStyle.MINIMALIST_WHITE -> "Minimalist White"
+                                        VideoLyricsCardStyle.MINIMALIST_WHITE -> "BratLyrics"
                                     }
                                     val renderStyleSummary = when (cardStyle) {
                                         VideoLyricsCardStyle.LYRICS_CODE -> "LyricsCode Style • Dark IDE Neon"
                                         VideoLyricsCardStyle.CYBER_ORBIT -> "Cyber Orbit HUD • 3D Grid & RGB Glitch"
-                                        VideoLyricsCardStyle.LIQUID_RAIN -> "Rain & Glass Wave • Water Streams & Audio Glow"
-                                        VideoLyricsCardStyle.MINIMALIST_WHITE -> "Minimalist White • Clean Paper Studio"
+                                        VideoLyricsCardStyle.LIQUID_RAIN -> "Rain & Glass Wave • Foto Bunga & Efek Air"
+                                        VideoLyricsCardStyle.MINIMALIST_WHITE -> "BratLyrics 1:1 • ${if (bratDarkBackground) "Latar Hitam" else "Latar Putih"}"
                                         else -> "$effectLabel • $cardLabel"
                                     }
                                     Text(
@@ -1168,7 +1187,11 @@ fun LyricVideoCreationDialog(
                             Spacer(Modifier.height(12.dp))
 
                             Text(
-                                text = "Merender video 720p HD secara lokal di perangkat Anda. Mohon tunggu sebentar...",
+                                text = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) {
+                                    "Merender video BratLyrics 1:1 (960×960) secara lokal di perangkat Anda. Mohon tunggu sebentar..."
+                                } else {
+                                    "Merender video 720p HD secara lokal di perangkat Anda. Mohon tunggu sebentar..."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -1184,10 +1207,11 @@ fun LyricVideoCreationDialog(
                                 .padding(horizontal = 18.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            // 1. Live 16:9 Interactive Canvas Preview
+                            // 1. Live Interactive Canvas Preview (16:9 HD or 1:1 BratLyrics)
                             LyricVideoLivePreview(
                                 renderer = previewRenderer,
                                 cardStyle = cardStyle,
+                                bratDarkBackground = bratDarkBackground,
                                 effectStyle = effectStyle,
                                 floatAnimation = floatAnimation,
                                 hideInactiveLyrics = hideInactiveLyrics,
@@ -1602,7 +1626,7 @@ fun LyricVideoCreationDialog(
                                                 }
                                             }
                                             Text(
-                                                text = "Wave Warp • Aliran Air Kaca • Hujan & Glow Audio",
+                                                text = "Bunga Bawaan • Wave Warp • Aliran Air Kaca",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = if (isLiquidRainSelected) {
                                                     Color(0xFFBFDBFE)
@@ -1633,8 +1657,19 @@ fun LyricVideoCreationDialog(
                                     }
                                 }
 
-                                // Pilihan Style Baru 2 (Kit v1): Minimalist White
-                                val isMinimalistWhiteSelected = cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE
+                                // Pilihan Style Baru 2 (Kit v1): BratLyrics (1:1 Square, Putih / Hitam)
+                                val isBratLyricsSelected = cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE
+                                val isDarkVariant = bratDarkBackground
+                                val cardBgColor = when {
+                                    isBratLyricsSelected && isDarkVariant -> Color(0xFF0A0A0A)
+                                    isBratLyricsSelected -> Color(0xFFF8FAFC)
+                                    else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                                }
+                                val cardBorderColor = when {
+                                    isBratLyricsSelected && isDarkVariant -> Color(0xFFE2E8F0)
+                                    isBratLyricsSelected -> Color(0xFF0F172A)
+                                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                }
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1649,114 +1684,183 @@ fun LyricVideoCreationDialog(
                                             }
                                         },
                                     shape = RoundedCornerShape(14.dp),
-                                    color = if (isMinimalistWhiteSelected) {
-                                        Color(0xFFF8FAFC)
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
-                                    },
+                                    color = cardBgColor,
                                     border = BorderStroke(
-                                        width = if (isMinimalistWhiteSelected) 1.6.dp else 1.dp,
-                                        color = if (isMinimalistWhiteSelected) {
-                                            Color(0xFF0F172A)
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                        }
+                                        width = if (isBratLyricsSelected) 1.6.dp else 1.dp,
+                                        color = cardBorderColor
                                     )
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp, vertical = 11.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(
-                                                    if (isMinimalistWhiteSelected) {
-                                                        Color(0xFFE2E8F0)
-                                                    } else {
-                                                        Color(0xFFFFFFFF)
-                                                    }
-                                                ),
-                                            contentAlignment = Alignment.Center
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.lyrics),
-                                                contentDescription = "Minimalist White",
-                                                tint = Color(0xFF0F172A),
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(
+                                                        if (isBratLyricsSelected && isDarkVariant) {
+                                                            Color(0xFF1E293B)
+                                                        } else if (isBratLyricsSelected) {
+                                                            Color(0xFFE2E8F0)
+                                                        } else {
+                                                            if (isDarkVariant) Color(0xFF0F172A) else Color(0xFFFFFFFF)
+                                                        }
+                                                    ),
+                                                contentAlignment = Alignment.Center
                                             ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.lyrics),
+                                                    contentDescription = "BratLyrics",
+                                                    tint = if (isDarkVariant) Color.White else Color(0xFF0F172A),
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "BratLyrics",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = when {
+                                                            isBratLyricsSelected && isDarkVariant -> Color.White
+                                                            isBratLyricsSelected -> Color(0xFF0F172A)
+                                                            else -> MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = when {
+                                                            isBratLyricsSelected && isDarkVariant -> Color.White.copy(alpha = 0.16f)
+                                                            isBratLyricsSelected -> Color(0xFF0F172A).copy(alpha = 0.12f)
+                                                            else -> MaterialTheme.colorScheme.primaryContainer
+                                                        }
+                                                    ) {
+                                                        Text(
+                                                            text = "NEW",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = when {
+                                                                isBratLyricsSelected && isDarkVariant -> Color.White
+                                                                isBratLyricsSelected -> Color(0xFF0F172A)
+                                                                else -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                            },
+                                                            fontSize = 9.sp,
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                }
                                                 Text(
-                                                    text = "Minimalist White",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isMinimalistWhiteSelected) {
-                                                        Color(0xFF0F172A)
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurface
+                                                    text = "1:1 Persegi • Latar ${if (isDarkVariant) "Hitam" else "Putih"} Minimalis • Transisi Halus",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = when {
+                                                        isBratLyricsSelected && isDarkVariant -> Color(0xFF94A3B8)
+                                                        isBratLyricsSelected -> Color(0xFF475569)
+                                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                     },
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = if (isMinimalistWhiteSelected) {
-                                                        Color(0xFF0F172A).copy(alpha = 0.12f)
-                                                    } else {
-                                                        MaterialTheme.colorScheme.primaryContainer
-                                                    }
-                                                ) {
-                                                    Text(
-                                                        text = "NEW",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = if (isMinimalistWhiteSelected) {
-                                                            Color(0xFF0F172A)
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = if (isDarkVariant) Color.Black else Color.White,
+                                                border = BorderStroke(
+                                                    0.8.dp,
+                                                    if (isDarkVariant) Color(0xFF475569) else Color(0xFF94A3B8)
+                                                )
+                                            ) {
+                                                Text(
+                                                    text = "1:1",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isDarkVariant) Color.White else Color(0xFF0F172A),
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+
+                                        if (isBratLyricsSelected) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                val bgOptions = listOf(
+                                                    false to "Putih",
+                                                    true to "Hitam"
+                                                )
+                                                bgOptions.forEach { (useDarkBg, bgLabel) ->
+                                                    val optionActive = bratDarkBackground == useDarkBg
+                                                    Surface(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .clickable {
+                                                                bratDarkBackground = useDarkBg
+                                                                scope.launch {
+                                                                    context.dataStore.edit {
+                                                                        it[VideoLyricsBratDarkBgKey] = useDarkBg
+                                                                    }
+                                                                }
+                                                            },
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = when {
+                                                            optionActive && useDarkBg -> Color(0xFF1E293B)
+                                                            optionActive -> Color(0xFFE2E8F0)
+                                                            isDarkVariant -> Color(0xFF111827)
+                                                            else -> Color(0xFFFFFFFF)
                                                         },
-                                                        fontSize = 9.sp,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                    )
+                                                        border = BorderStroke(
+                                                            width = if (optionActive) 1.4.dp else 1.dp,
+                                                            color = when {
+                                                                optionActive && isDarkVariant -> Color.White
+                                                                optionActive -> Color(0xFF0F172A)
+                                                                isDarkVariant -> Color(0xFF334155)
+                                                                else -> Color(0xFFCBD5E1)
+                                                            }
+                                                        )
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.Center
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(12.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(if (useDarkBg) Color.Black else Color.White)
+                                                                    .border(
+                                                                        1.dp,
+                                                                        if (useDarkBg) Color(0xFF64748B) else Color(0xFF94A3B8),
+                                                                        CircleShape
+                                                                    )
+                                                            )
+                                                            Spacer(Modifier.width(6.dp))
+                                                            Text(
+                                                                text = "Background $bgLabel",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = if (optionActive) FontWeight.Bold else FontWeight.Medium,
+                                                                color = if (isDarkVariant) Color.White else Color(0xFF0F172A),
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
-                                            Text(
-                                                text = "Latar Putih Bersih • Teks Hitam • Transisi Fade Halus",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (isMinimalistWhiteSelected) {
-                                                    Color(0xFF475569)
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Spacer(Modifier.width(8.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = Color.White,
-                                            border = BorderStroke(
-                                                0.8.dp,
-                                                Color(0xFF94A3B8)
-                                            )
-                                        ) {
-                                            Text(
-                                                text = "WHITE",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF0F172A),
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                                            )
                                         }
                                     }
                                 }
@@ -2427,6 +2531,7 @@ fun LyricVideoCreationDialog(
                                     val currentSnow = snowEnabled
                                     val currentWaveAmpPercent = waveAmplitudePercent
                                     val currentWaveSpeedPercent = waveSpeedPercent
+                                    val currentBratDarkBg = bratDarkBackground
                                     val currentAudioStyle = activeAudioStyle
                                     scope.launch {
                                         try {
@@ -2440,6 +2545,7 @@ fun LyricVideoCreationDialog(
                                                 prefs[VideoLyricsSnowKey] = currentSnow
                                                 prefs[VideoLyricsWaveAmplitudePercentKey] = currentWaveAmpPercent
                                                 prefs[VideoLyricsWaveSpeedPercentKey] = currentWaveSpeedPercent
+                                                prefs[VideoLyricsBratDarkBgKey] = currentBratDarkBg
                                             }
                                             val result = try {
                                                 LyricVideoShareUtils.generateLyricVideo(
@@ -2455,6 +2561,7 @@ fun LyricVideoCreationDialog(
                                                     snowEnabled = currentSnow,
                                                     waveAmplitudeScale = currentWaveAmpPercent / 100f,
                                                     waveSpeedScale = currentWaveSpeedPercent / 100f,
+                                                    bratDarkBackground = currentBratDarkBg,
                                                     audioStyleMode = currentAudioStyle,
                                                     downloadCache = downloadCache,
                                                     playerCache = playerCache,
@@ -2518,6 +2625,7 @@ fun LyricVideoCreationDialog(
 private fun LyricVideoLivePreview(
     renderer: LyricVideoRenderer,
     cardStyle: VideoLyricsCardStyle,
+    bratDarkBackground: Boolean,
     effectStyle: VideoLyricsEffectStyle,
     floatAnimation: VideoLyricsFloatAnimation,
     hideInactiveLyrics: Boolean,
@@ -2537,10 +2645,14 @@ private fun LyricVideoLivePreview(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 9f)
+            .aspectRatio(if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) 1f else 16f / 9f)
             .clip(RoundedCornerShape(16.dp))
             .background(
-                if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) Color.White else Color.Black
+                if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) {
+                    if (bratDarkBackground) Color.Black else Color.White
+                } else {
+                    Color.Black
+                }
             )
             .border(
                 width = 1.dp,
@@ -2550,6 +2662,7 @@ private fun LyricVideoLivePreview(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             renderer.cardStyle = cardStyle
+            renderer.bratDarkBackground = bratDarkBackground
             renderer.effectStyle = effectStyle
             renderer.floatAnimation = floatAnimation
             renderer.clipStartTimeMs = clipStartMs
@@ -2620,8 +2733,9 @@ private fun LyricVideoLivePreview(
                         .background(if (isPlaying) Color(0xFF22C55E) else MaterialTheme.colorScheme.primary)
                 )
                 Spacer(Modifier.width(6.dp))
+                val badgeAspect = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) "1:1" else "16:9 HD"
                 Text(
-                    text = if (isPlaying) "PRATINJAU AKTIF" else "PRATINJAU 16:9 HD",
+                    text = if (isPlaying) "PRATINJAU AKTIF" else "PRATINJAU $badgeAspect",
                     color = Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold

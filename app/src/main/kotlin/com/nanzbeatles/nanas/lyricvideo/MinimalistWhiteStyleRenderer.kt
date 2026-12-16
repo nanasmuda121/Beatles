@@ -15,14 +15,15 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 
 /**
- * Native Android Canvas renderer ported from LyricVideoGenerator_v1_Kit:
- * - Gallery-pure crisp white `#FFFFFF` backdrop
- * - Centered dark-ink title + muted artist intro before the first lyric cue (or when instrumental)
- * - Balanced 1-2 line dark sans-serif lyrics with smooth cosine ease-in/out transitions
+ * Native Android Canvas renderer ported from LyricVideoGenerator_v1_Kit (`BratLyrics`):
+ * - 1:1 Square format with selectable pure crisp white `#FFFFFF` or pitch-black `#000000` backdrop
+ * - Centered high-contrast title + muted artist intro before the first lyric cue (or when instrumental)
+ * - Balanced 1-3 line sans-serif lyrics with smooth cosine ease-in/out transitions
  */
 internal class MinimalistWhiteStyleRenderer(
-    private val width: Int = 1280,
-    private val height: Int = 720,
+    private val width: Int = 960,
+    private val height: Int = 960,
+    darkBackground: Boolean = false,
 ) {
     private data class MinimalCue(
         val startMs: Long,
@@ -36,27 +37,49 @@ internal class MinimalistWhiteStyleRenderer(
     private var lastLyricsCount: Int = -1
     private var cachedCues: List<MinimalCue> = emptyList()
 
+    var darkBackground: Boolean = darkBackground
+        set(value) {
+            if (field != value) {
+                field = value
+                applyPalette(value)
+            }
+        }
+
     private val bgPaint = android.graphics.Paint().apply {
-        color = Color.WHITE
         style = android.graphics.Paint.Style.FILL
     }
 
     private val introTitlePaint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(20, 20, 20)
         textAlign = android.graphics.Paint.Align.CENTER
         typeface = CustomFontManager.resolveExporterTypeface(weight = 700)
     }
 
     private val introArtistPaint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(110, 110, 110)
         textAlign = android.graphics.Paint.Align.CENTER
         typeface = CustomFontManager.resolveExporterTypeface(weight = 400)
     }
 
     private val lyricPaint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(15, 15, 15)
         textAlign = android.graphics.Paint.Align.CENTER
         typeface = CustomFontManager.resolveExporterTypeface(weight = 500)
+    }
+
+    init {
+        applyPalette(darkBackground)
+    }
+
+    private fun applyPalette(isDark: Boolean) {
+        if (isDark) {
+            bgPaint.color = Color.BLACK
+            introTitlePaint.color = Color.rgb(245, 245, 245)
+            introArtistPaint.color = Color.rgb(165, 165, 165)
+            lyricPaint.color = Color.rgb(250, 250, 250)
+        } else {
+            bgPaint.color = Color.WHITE
+            introTitlePaint.color = Color.rgb(20, 20, 20)
+            introArtistPaint.color = Color.rgb(110, 110, 110)
+            lyricPaint.color = Color.rgb(15, 15, 15)
+        }
     }
 
     private fun easeAlpha(
@@ -144,9 +167,10 @@ internal class MinimalistWhiteStyleRenderer(
         lastLyricsCount = lyrics.size
 
         val sorted = lyrics.filter { it.text.isNotBlank() }.sortedBy { it.time }
+        val baseDim = minOf(width, height).toFloat()
         lyricPaint.typeface = CustomFontManager.resolveExporterTypeface(weight = 500)
-        lyricPaint.textSize = height * 0.086f
-        val maxW = width * 0.80f
+        lyricPaint.textSize = baseDim * 0.060f
+        val maxW = width * 0.82f
 
         val out = ArrayList<MinimalCue>(sorted.size)
         for (i in sorted.indices) {
@@ -182,19 +206,24 @@ internal class MinimalistWhiteStyleRenderer(
         lyrics: List<LyricsEntry>?,
         songTitle: String,
         songArtist: String,
+        isDarkBackground: Boolean = darkBackground,
     ) {
-        // Pure crisp gallery white backdrop
+        if (darkBackground != isDarkBackground) {
+            darkBackground = isDarkBackground
+        }
+        // Pure crisp gallery backdrop (#FFFFFF or #000000)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
         val cues = resolveCues(lyrics)
         val cx = width * 0.5f
         val cy = height * 0.5f
+        val baseDim = minOf(width, height).toFloat()
 
         val firstCueStartMs = cues.firstOrNull()?.startMs ?: Long.MAX_VALUE
         val introStartMs = clipStartTimeMs.coerceAtLeast(0L)
         val hasRoomForIntro = cues.isEmpty() || (firstCueStartMs - introStartMs >= 1100L)
 
-        // Render centered dark-ink title + muted artist intro before first lyric cue
+        // Render centered title + muted artist intro before first lyric cue
         if (hasRoomForIntro) {
             val introEndMs = if (cues.isEmpty()) Long.MAX_VALUE else firstCueStartMs - 100L
             val introAlpha = if (cues.isEmpty()) {
@@ -207,17 +236,17 @@ internal class MinimalistWhiteStyleRenderer(
                 val cleanArtist = songArtist.ifBlank { "" }
 
                 introTitlePaint.typeface = CustomFontManager.resolveExporterTypeface(weight = 700)
-                introTitlePaint.textSize = height * 0.088f
-                val maxIntroW = width * 0.80f
+                introTitlePaint.textSize = baseDim * 0.064f
+                val maxIntroW = width * 0.82f
                 val titleLines = wrapBalancedLines(cleanTitle, introTitlePaint, maxIntroW)
                 val titleFm = introTitlePaint.fontMetrics
                 val titleH = (titleFm.descent - titleFm.ascent) * titleLines.size
 
                 introArtistPaint.typeface = CustomFontManager.resolveExporterTypeface(weight = 400)
-                introArtistPaint.textSize = height * 0.048f
+                introArtistPaint.textSize = baseDim * 0.038f
                 val artistFm = introArtistPaint.fontMetrics
                 val artistH = if (cleanArtist.isNotEmpty()) artistFm.descent - artistFm.ascent else 0f
-                val gap = if (cleanArtist.isNotEmpty()) height * 0.028f else 0f
+                val gap = if (cleanArtist.isNotEmpty()) baseDim * 0.022f else 0f
 
                 val totalH = titleH + gap + artistH
                 var yTop = cy - totalH * 0.5f
@@ -238,12 +267,12 @@ internal class MinimalistWhiteStyleRenderer(
             }
         }
 
-        // Render centered 1-2 line black lyric cues with cosine fade
+        // Render centered 1-3 line lyric cues with cosine fade
         lyricPaint.typeface = CustomFontManager.resolveExporterTypeface(weight = 500)
-        lyricPaint.textSize = height * 0.086f
+        lyricPaint.textSize = baseDim * 0.060f
         val fm = lyricPaint.fontMetrics
         val lineHeight = fm.descent - fm.ascent
-        val lineGap = height * 0.032f
+        val lineGap = baseDim * 0.024f
 
         for (cue in cues) {
             val alpha = easeAlpha(currentTimeMs, cue.startMs, cue.endMs, cue.fadeInMs, cue.fadeOutMs)

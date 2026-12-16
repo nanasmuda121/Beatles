@@ -76,12 +76,16 @@ internal class LiquidRainStyleRenderer(
         val blurBitmap: Bitmap,
     )
 
-    // Reusable offscreen scene & wave distortion mesh (24x14 grid -> <0.4ms warp)
-    private val meshCols = 24
-    private val meshRows = 14
+    // Reusable offscreen scene & dense wave distortion mesh (56x32 grid avoids Nyquist wave aliasing)
+    private val meshCols = 56
+    private val meshRows = 32
     private val meshVerts = FloatArray((meshCols + 1) * (meshRows + 1) * 2)
     private var offscreenBitmap: Bitmap? = null
     private var offscreenCanvas: Canvas? = null
+    private var warpedBitmap: Bitmap? = null
+    private var warpedCanvas: Canvas? = null
+    private var stripSrcPixels: IntArray = IntArray(0)
+    private var stripDstPixels: IntArray = IntArray(0)
 
     private var lastSourceCover: Bitmap? = null
     private var cachedFeatheredCover: Bitmap? = null
@@ -112,10 +116,6 @@ internal class LiquidRainStyleRenderer(
         strokeWidth = 1.25f * scale
     }
 
-    private val trailDarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
     private val trailSpecPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -125,7 +125,6 @@ internal class LiquidRainStyleRenderer(
         strokeCap = Paint.Cap.ROUND
         strokeWidth = 1.6f * scale
     }
-    private val streamPath = Path()
     private val specPath = Path()
     private val tempRect = RectF()
 
@@ -156,19 +155,26 @@ internal class LiquidRainStyleRenderer(
         )
     }
 
-    private val waterStreams: List<WaterStreamSpec> = List(4) { idx ->
+    private val waterStreams: List<WaterStreamSpec> = List(5) { idx ->
         WaterStreamSpec(
             x = (0.08f + hash01(idx * 43 + 5) * 0.84f) * width,
             y0 = (0.04f + hash01(idx * 61 + 13) * 0.48f) * height,
-            phaseShiftSec = idx * 0.85f + hash01(idx * 19 + 2) * 0.6f,
-            cycleDurationSec = 2.8f + hash01(idx * 29 + 9) * 1.1f,
+            phaseShiftSec = idx * 0.62f + hash01(idx * 19 + 2) * 0.45f,
+            cycleDurationSec = 2.45f + hash01(idx * 29 + 9) * 0.95f,
             activeDurationSec = 1.35f + hash01(idx * 37 + 17) * 0.75f,
-            speedY = (95f + hash01(idx * 41 + 21) * 70f) * scale,
+            speedY = (95f + hash01(idx * 41 + 21) * 75f) * scale,
             phase = hash01(idx * 73 + 3) * (2f * PI.toFloat()),
             freq = (0.022f + hash01(idx * 89 + 7) * 0.020f) / scale,
             amp = (3.5f + hash01(idx * 101 + 11) * 5.0f) * scale,
             widthPx = (4.5f + hash01(idx * 107 + 15) * 3.0f) * scale,
         )
+    }
+
+    private fun resolveStreamOrigin(idx: Int, st: WaterStreamSpec, cycleIdx: Int): Pair<Float, Float> {
+        if (cycleIdx == 0) return st.x to st.y0
+        val sx = (0.07f + hash01(idx * 97 + cycleIdx * 131 + 5) * 0.86f) * width
+        val sy = (0.04f + hash01(idx * 113 + cycleIdx * 157 + 13) * 0.52f) * height
+        return sx to sy
     }
 
     private fun hash01(seed: Int): Float {
@@ -193,6 +199,24 @@ internal class LiquidRainStyleRenderer(
             offscreenCanvas = Canvas(created)
         }
         return offscreenCanvas!!
+    }
+
+    private fun ensureWarpedScene(): Pair<Bitmap, Canvas> {
+        val existing = warpedBitmap
+        if (existing == null || existing.isRecycled || existing.width != width || existing.height != height) {
+            existing?.let { if (!it.isRecycled) it.recycle() }
+            val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            warpedBitmap = created
+            warpedCanvas = Canvas(created)
+        }
+        return warpedBitmap!! to warpedCanvas!!
+    }
+
+    private fun ensureStripBuffers(needed: Int) {
+        if (stripSrcPixels.size < needed) {
+            stripSrcPixels = IntArray(needed)
+            stripDstPixels = IntArray(needed)
+        }
     }
 
     private fun ensureFeatheredCover(cover: Bitmap?) {
@@ -246,9 +270,9 @@ internal class LiquidRainStyleRenderer(
                     pixels[rowOffset + x] = Color.TRANSPARENT
                 } else {
                     val p = pixels[rowOffset + x]
-                    val r = (((Color.red(p) - 14f) * contrastScale).coerceIn(0f, 255f) * mask).roundToInt()
-                    val g = (((Color.green(p) - 14f) * contrastScale).coerceIn(0f, 255f) * mask).roundToInt()
-                    val b = (((Color.blue(p) - 14f) * contrastScale).coerceIn(0f, 255f) * mask).roundToInt()
+                    val r = ((Color.red(p) - 14f) * contrastScale).roundToInt().coerceIn(0, 255)
+                    val g = ((Color.green(p) - 14f) * contrastScale).roundToInt().coerceIn(0, 255)
+                    val b = ((Color.blue(p) - 14f) * contrastScale).roundToInt().coerceIn(0, 255)
                     val a = (Color.alpha(p) * mask).roundToInt().coerceIn(0, 255)
                     pixels[rowOffset + x] = Color.argb(a, r, g, b)
                 }
@@ -544,13 +568,17 @@ internal class LiquidRainStyleRenderer(
             }
         }
 
-        // 4. Organic dual-frequency wave warp via Canvas.drawBitmapMesh
+        // 4. Organic dual-frequency wave warp via dense 64x36 Canvas.drawBitmapMesh
         val tSec = currentTimeMs / 1000f
         val sceneBmp = offscreenBitmap!!
+        val (warpedBmp, warpedCvs) = ensureWarpedScene()
+        warpedCvs.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
         if (waveAmplitudeScale > 0.02f) {
-            val ax = 1.35f * scale * waveAmplitudeScale.coerceIn(0.1f, 2.5f)
-            val ay = 1.15f * scale * waveAmplitudeScale.coerceIn(0.1f, 2.5f)
-            val spd = 10.5f * waveSpeedScale.coerceIn(0.25f, 2.5f)
+            val ampMul = waveAmplitudeScale.coerceIn(0.15f, 2.5f)
+            val ax = 2.4f * scale * ampMul
+            val ay = 1.9f * scale * ampMul
+            val spd = 11.5f * waveSpeedScale.coerceIn(0.25f, 2.5f)
             val twoPi = (2.0 * PI).toFloat()
             val invWaveY1 = twoPi / (62f * scale)
             val invWaveX1 = twoPi / (78f * scale)
@@ -576,59 +604,142 @@ internal class LiquidRainStyleRenderer(
                     meshVerts[idx++] = vy + dy
                 }
             }
-            canvas.drawBitmapMesh(sceneBmp, meshCols, meshRows, meshVerts, 0, null, 0, bitmapPaint)
+            warpedCvs.drawBitmapMesh(sceneBmp, meshCols, meshRows, meshVerts, 0, null, 0, bitmapPaint)
         } else {
-            canvas.drawBitmap(sceneBmp, 0f, 0f, bitmapPaint)
+            warpedCvs.drawBitmap(sceneBmp, 0f, 0f, bitmapPaint)
         }
 
-        // 5. Refractive water rivulet trails & droplet meniscus highlights
-        for (st in waterStreams) {
-            val cycleT = (tSec + st.phaseShiftSec) % st.cycleDurationSec
-            if (cycleT >= st.activeDurationSec) continue
+        // 5. Pixel-level refractive glass water rivulet trails along narrow active strips (<2% frame area)
+        val refractMult = (0.75f + 0.25f * waveAmplitudeScale.coerceIn(0.2f, 2.0f))
+        waterStreams.forEachIndexed { stIdx, st ->
+            val shiftedT = (tSec + st.phaseShiftSec).coerceAtLeast(0f)
+            val cycleIdx = (shiftedT / st.cycleDurationSec).toInt()
+            val cycleT = shiftedT - cycleIdx * st.cycleDurationSec
+            if (cycleT >= st.activeDurationSec) return@forEachIndexed
 
+            val (streamX, streamY0) = resolveStreamOrigin(stIdx, st, cycleIdx)
             val lifeFrac = (cycleT / st.activeDurationSec).coerceIn(0f, 1f)
             val lifeFade = Math.pow(sin(PI * lifeFrac).coerceAtLeast(0.0), 0.45).toFloat()
-            val yHead = st.y0 + st.speedY * cycleT
+            val yHead = streamY0 + st.speedY * cycleT
+            val trailLen = minOf(st.speedY * cycleT, 220f * scale)
+            val yTail = yHead - trailLen
+            val yStart = maxOf(0, yTail.roundToInt())
+            val yEnd = minOf(height - 1, yHead.roundToInt())
+            if (yEnd <= yStart + 4) return@forEachIndexed
+
+            val maxExcursionX = kotlin.math.ceil(st.amp * 1.45f + st.widthPx + 3f * scale).toInt()
+            val padX = kotlin.math.ceil(12f * scale * refractMult).toInt()
+            val padY = kotlin.math.ceil(7f * scale * refractMult).toInt()
+            val dstX0 = (streamX.roundToInt() - maxExcursionX).coerceIn(0, width - 1)
+            val dstX1 = (streamX.roundToInt() + maxExcursionX).coerceIn(dstX0, width - 1)
+            val srcX0 = (dstX0 - padX).coerceIn(0, width - 1)
+            val srcX1 = (dstX1 + padX).coerceIn(srcX0, width - 1)
+            val srcY0 = yStart.coerceIn(0, height - 1)
+            val srcY1 = (yEnd + padY).coerceIn(srcY0, height - 1)
+            val srcW = srcX1 - srcX0 + 1
+            val srcH = srcY1 - srcY0 + 1
+            if (srcW <= 2 || srcH <= 2) return@forEachIndexed
+
+            val stripLen = srcW * srcH
+            ensureStripBuffers(stripLen)
+            val srcPix = stripSrcPixels
+            val dstPix = stripDstPixels
+            warpedBmp.getPixels(srcPix, 0, srcW, srcX0, srcY0, srcW, srcH)
+            System.arraycopy(srcPix, 0, dstPix, 0, stripLen)
+
+            val invTrailLen = 1f / trailLen.coerceAtLeast(1f)
+            for (y in yStart..yEnd) {
+                val prog = ((y - yTail) * invTrailLen).coerceIn(0f, 1f)
+                val p = prog * lifeFade
+                if (p <= 0.02f) continue
+                val curHw = maxOf(2, (st.widthPx * (0.35f + 0.65f * p)).roundToInt())
+                val cxF = streamX +
+                    sin(y * st.freq + st.phase) * st.amp +
+                    cos(y * st.freq * 0.47f - st.phase) * (st.amp * 0.4f)
+                val xStart = maxOf(srcX0, (cxF.roundToInt() - curHw).coerceAtLeast(dstX0))
+                val xEnd = minOf(srcX1, (cxF.roundToInt() + curHw).coerceAtMost(dstX1))
+                if (xEnd <= xStart) continue
+
+                val rowOffset = (y - srcY0) * srcW
+                val invHw = 1f / curHw.toFloat()
+                for (x in xStart..xEnd) {
+                    val normD = ((x - cxF) * invHw).coerceIn(-1f, 1f)
+                    val profile = (1f - normD * normD).coerceIn(0f, 1f)
+                    if (profile <= 0.01f) continue
+                    val dx = normD * profile * (9.5f * scale * refractMult) * p
+                    val dy = profile * (5.0f * scale * refractMult) * p
+                    val sxLocal = ((x + dx).roundToInt() - srcX0).coerceIn(0, srcW - 1)
+                    val syLocal = ((y + dy).roundToInt() - srcY0).coerceIn(0, srcH - 1)
+                    val sampled = srcPix[syLocal * srcW + sxLocal]
+                    val darkMul = (1f - profile * 0.62f * p).coerceIn(0.25f, 1f)
+                    val r = (Color.red(sampled) * darkMul).roundToInt().coerceIn(0, 255)
+                    val g = (Color.green(sampled) * darkMul).roundToInt().coerceIn(0, 255)
+                    val b = (Color.blue(sampled) * darkMul).roundToInt().coerceIn(0, 255)
+                    dstPix[rowOffset + (x - srcX0)] = Color.argb(255, r, g, b)
+                }
+            }
+
+            val writeRows = (yEnd - yStart + 1).coerceAtMost(srcH)
+            warpedBmp.setPixels(dstPix, 0, srcW, srcX0, srcY0, srcW, writeRows)
+        }
+
+        // Composite globally-waved + stream-refracted image once
+        canvas.drawBitmap(warpedBmp, 0f, 0f, bitmapPaint)
+
+        // 5b. Specular inner-ridge highlights & bottom droplet meniscus arc
+        waterStreams.forEachIndexed { stIdx, st ->
+            val shiftedT = (tSec + st.phaseShiftSec).coerceAtLeast(0f)
+            val cycleIdx = (shiftedT / st.cycleDurationSec).toInt()
+            val cycleT = shiftedT - cycleIdx * st.cycleDurationSec
+            if (cycleT >= st.activeDurationSec) return@forEachIndexed
+
+            val (streamX, streamY0) = resolveStreamOrigin(stIdx, st, cycleIdx)
+            val lifeFrac = (cycleT / st.activeDurationSec).coerceIn(0f, 1f)
+            val lifeFade = Math.pow(sin(PI * lifeFrac).coerceAtLeast(0.0), 0.45).toFloat()
+            val yHead = streamY0 + st.speedY * cycleT
             val trailLen = minOf(st.speedY * cycleT, 220f * scale)
             val yTail = yHead - trailLen
             val y0 = maxOf(0f, yTail)
             val y1 = minOf(height - 2f, yHead)
-            if (y1 <= y0 + 6f * scale) continue
+            if (y1 <= y0 + 6f * scale) return@forEachIndexed
 
-            streamPath.reset()
             specPath.reset()
-            val step = 7f * scale
+            val step = 5f * scale
             var y = y0
-            var headX = st.x
-            var first = true
+            var headX = streamX
+            var hasSpecSegment = false
+            val invTrail = 1f / trailLen.coerceAtLeast(1f)
             while (y <= y1) {
-                val x = st.x +
+                val prog = ((y - yTail) * invTrail).coerceIn(0f, 1f)
+                val p = prog * lifeFade
+                val curHw = maxOf(2f, st.widthPx * (0.35f + 0.65f * p))
+                val x = streamX +
                     sin(y * st.freq + st.phase) * st.amp +
                     cos(y * st.freq * 0.47f - st.phase) * (st.amp * 0.4f)
                 headX = x
-                if (first) {
-                    streamPath.moveTo(x, y)
-                    specPath.moveTo(x + st.widthPx * 0.42f, y)
-                    first = false
+                val showSpec = p > 0.25f && sin(y * 0.19f + st.phase) > -0.15f
+                if (showSpec) {
+                    val sx = x + curHw * 0.45f
+                    if (!hasSpecSegment) {
+                        specPath.moveTo(sx, y)
+                        hasSpecSegment = true
+                    } else {
+                        specPath.lineTo(sx, y)
+                    }
                 } else {
-                    streamPath.lineTo(x, y)
-                    specPath.lineTo(x + st.widthPx * 0.42f, y)
+                    hasSpecSegment = false
                 }
                 y += step
             }
 
-            trailDarkPaint.strokeWidth = st.widthPx * 1.45f
-            trailDarkPaint.color = Color.argb((125f * lifeFade).roundToInt().coerceIn(0, 255), 0, 0, 0)
-            canvas.drawPath(streamPath, trailDarkPaint)
-
             trailSpecPaint.strokeWidth = 1.4f * scale
-            trailSpecPaint.color = Color.argb((160f * lifeFade).roundToInt().coerceIn(0, 255), 218, 228, 255)
+            trailSpecPaint.color = Color.argb((175f * lifeFade).roundToInt().coerceIn(0, 255), 218, 230, 255)
             canvas.drawPath(specPath, trailSpecPaint)
 
             if (yHead in 4f..(height - 4f)) {
                 val beadR = st.widthPx * 0.62f
                 tempRect.set(headX - beadR, yHead - beadR * 1.15f, headX + beadR, yHead + beadR * 0.9f)
-                meniscusPaint.color = Color.argb((210f * lifeFade).roundToInt().coerceIn(0, 255), 220, 232, 255)
+                meniscusPaint.color = Color.argb((215f * lifeFade).roundToInt().coerceIn(0, 255), 220, 232, 255)
                 canvas.drawArc(tempRect, 20f, 125f, false, meniscusPaint)
             }
         }
@@ -653,6 +764,11 @@ internal class LiquidRainStyleRenderer(
         offscreenBitmap?.let { if (!it.isRecycled) it.recycle() }
         offscreenBitmap = null
         offscreenCanvas = null
+        warpedBitmap?.let { if (!it.isRecycled) it.recycle() }
+        warpedBitmap = null
+        warpedCanvas = null
+        stripSrcPixels = IntArray(0)
+        stripDstPixels = IntArray(0)
         cachedFeatheredCover?.let { if (!it.isRecycled) it.recycle() }
         cachedFeatheredCover = null
         lastSourceCover = null
