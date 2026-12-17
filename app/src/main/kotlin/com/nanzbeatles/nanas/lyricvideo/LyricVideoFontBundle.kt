@@ -13,7 +13,7 @@ import java.lang.ref.WeakReference
  * Loads and caches bundled typography assets used by the native Lyric Video template kits
  * (`Inter-*`, `BebasNeue-Regular.ttf`, `Caveat-Bold.ttf`), falling back safely to [CustomFontManager].
  */
-internal data class LyricVideoFontBundle(
+data class LyricVideoFontBundle(
     val interRegular: Typeface,
     val interMedium: Typeface,
     val interBold: Typeface,

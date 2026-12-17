@@ -117,13 +117,13 @@ internal class GoogleTranslateStyleRenderer(
         typeface = fonts.interMedium
         textSize = 15f
         color = Color.argb(225, 220, 232, 255)
-        textAlign = TextAlign.LEFT
+        textAlign = Paint.Align.LEFT
     }
     private val hudBottomPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = fonts.interMedium
         textSize = 14f
         color = Color.argb(195, 185, 200, 230)
-        textAlign = TextAlign.CENTER
+        textAlign = Paint.Align.CENTER
     }
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(138, 0, 0, 0)
