@@ -2106,7 +2106,7 @@ fun LyricVideoCreationDialog(
                                                 }
                                             }
                                             Text(
-                                                text = "Notes • Chat • Apple Music • Notebook • YouTube • Outro",
+                                                text = "Sinkron Lirik Asli • Notes, Chat, Apple Music, Notebook & YT",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = if (isMultiAppSelected) {
                                                     Color(0xFFFECDD3)
@@ -2604,6 +2604,49 @@ fun LyricVideoCreationDialog(
                                     }
                                     var showLyricJumpPicker by remember { mutableStateOf(false) }
                                     if (hasSyncedTimestamps) {
+                                        val firstLyricSec = remember(syncedJumpLines, songDurationSec) {
+                                            (syncedJumpLines.first().time.coerceAtLeast(0L) / 1000f)
+                                                .coerceIn(0f, maxOf(0f, songDurationSec.toFloat() - 3f))
+                                        }
+                                        val lastLyricEndSec = remember(syncedJumpLines, songDurationSec) {
+                                            val lastEntry = syncedJumpLines.last()
+                                            val endMs = lastEntry.effectiveEndTime(3500L)
+                                            minOf(songDurationSec.toFloat(), maxOf(firstLyricSec + 3f, (endMs / 1000f) + 2f))
+                                        }
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    hasUserAdjustedRange = true
+                                                    startTimeSec = firstLyricSec
+                                                    endTimeSec = lastLyricEndSec
+                                                },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Sesuaikan rentang penuh lirik",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                                Text(
+                                                    text = "${formatTime(firstLyricSec)} – ${formatTime(lastLyricEndSec)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()

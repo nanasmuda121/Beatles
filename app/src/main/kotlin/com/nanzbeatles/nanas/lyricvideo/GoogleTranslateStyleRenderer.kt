@@ -80,6 +80,7 @@ internal class GoogleTranslateStyleRenderer(
     private var cachedLyricsIdentity: Int = -1
     private var cachedLyricsCount: Int = -1
     private var cachedTranslationsStamp: Int = 0
+    private var cachedClipBucket: String = ""
     private var cachedCues: List<TranslateCue> = emptyList()
 
     private val particles: Array<BokehParticle> = Array(38) { idx ->
@@ -490,41 +491,93 @@ internal class GoogleTranslateStyleRenderer(
         return workingCardCanvas!!
     }
 
-    private fun resolveCues(lyrics: List<LyricsEntry>?, songTitle: String, songArtist: String): Pair<List<TranslateCue>, Boolean> {
+    private fun resolveCues(
+        lyrics: List<LyricsEntry>?,
+        songTitle: String,
+        songArtist: String,
+        clipStartTimeMs: Long,
+        clipDurationMs: Long,
+    ): Pair<List<TranslateCue>, Boolean> {
         if (lyrics.isNullOrEmpty()) {
             return listOf(
-                TranslateCue(0f, 600f, songTitle.ifBlank { "Beatles Music" }, songArtist.ifBlank { "Lyrics" })
+                TranslateCue(0f, max(5f, clipDurationMs / 1000f), songTitle.ifBlank { "Beatles Music" }, songArtist.ifBlank { "Lyrics" })
             ) to false
         }
         val stamp = lyrics.sumOf { (it.translatedTextFlow.value?.hashCode() ?: 0) * 31 }
         val idHash = System.identityHashCode(lyrics)
-        if (idHash == cachedLyricsIdentity && lyrics.size == cachedLyricsCount && stamp == cachedTranslationsStamp) {
+        val clipBucket = "${clipStartTimeMs / 100L}:${clipDurationMs / 100L}"
+        if (idHash == cachedLyricsIdentity &&
+            lyrics.size == cachedLyricsCount &&
+            stamp == cachedTranslationsStamp &&
+            clipBucket == cachedClipBucket
+        ) {
             val hasT = cachedCues.any { it.translated != it.original && it.translated.isNotBlank() }
             return cachedCues to hasT
         }
         cachedLyricsIdentity = idHash
         cachedLyricsCount = lyrics.size
         cachedTranslationsStamp = stamp
+        cachedClipBucket = clipBucket
 
-        val sorted = lyrics.filter { it.text.isNotBlank() }.sortedBy { it.time }
+        val sorted = lyrics.filter {
+            val t = it.text.trim()
+            t.isNotBlank() && !(t.startsWith("[") && t.endsWith("]"))
+        }.sortedBy { it.time }
+
+        if (sorted.isEmpty()) {
+            val fallback = listOf(TranslateCue(0f, max(5f, clipDurationMs / 1000f), songTitle.ifBlank { "Beatles Music" }, songArtist.ifBlank { "Lyrics" }))
+            cachedCues = fallback
+            return fallback to false
+        }
+
+        val clipStartSec = clipStartTimeMs.coerceAtLeast(0L) / 1000f
+        val clipDurSec = (clipDurationMs.coerceAtLeast(1000L) / 1000f)
+        val clipEndSec = clipStartSec + clipDurSec
+        val hasSyncedTimestamps = sorted.any { it.time > 250L }
+
         var hasAnyTranslation = false
         val out = ArrayList<TranslateCue>(sorted.size)
-        for (i in sorted.indices) {
-            val entry = sorted[i]
-            val startSec = (entry.time.coerceAtLeast(0L) / 1000f)
-            val nextSec = sorted.getOrNull(i + 1)?.time?.let { it / 1000f }
-            val endSec = if (nextSec != null && nextSec > startSec + 0.25f) {
-                min(nextSec - 0.03f, startSec + 6.5f)
-            } else {
-                startSec + 4.5f
+        if (!hasSyncedTimestamps) {
+            val maxReadable = (clipDurSec / 1.8f).toInt().coerceIn(1, sorted.size)
+            val chosen = if (sorted.size <= maxReadable) sorted else sorted.take(maxReadable)
+            val step = clipDurSec / chosen.size.toFloat()
+            for (i in chosen.indices) {
+                val entry = chosen[i]
+                val s = clipStartSec + i * step
+                val e = if (i == chosen.lastIndex) clipEndSec else clipStartSec + (i + 1) * step
+                val orig = entry.text.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { entry.text.trim() }
+                val explicitTrans = entry.translatedTextFlow.value?.trim()?.takeIf { it.isNotBlank() }
+                if (explicitTrans != null) hasAnyTranslation = true
+                val resolvedTrans = explicitTrans
+                    ?: entry.romanizedTextFlow.value?.trim()?.takeIf { it.isNotBlank() }
+                    ?: orig
+                out.add(TranslateCue(s, max(s + 0.5f, e), orig, resolvedTrans))
             }
-            val orig = entry.text.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { entry.text.trim() }
-            val explicitTrans = entry.translatedTextFlow.value?.trim()?.takeIf { it.isNotBlank() }
-            if (explicitTrans != null) hasAnyTranslation = true
-            val resolvedTrans = explicitTrans
-                ?: entry.romanizedTextFlow.value?.trim()?.takeIf { it.isNotBlank() }
-                ?: orig
-            out.add(TranslateCue(startSec, endSec, orig, resolvedTrans))
+        } else {
+            for (i in sorted.indices) {
+                val entry = sorted[i]
+                val startSec = (entry.time.coerceAtLeast(0L) / 1000f)
+                val nextSec = sorted.getOrNull(i + 1)?.time?.let { it / 1000f }
+                val explicitWordEnd = entry.words?.maxOfOrNull { it.endTime }?.toFloat()
+                val explicitEntryEnd = entry.endTime.takeIf { it > entry.time }?.div(1000f)
+                val explicitEnd = listOfNotNull(explicitWordEnd, explicitEntryEnd).maxOrNull()
+                val endSec = if (nextSec != null && nextSec > startSec + 0.25f) {
+                    if (explicitEnd != null && explicitEnd > startSec + 0.35f && explicitEnd < nextSec - 0.05f) {
+                        explicitEnd
+                    } else {
+                        nextSec - 0.03f
+                    }
+                } else {
+                    max(startSec + 4.5f, max(explicitEnd ?: 0f, clipEndSec))
+                }
+                val orig = entry.text.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { entry.text.trim() }
+                val explicitTrans = entry.translatedTextFlow.value?.trim()?.takeIf { it.isNotBlank() }
+                if (explicitTrans != null) hasAnyTranslation = true
+                val resolvedTrans = explicitTrans
+                    ?: entry.romanizedTextFlow.value?.trim()?.takeIf { it.isNotBlank() }
+                    ?: orig
+                out.add(TranslateCue(startSec, max(startSec + 0.4f, endSec), orig, resolvedTrans))
+            }
         }
         cachedCues = out
         return out to hasAnyTranslation
@@ -704,7 +757,7 @@ internal class GoogleTranslateStyleRenderer(
         canvas.drawText(artistUpper, VW * 0.5f, VH - 148f, hudBottomPaint)
 
         // 4. Composite Chrome / Google Translate card with lyrics + FFT waves + progress bar
-        val (cues, hasTranslations) = resolveCues(lyrics, songTitle, songArtist)
+        val (cues, hasTranslations) = resolveCues(lyrics, songTitle, songArtist, clipStartTimeMs, clipDurationMs)
         val staticBase = ensureStaticCardBase(songTitle, songArtist, coverBitmap, hasTranslations)
         val cardCvs = ensureWorkingCanvas()
         val working = workingCardBitmap!!
@@ -741,8 +794,9 @@ internal class GoogleTranslateStyleRenderer(
                 cardCvs.drawText(fittedPrevT, 46f, 440f, prevTransPaint)
             }
 
-            val cueDur = max(0.5f, cue.endSec - cue.startSec)
-            val prog = ((songSec - cue.startSec) / (cueDur * 0.52f)).coerceIn(0.02f, 1f)
+            val cueDur = max(0.4f, cue.endSec - cue.startSec)
+            val typeWindow = (cueDur * 0.58f).coerceIn(0.35f, min(cueDur * 0.90f, 3.2f))
+            val prog = ((songSec - cue.startSec) / typeWindow).coerceIn(0.02f, 1f)
             val blink = ((localSec * 4f).toInt() % 2 == 0) || prog < 1f
 
             drawTypedHighlightLines(cardCvs, cue.original, prog, 48f, 306f, 520f, blink)

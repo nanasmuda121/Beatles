@@ -29,15 +29,17 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Native Android Canvas renderer ported faithfully from `MultiApp_LyricVideo_35s_Kit`:
- * - Virtual 828x576 camera viewport mapped seamlessly across any clip duration (15s / 30s / 35s / full)
- * - 6 choreographed scenes driven by actual song lyrics, cover art, title & artist metadata:
+ * Native Android Canvas renderer inspired by `MultiApp_LyricVideo_35s_Kit`:
+ * - Virtual 828x576 camera viewport driven **100% by real lyric timestamps & durations**
+ *   (no fixed 35s template clock: every scene & transition aligns cleanly with LRC/word timings
+ *   across 15s, 30s, 60s, custom, or full-song renders)
+ * - 6 choreographed visual scenes driven by actual lyrics, cover art, title & artist metadata:
  *   1. iPadOS Caustic Water Desktop: Dark Apple Notes -> Horizontal Whip Pan -> Google Search + Messages Notification Drop
  *   2. Dark iMessage Thread with blue chat bubbles & bottom bar
- *   3. Apple Music Burgundy glow with artwork & word-by-word highlight tracking
+ *   3. Apple Music Burgundy glow with artwork & real-time word-by-word highlight tracking
  *   4. Sharp hard cut -> Cream Lined Notebook (`Bebas Neue` red uppercase phrases with dynamic camera angles)
  *   5. YouTube Search -> Sky-blue twilight player (`Caveat Bold` white handwritten lyric + red seek bar)
- *   6. Mirrored-Stacked Kinetic Outro with horizontal whip motion blur & fade to black
+ *   6. Mirrored-Stacked Kinetic Outro with horizontal whip motion blur & smooth end fade
  * - Crisp Beatles Music watermark anchored cleanly on dark and bright scenes alike
  */
 internal class MultiAppStyleRenderer(
@@ -49,7 +51,6 @@ internal class MultiAppStyleRenderer(
     private companion object {
         const val VW = 828f
         const val VH = 576f
-        const val TOTAL_SCORE_SEC = 35f
 
         const val DESK_W = 1360
         const val DESK_H = 760
@@ -65,7 +66,41 @@ internal class MultiAppStyleRenderer(
         const val STRIP_H = 420
     }
 
+    private enum class SceneKind {
+        NOTES_SEARCH,
+        IMESSAGE_CHAT,
+        APPLE_MUSIC,
+        CREAM_NOTEBOOK,
+        YOUTUBE_SKY,
+        KINETIC_OUTRO,
+    }
+
+    private data class WordSpan(
+        val text: String,
+        val startMs: Long,
+        val endMs: Long,
+    )
+
+    private data class TimedCue(
+        val text: String,
+        val startMs: Long,
+        val endMs: Long,
+        val words: List<WordSpan>,
+    )
+
+    private data class SceneWindow(
+        val kind: SceneKind,
+        val cues: List<TimedCue>,
+        val startMs: Long,
+        val endMs: Long,
+        val nextCuePreviewText: String,
+    )
+
     private val watermarkPainter = BeatlesWatermarkPainter()
+
+    // Cached real-time lyric choreography for the active clip window
+    private var cachedChoreoKey: String? = null
+    private var cachedWindows: List<SceneWindow> = emptyList()
 
     // Cached static layer bitmaps
     private var desktopBaseBitmap: Bitmap? = null
@@ -490,60 +525,290 @@ internal class MultiAppStyleRenderer(
         }
     }
 
-    private fun extractClipLines(
+    private fun buildWordSpans(text: String, cueStartMs: Long, cueEndMs: Long, entryWords: List<com.nanzbeatles.nanas.lyrics.WordTimestamp>?): List<WordSpan> {
+        val safeEnd = max(cueStartMs + 250L, cueEndMs)
+        if (!entryWords.isNullOrEmpty()) {
+            val validWords = entryWords.mapNotNull { w ->
+                val clean = w.text.trim()
+                if (clean.isEmpty()) null
+                else {
+                    val ws = (w.startTime * 1000.0).toLong().coerceIn(cueStartMs, safeEnd)
+                    val we = (w.endTime * 1000.0).toLong().coerceIn(ws + 60L, max(ws + 60L, safeEnd))
+                    WordSpan(clean, ws, we)
+                }
+            }
+            if (validWords.isNotEmpty()) return validWords
+        }
+
+        val tokens = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return listOf(WordSpan(text, cueStartMs, safeEnd))
+        val dur = (safeEnd - cueStartMs).coerceAtLeast(250L)
+        val totalWeight = tokens.sumOf { max(2, it.length) }.toFloat().coerceAtLeast(1f)
+        val out = ArrayList<WordSpan>(tokens.size)
+        var acc = 0f
+        for (tok in tokens) {
+            val w = max(2, tok.length).toFloat()
+            val ws = cueStartMs + ((acc / totalWeight) * dur).toLong()
+            acc += w
+            val we = cueStartMs + ((acc / totalWeight) * dur).toLong()
+            out.add(WordSpan(tok, ws, max(ws + 80L, we)))
+        }
+        return out
+    }
+
+    private fun buildTimedCues(
         lyrics: List<LyricsEntry>?,
         clipStartMs: Long,
         clipDurationMs: Long,
         songTitle: String,
         songArtist: String,
-    ): List<String> {
-        val rawAll = lyrics.orEmpty()
-            .sortedBy { it.time }
-            .mapNotNull { it.text.lineSequence().firstOrNull()?.trim()?.takeIf { l -> l.isNotBlank() } }
+    ): List<TimedCue> {
+        val clipEndMs = clipStartMs + clipDurationMs.coerceAtLeast(1000L)
+        val sorted = lyrics.orEmpty()
+            .mapNotNull { entry ->
+                val clean = entry.text.lineSequence().firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                if (clean.startsWith("[") && clean.endsWith("]")) return@mapNotNull null
+                entry to clean
+            }
+            .sortedBy { it.first.time }
 
-        val endMs = clipStartMs + clipDurationMs
-        val inWindow = lyrics.orEmpty()
-            .sortedBy { it.time }
-            .filter { it.text.isNotBlank() && it.time in (clipStartMs - 1500L)..(endMs + 500L) }
-            .mapNotNull { it.text.lineSequence().firstOrNull()?.trim()?.takeIf { l -> l.isNotBlank() } }
-
-        val base = when {
-            inWindow.size >= 4 -> inWindow
-            rawAll.isNotEmpty() -> rawAll
-            else -> listOf(
+        if (sorted.isEmpty()) {
+            val fallbackLines = listOf(
                 songTitle.ifBlank { "Music" },
                 songArtist.ifBlank { "Beatles" },
-                songTitle.ifBlank { "Now Playing" },
-                "Every melody stays",
+                "Every melody stays with us",
                 "Feel the rhythm tonight",
-                songTitle.ifBlank { "Beatles Music" },
             )
+            val step = (clipDurationMs / fallbackLines.size).coerceAtLeast(1500L)
+            return fallbackLines.mapIndexed { idx, line ->
+                val s = clipStartMs + idx * step
+                val e = if (idx == fallbackLines.lastIndex) clipEndMs else min(clipEndMs, s + step)
+                TimedCue(line, s, max(s + 400L, e), buildWordSpans(line, s, max(s + 400L, e), null))
+            }
         }
 
-        // Pad cyclically if a short verse has fewer than 8 lines
-        val out = ArrayList<String>(10)
-        var idx = 0
-        while (out.size < 10) {
-            out.add(base[idx % base.size])
-            idx++
+        val hasSyncedTimestamps = sorted.any { it.first.time > 250L }
+        if (!hasSyncedTimestamps) {
+            // Distribute plain unsynced lines cleanly across the actual clip duration
+            val maxReadable = (clipDurationMs / 1800L).toInt().coerceIn(1, sorted.size)
+            val lines = if (sorted.size <= maxReadable) sorted.map { it.second } else sorted.take(maxReadable).map { it.second }
+            val step = clipDurationMs.toFloat() / lines.size.toFloat()
+            return lines.mapIndexed { idx, text ->
+                val s = clipStartMs + (idx * step).toLong()
+                val e = if (idx == lines.lastIndex) clipEndMs else clipStartMs + ((idx + 1) * step).toLong()
+                TimedCue(text, s, max(s + 500L, e), buildWordSpans(text, s, max(s + 500L, e), null))
+            }
         }
-        return out
+
+        val allCues = ArrayList<TimedCue>(sorted.size)
+        for (i in sorted.indices) {
+            val (entry, cleanText) = sorted[i]
+            val s = entry.time.coerceAtLeast(0L)
+            val nextStart = sorted.getOrNull(i + 1)?.first?.time
+            val wordEnd = entry.words?.maxOfOrNull { (it.endTime * 1000.0).toLong() } ?: -1L
+            val explicitEnd = max(entry.endTime, wordEnd)
+            val e = if (nextStart != null && nextStart > s + 200L) {
+                if (explicitEnd > s + 350L && explicitEnd < nextStart - 40L) explicitEnd else (nextStart - 20L)
+            } else {
+                max(s + 3000L, if (explicitEnd > s) explicitEnd else clipEndMs)
+            }
+            val safeEnd = max(s + 350L, e)
+            allCues.add(TimedCue(cleanText, s, safeEnd, buildWordSpans(cleanText, s, safeEnd, entry.words)))
+        }
+
+        val overlapping = allCues.filter { cue ->
+            cue.endMs > clipStartMs + 300L && cue.startMs < clipEndMs - 200L
+        }
+        val activeCues = if (overlapping.isNotEmpty()) {
+            overlapping.mapIndexed { idx, c ->
+                val s = if (idx == 0) max(clipStartMs, min(c.startMs, clipEndMs - 400L)) else c.startMs
+                val e = if (idx == overlapping.lastIndex) max(s + 400L, min(clipEndMs, max(c.endMs, clipEndMs))) else c.endMs
+                c.copy(startMs = s, endMs = max(s + 350L, e))
+            }
+        } else {
+            // No lyric falls inside an instrumental window: pick closest surrounding lines smoothly
+            val nearest = allCues.lastOrNull { it.startMs <= clipStartMs } ?: allCues.first()
+            val after = allCues.firstOrNull { it.startMs >= clipEndMs }
+            if (after != null && after !== nearest) {
+                val mid = clipStartMs + clipDurationMs / 2L
+                listOf(
+                    nearest.copy(startMs = clipStartMs, endMs = mid, words = buildWordSpans(nearest.text, clipStartMs, mid, null)),
+                    after.copy(startMs = mid, endMs = clipEndMs, words = buildWordSpans(after.text, mid, clipEndMs, null)),
+                )
+            } else {
+                listOf(nearest.copy(startMs = clipStartMs, endMs = clipEndMs, words = buildWordSpans(nearest.text, clipStartMs, clipEndMs, null)))
+            }
+        }
+        return activeCues
     }
 
-    private fun splitIntoChunks(line: String, count: Int): List<String> {
-        val words = line.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (words.isEmpty()) return List(count) { "" }
-        if (words.size <= count) {
-            return List(count) { idx -> words[idx % words.size] }
+    private fun ensureChoreography(
+        lyrics: List<LyricsEntry>?,
+        clipStartMs: Long,
+        clipDurationMs: Long,
+        songTitle: String,
+        songArtist: String,
+    ): List<SceneWindow> {
+        val lyricsId = System.identityHashCode(lyrics)
+        val lyricsSize = lyrics?.size ?: 0
+        val durBucket = clipDurationMs / 50L
+        val startBucket = clipStartMs / 50L
+        val key = "$lyricsId|$lyricsSize|$startBucket|$durBucket|$songTitle|$songArtist"
+        if (key == cachedChoreoKey && cachedWindows.isNotEmpty()) {
+            return cachedWindows
         }
-        val out = ArrayList<String>(count)
+        cachedChoreoKey = key
+
+        val clipEndMs = clipStartMs + clipDurationMs.coerceAtLeast(1000L)
+        val cues = buildTimedCues(lyrics, clipStartMs, clipDurationMs, songTitle, songArtist)
+        val n = cues.size
+
+        // Assign contiguous ranges of cues [fromIdx, toIdxExcl) strictly on lyric boundaries
+        val assignments = ArrayList<Pair<SceneKind, IntRange>>()
+        when {
+            n <= 1 -> {
+                assignments.add(SceneKind.APPLE_MUSIC to (0..0))
+            }
+            n == 2 -> {
+                assignments.add(SceneKind.NOTES_SEARCH to (0..0))
+                assignments.add(SceneKind.APPLE_MUSIC to (1..1))
+            }
+            n == 3 -> {
+                assignments.add(SceneKind.NOTES_SEARCH to (0..0))
+                assignments.add(SceneKind.APPLE_MUSIC to (1..1))
+                assignments.add(SceneKind.KINETIC_OUTRO to (2..2))
+            }
+            n == 4 -> {
+                assignments.add(SceneKind.NOTES_SEARCH to (0..0))
+                assignments.add(SceneKind.IMESSAGE_CHAT to (1..1))
+                assignments.add(SceneKind.APPLE_MUSIC to (2..2))
+                assignments.add(SceneKind.KINETIC_OUTRO to (3..3))
+            }
+            n == 5 -> {
+                assignments.add(SceneKind.NOTES_SEARCH to (0..0))
+                assignments.add(SceneKind.IMESSAGE_CHAT to (1..1))
+                assignments.add(SceneKind.APPLE_MUSIC to (2..2))
+                assignments.add(SceneKind.CREAM_NOTEBOOK to (3..3))
+                assignments.add(SceneKind.KINETIC_OUTRO to (4..4))
+            }
+            n <= 24 -> {
+                // Partition across all 6 signature scenes snapped cleanly at real lyric transitions
+                val order = arrayOf(
+                    SceneKind.NOTES_SEARCH,
+                    SceneKind.IMESSAGE_CHAT,
+                    SceneKind.APPLE_MUSIC,
+                    SceneKind.CREAM_NOTEBOOK,
+                    SceneKind.YOUTUBE_SKY,
+                    SceneKind.KINETIC_OUTRO,
+                )
+                val targetFracs = floatArrayOf(0.17f, 0.34f, 0.51f, 0.67f, 0.84f, 1.00f)
+                val firstStart = cues.first().startMs
+                val totalSpan = (cues.last().endMs - firstStart).coerceAtLeast(1000L).toFloat()
+                var cursor = 0
+                for (si in order.indices) {
+                    val remainingScenesAfter = order.lastIndex - si
+                    val minEnd = cursor
+                    val maxEnd = (n - 1) - remainingScenesAfter
+                    val chosenEnd = if (si == order.lastIndex) {
+                        n - 1
+                    } else {
+                        val targetMs = firstStart + (totalSpan * targetFracs[si]).toLong()
+                        var best = minEnd
+                        var bestDist = Long.MAX_VALUE
+                        for (idx in minEnd..maxEnd) {
+                            val d = abs(cues[idx].endMs - targetMs)
+                            if (d < bestDist) {
+                                bestDist = d
+                                best = idx
+                            }
+                        }
+                        best
+                    }
+                    assignments.add(order[si] to (cursor..chosenEnd))
+                    cursor = chosenEnd + 1
+                }
+            }
+            else -> {
+                // Long clips / full songs: cycle first 5 scenes in natural ~6-9s lyric blocks, finish on Kinetic Outro
+                val outroCues = min(4, max(2, n / 10))
+                val mainLimit = n - outroCues
+                val loopOrder = arrayOf(
+                    SceneKind.NOTES_SEARCH,
+                    SceneKind.IMESSAGE_CHAT,
+                    SceneKind.APPLE_MUSIC,
+                    SceneKind.CREAM_NOTEBOOK,
+                    SceneKind.YOUTUBE_SKY,
+                )
+                var cursor = 0
+                var seq = 0
+                while (cursor < mainLimit) {
+                    val startC = cursor
+                    val winStartMs = cues[startC].startMs
+                    var endC = startC
+                    while (endC + 1 < mainLimit && (endC - startC + 1) < 4 && (cues[endC].endMs - winStartMs) < 7500L) {
+                        endC++
+                    }
+                    assignments.add(loopOrder[seq % loopOrder.size] to (startC..endC))
+                    cursor = endC + 1
+                    seq++
+                }
+                assignments.add(SceneKind.KINETIC_OUTRO to (mainLimit until n))
+            }
+        }
+
+        val windows = ArrayList<SceneWindow>(assignments.size)
+        for (wi in assignments.indices) {
+            val (kind, range) = assignments[wi]
+            val subCues = cues.subList(range.first, range.last + 1)
+            val wStart = if (wi == 0) min(clipStartMs, subCues.first().startMs) else windows[wi - 1].endMs
+            val wEnd = if (wi == assignments.lastIndex) {
+                max(clipEndMs, subCues.last().endMs)
+            } else {
+                val nextFirstStart = cues[assignments[wi + 1].second.first].startMs
+                max(subCues.last().endMs, nextFirstStart)
+            }
+            val nextPreview = cues.getOrNull(range.last + 1)?.text ?: songTitle.ifBlank { "Beatles Music" }
+            windows.add(
+                SceneWindow(
+                    kind = kind,
+                    cues = subCues,
+                    startMs = wStart,
+                    endMs = max(wStart + 250L, wEnd),
+                    nextCuePreviewText = nextPreview,
+                )
+            )
+        }
+        cachedWindows = windows
+        return windows
+    }
+
+    private fun resolveActiveWordCount(words: List<WordSpan>, currentTimeMs: Long): Int {
+        var count = 0
+        for (w in words) {
+            if (currentTimeMs >= w.startMs) count++ else break
+        }
+        return count.coerceAtLeast(1)
+    }
+
+    private fun splitIntoPhraseChunks(cue: TimedCue, chunkCount: Int): List<Pair<String, Long>> {
+        val words = cue.words
+        if (words.isEmpty()) return List(chunkCount) { cue.text to cue.startMs }
+        if (words.size <= chunkCount) {
+            return List(chunkCount) { idx ->
+                val w = words[idx % words.size]
+                w.text to w.startMs
+            }
+        }
+        val out = ArrayList<Pair<String, Long>>(chunkCount)
         var cursor = 0
-        for (i in 0 until count) {
-            val remainingSlots = count - i
+        for (i in 0 until chunkCount) {
+            val remainingSlots = chunkCount - i
             val remainingWords = words.size - cursor
             val take = max(1, ceil(remainingWords.toFloat() / remainingSlots).toInt())
             val end = (cursor + take).coerceAtMost(words.size)
-            out.add(words.subList(cursor, end).joinToString(" "))
+            val slice = words.subList(cursor, end)
+            out.add(slice.joinToString(" ") { it.text } to slice.first().startMs)
             cursor = end
         }
         return out
@@ -598,16 +863,14 @@ internal class MultiAppStyleRenderer(
         songArtist: String,
         jedagJedugEnabled: Boolean,
     ) {
-        val localMs = (currentTimeMs - clipStartTimeMs).coerceAtLeast(0L)
         val durMs = clipDurationMs.coerceAtLeast(1000L)
-        val progress = (localMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
-        // Map any clip duration smoothly across the 35-second choreographed Multi-App timeline
-        val t = progress * TOTAL_SCORE_SEC
+        val clipEndMs = clipStartTimeMs + durMs
         val pulse = (amplitude.coerceIn(0f, 1.3f) * if (jedagJedugEnabled) 1.0f else 0.4f)
-
-        val cues = extractClipLines(lyrics, clipStartTimeMs, durMs, songTitle, songArtist)
         val cleanTitle = songTitle.ifBlank { "Music" }
         val cleanArtist = songArtist.ifBlank { "Beatles" }
+
+        val windows = ensureChoreography(lyrics, clipStartTimeMs, durMs, cleanTitle, cleanArtist)
+        val activeWindow = windows.firstOrNull { currentTimeMs < it.endMs } ?: windows.last()
 
         val save = canvas.save()
         canvas.scale(width / VW, height / VH)
@@ -615,426 +878,20 @@ internal class MultiAppStyleRenderer(
         var darkWatermarkCanvas = true
         var outroFade = 1f
 
-        when {
-            // 0.00 - 6.40s: iPadOS Desktop (Notes -> Whip -> Google + Messages Notification)
-            t < 6.40f -> {
-                val baseDesk = ensureCausticDesktopBase()
-                val (deskBmp, deskCvs) = ensureCanvasPair(desktopWorkBitmap, desktopWorkCanvas, DESK_W, DESK_H) { b, cv ->
-                    desktopWorkBitmap = b
-                    desktopWorkCanvas = cv
-                }
-                deskCvs.drawBitmap(baseDesk, 0f, 0f, bitmapPaint)
-
-                // Notes words progressive reveal
-                val words = cues[0].split(Regex("\\s+")).filter { it.isNotEmpty() }.take(6)
-                var wx = 84f
-                var wy = 238f
-                val maxNotesX = 568f
-                val wordCount = max(1, words.size)
-                words.forEachIndexed { idx, wd ->
-                    val tw = noteWordPaint.measureText("$wd ")
-                    if (wx + tw > maxNotesX && wx > 84f) {
-                        wx = 84f
-                        wy += 72f
-                    }
-                    if (wy < 570f) {
-                        val wt = idx * (1.5f / wordCount)
-                        noteWordPaint.color = when {
-                            t >= wt -> Color.WHITE
-                            t >= wt - 0.3f -> Color.rgb(95, 98, 106)
-                            else -> Color.rgb(48, 50, 56)
-                        }
-                        deskCvs.drawText(wd, wx, wy, noteWordPaint)
-                        wx += tw
-                    }
-                }
-
-                // Google Search typing
-                if (t >= 2.53f) {
-                    val gp = ((t - 2.53f) / 1.9f).coerceIn(0f, 1f)
-                    val gLen = max(1, ceil(cues[1].length * gp).toInt()).coerceAtMost(cues[1].length)
-                    val typedQuery = TextUtils.ellipsize(cues[1].substring(0, gLen), searchTypedPaint, 450f, TextUtils.TruncateAt.END).toString()
-                    deskCvs.drawText(typedQuery, 718f, 349f, searchTypedPaint)
-                }
-
-                val cx: Float
-                val cy: Float
-                val zoom: Float
-                val ang: Float
-                val px: Float
-                var blur = 0f
-                when {
-                    t < 2.28f -> {
-                        val p = easeIo(t / 2.28f)
-                        cx = 220f + 130f * p
-                        cy = 285f + 25f * p
-                        zoom = 1.56f - 0.16f * p
-                        ang = -3.8f + 1.0f * p
-                        px = -14f
-                    }
-                    t < 2.56f -> {
-                        val p = easeIo((t - 2.28f) / 0.28f)
-                        cx = 350f + 380f * p
-                        cy = 310f + 75f * p
-                        zoom = 1.40f - 0.45f * p
-                        ang = -2.8f + 5.2f * p
-                        px = -14f + 28f * p
-                        blur = 19f * sin(p * PI.toFloat())
-                    }
-                    else -> {
-                        val p = easeIo((t - 2.56f) / 3.27f)
-                        cx = 730f + 210f * p
-                        cy = 385f - 50f * p
-                        zoom = 0.95f + 0.62f * p
-                        ang = 2.4f - 4.2f * p
-                        px = 14f - 22f * p
-                    }
-                }
-                drawCameraView(canvas, deskBmp, cx, cy, zoom, ang, px, Color.rgb(18, 65, 110), blur)
-
-                // iOS Messages banner notification drop at tail
-                if (t >= 5.55f) {
-                    val np = easeOut((t - 5.55f) / 0.30f)
-                    val ny = -95f + 118f * np
-                    rectF.set(70f, ny, VW - 70f, ny + 82f)
-                    paint.color = Color.argb(232, 75, 108, 225)
-                    canvas.drawRoundRect(rectF, 24f, 24f, paint)
-                    paint.color = Color.argb(160, 180, 200, 255)
-                    paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = 1f
-                    canvas.drawRoundRect(rectF, 24f, 24f, paint)
-                    paint.style = Paint.Style.FILL
-
-                    paint.color = Color.rgb(52, 199, 89)
-                    canvas.drawRoundRect(RectF(94f, ny + 18f, 140f, ny + 64f), 12f, 12f, paint)
-                    paint.color = Color.WHITE
-                    canvas.drawCircle(117f, ny + 40f, 11f, paint)
-
-                    canvas.drawText("Messages", 158f, ny + 35f, notifSubPaint)
-                    notifSmallPaint.color = Color.argb(225, 215, 225, 255)
-                    canvas.drawText("now", VW - 135f, ny + 34f, notifSmallPaint)
-                    notifSmallPaint.color = Color.argb(240, 235, 240, 255)
-                    val bannerBody = TextUtils.ellipsize(cues[2], notifSmallPaint, VW - 260f, TextUtils.TruncateAt.END).toString()
-                    canvas.drawText(bannerBody, 158f, ny + 61f, notifSmallPaint)
-                }
-            }
-
-            // 6.40 - 11.80s: Dark iMessage Blue Bubbles
-            t < 11.80f -> {
-                val lt = t - 6.40f
-                val (chatBmp, chatCvs) = ensureCanvasPair(chatWorkBitmap, chatWorkCanvas, CHAT_W, CHAT_H) { b, cv ->
-                    chatWorkBitmap = b
-                    chatWorkCanvas = cv
-                }
-                chatCvs.drawColor(Color.rgb(4, 5, 8))
-                notifSmallPaint.color = Color.rgb(130, 136, 148)
-                chatCvs.drawText("Today 19:42", 495f, 124f, notifSmallPaint)
-
-                val bubblePhrases = splitIntoChunks(cues[2], 3)
-                val bubbleSpecs = arrayOf(
-                    0.15f to 260f,
-                    1.55f to 365f,
-                    2.85f to 470f,
-                )
-                bubbleSpecs.forEachIndexed { idx, (bTime, bY) ->
-                    if (lt >= bTime) {
-                        val bp = easeOut((lt - bTime) / 0.35f)
-                        drawBubble(chatCvs, 960f, bY + (1f - bp) * 24f, bubblePhrases[idx], (255f * bp).roundToInt().coerceIn(0, 255))
-                    }
-                }
-
-                // Bottom iMessage composer pill
-                paint.color = Color.rgb(24, 26, 32)
-                chatCvs.drawRoundRect(RectF(110f, 620f, 990f, 690f), 35f, 35f, paint)
-                paint.color = Color.rgb(60, 64, 72)
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 2f
-                chatCvs.drawRoundRect(RectF(110f, 620f, 990f, 690f), 35f, 35f, paint)
-                paint.style = Paint.Style.FILL
-                amSubPaint.color = Color.rgb(115, 122, 136)
-                chatCvs.drawText("iMessage", 146f, 662f, amSubPaint)
-
-                val p = easeIo(lt / 5.4f)
-                drawCameraView(
-                    canvas,
-                    chatBmp,
-                    cx = 760f - 40f * p,
-                    cy = 290f + 215f * p,
-                    zoom = 1.25f - 0.14f * sin(lt * 0.8f),
-                    angleDeg = -4.2f + 7.2f * p,
-                    perspX = 16f,
-                    bgColor = Color.rgb(4, 5, 8),
-                )
-            }
-
-            // 11.80 - 15.87s: Apple Music Burgundy Word-Tracking
-            t < 15.87f -> {
-                val lt = t - 11.80f
-                val (amBmp, amCvs) = ensureCanvasPair(amWorkBitmap, amWorkCanvas, AM_W, AM_H) { b, cv ->
-                    amWorkBitmap = b
-                    amWorkCanvas = cv
-                }
-                drawBurgundyBg(amCvs, AM_W, AM_H, pulse)
-
-                // Song thumbnail + Title + Artist
-                val artRect = RectF(120f, 120f, 214f, 214f)
-                if (coverBitmap != null && !coverBitmap.isRecycled) {
-                    val clip = Path().apply { addRoundRect(artRect, 14f, 14f, Path.Direction.CW) }
-                    amCvs.save()
-                    amCvs.clipPath(clip)
-                    val sz = min(coverBitmap.width, coverBitmap.height)
-                    val l = (coverBitmap.width - sz) / 2
-                    val tp = (coverBitmap.height - sz) / 2
-                    amCvs.drawBitmap(coverBitmap, Rect(l, tp, l + sz, tp + sz), artRect, bitmapPaint)
-                    amCvs.restore()
-                } else {
-                    paint.color = Color.rgb(195, 36, 40)
-                    amCvs.drawRoundRect(artRect, 14f, 14f, paint)
-                    amCvs.drawText(cleanTitle.take(3).uppercase(), 140f, 174f, amHdrPaint)
-                }
-
-                val hdrTitle = TextUtils.ellipsize(cleanTitle, amHdrPaint, 820f, TextUtils.TruncateAt.END).toString()
-                amCvs.drawText(hdrTitle, 238f, 158f, amHdrPaint)
-                amSubPaint.color = Color.rgb(208, 168, 172)
-                val hdrArtist = TextUtils.ellipsize(cleanArtist, amSubPaint, 820f, TextUtils.TruncateAt.END).toString()
-                amCvs.drawText(hdrArtist, 238f, 190f, amSubPaint)
-
-                val amLines = arrayOf(
-                    Triple(cues[2], -1f, -1f),
-                    Triple(cues[3], 0.05f, 2.05f),
-                    Triple(cues[4], 2.05f, 4.07f),
-                    Triple(cues[5], 9f, 12f),
-                )
-                amLines.forEachIndexed { li, (txt, ls, le) ->
-                    val yyL = 330f + li * 105f
-                    val fitted = TextUtils.ellipsize(txt, amWordPaint, 980f, TextUtils.TruncateAt.END).toString()
-                    val words = fitted.split(" ")
-                    var wx = 120f
-                    words.forEachIndexed { wi, wd ->
-                        amWordPaint.color = if (lt in ls..le) {
-                            val activeW = (((lt - ls) / max(0.1f, le - ls)) * words.size).toInt()
-                            if (wi <= activeW) Color.WHITE else Color.argb(125, 195, 160, 165)
-                        } else {
-                            Color.argb(110, 185, 148, 152)
-                        }
-                        amCvs.drawText(wd, wx, yyL, amWordPaint)
-                        wx += amWordPaint.measureText("$wd ")
-                    }
-                }
-
-                val p = easeIo(lt / 4.07f)
-                drawCameraView(
-                    canvas,
-                    amBmp,
-                    cx = 360f + 280f * sin(p * PI.toFloat() * 0.85f),
-                    cy = 340f + 135f * p,
-                    zoom = 1.22f + 0.14f * sin(p * PI.toFloat()),
-                    angleDeg = -3.0f + 4.5f * p,
-                    perspX = -14f,
-                    bgColor = Color.rgb(18, 5, 9),
-                )
-            }
-
-            // 15.87 - 21.17s: Cream Lined Notebook 3D Red (Bebas Neue)
-            t < 21.17f -> {
+        when (activeWindow.kind) {
+            SceneKind.NOTES_SEARCH -> renderDesktopScene(canvas, activeWindow, currentTimeMs)
+            SceneKind.IMESSAGE_CHAT -> renderChatScene(canvas, activeWindow, currentTimeMs)
+            SceneKind.APPLE_MUSIC -> renderAppleMusicScene(canvas, activeWindow, currentTimeMs, pulse, coverBitmap, cleanTitle, cleanArtist)
+            SceneKind.CREAM_NOTEBOOK -> {
                 darkWatermarkCanvas = false
-                val lt = t - 15.87f
-                val paper = ensureNotebookPaperBase()
-                val (nbBmp, nbCvs) = ensureCanvasPair(nbWorkBitmap, nbWorkCanvas, NB_W, NB_H) { b, cv ->
-                    nbWorkBitmap = b
-                    nbWorkCanvas = cv
-                }
-                nbCvs.drawBitmap(paper, 0f, 0f, bitmapPaint)
-
-                val nbChunks = splitIntoChunks(cues[5].uppercase(), 3)
-                val specs = arrayOf(
-                    Triple(0.0f, 1.75f, 680f to 330f),
-                    Triple(1.75f, 3.45f, 700f to 490f),
-                    Triple(3.45f, 5.40f, 690f to 650f),
-                )
-                specs.forEachIndexed { idx, (gs, ge, pos) ->
-                    if (lt >= gs) {
-                        val gp = easeOut((lt - gs) / 0.28f)
-                        val phrase = nbChunks[idx]
-                        nbTextPaint.textSize = 102f
-                        while (nbTextPaint.textSize > 52f && nbTextPaint.measureText(phrase) > 1180f) {
-                            nbTextPaint.textSize -= 4f
-                        }
-                        val tw = nbTextPaint.measureText(phrase)
-                        val alphaBase = if (lt < ge) 255f else 88f
-                        nbTextPaint.color = Color.argb((alphaBase * gp).roundToInt().coerceIn(0, 255), 182, 22, 28)
-                        nbCvs.drawText(phrase, pos.first - tw * 0.5f, pos.second + (1f - gp) * 24f, nbTextPaint)
-                    }
-                }
-
-                val cx: Float
-                val cy: Float
-                val ang: Float
-                val zoom: Float
-                when {
-                    lt < 1.75f -> {
-                        cx = 680f
-                        cy = 315f
-                        ang = -7.0f + 3.0f * easeIo(lt / 1.75f)
-                        zoom = 1.08f + 0.06f * easeOut(lt / 0.5f)
-                    }
-                    lt < 3.45f -> {
-                        val p = easeIo((lt - 1.75f) / 1.70f)
-                        cx = 700f
-                        cy = 465f
-                        ang = 6.0f - 4.0f * p
-                        zoom = 1.06f
-                    }
-                    else -> {
-                        val p = easeIo((lt - 3.45f) / 1.95f)
-                        cx = 690f
-                        cy = 540f
-                        ang = -5.0f + 7.0f * p
-                        zoom = 1.02f + 0.08f * p
-                    }
-                }
-                drawCameraView(canvas, nbBmp, cx, cy, zoom, ang, 22f, Color.rgb(244, 241, 232))
+                renderNotebookScene(canvas, activeWindow, currentTimeMs)
             }
+            SceneKind.YOUTUBE_SKY -> renderYouTubeSkyScene(canvas, activeWindow, currentTimeMs, clipStartTimeMs, durMs)
+            SceneKind.KINETIC_OUTRO -> renderKineticOutroScene(canvas, activeWindow, currentTimeMs, pulse)
+        }
 
-            // 21.17 - 29.50s: YouTube Search -> Sky Blue Handwritten Player
-            t < 29.50f -> {
-                val lt = t - 21.17f
-                val skyBase = ensureYouTubeSkyBase()
-                val (ytBmp, ytCvs) = ensureCanvasPair(ytWorkBitmap, ytWorkCanvas, YT_W, YT_H) { b, cv ->
-                    ytWorkBitmap = b
-                    ytWorkCanvas = cv
-                }
-                ytCvs.drawBitmap(skyBase, 0f, 0f, bitmapPaint)
-
-                // Typed query in dark YouTube search bar
-                val qp = (lt / 2.6f).coerceIn(0f, 1f)
-                val qLine = cues[6]
-                val qLen = max(1, ceil(qLine.length * qp).toInt()).coerceAtMost(qLine.length)
-                val typedQ = TextUtils.ellipsize(qLine.substring(0, qLen), ytQueryPaint, 720f, TextUtils.TruncateAt.END).toString()
-                ytCvs.drawText(typedQ, 180f, 70f, ytQueryPaint)
-
-                // Centered Caveat Bold handwritten lyric over sky gradient
-                if (lt > 3.2f) {
-                    val sp = easeOut((lt - 3.2f) / 0.7f)
-                    val skyLine = cues[6]
-                    ytScriptPaint.textSize = 94f
-                    while (ytScriptPaint.textSize > 48f && ytScriptPaint.measureText(skyLine) > 920f) {
-                        ytScriptPaint.textSize -= 4f
-                    }
-                    val sw = ytScriptPaint.measureText(skyLine)
-                    ytScriptPaint.color = Color.argb((255f * sp).roundToInt().coerceIn(0, 255), 255, 255, 255)
-                    ytCvs.drawText(skyLine, (YT_W - sw) * 0.5f, 415f + (1f - sp) * 20f, ytScriptPaint)
-                }
-
-                // Bottom red progress bar
-                paint.color = Color.argb(95, 255, 255, 255)
-                ytCvs.drawRect(48f, 692f, YT_W - 48f, 700f, paint)
-                paint.color = Color.rgb(255, 0, 0)
-                val progRight = 48f + (YT_W - 96f) * (lt / 8.3f).coerceIn(0f, 1f)
-                ytCvs.drawRect(48f, 692f, progRight, 700f, paint)
-
-                val p = easeIo(max(0f, lt - 2.6f) / 4.2f)
-                drawCameraView(
-                    canvas,
-                    ytBmp,
-                    cx = 340f + 210f * p,
-                    cy = 95f + 295f * p,
-                    zoom = 1.56f - 0.64f * p,
-                    angleDeg = -2.5f + 2.5f * p,
-                    perspX = 10f,
-                    bgColor = Color.rgb(12, 13, 18),
-                )
-            }
-
-            // 29.50 - 35.00s: High-speed Mirrored-Stacked Kinetic Outro w/ Motion Blur & Fade-Out
-            else -> {
-                val lt = t - 29.50f
-                drawBurgundyBg(canvas, VW.toInt(), VH.toInt(), pulse * 1.5f)
-
-                val shotPhrases = arrayOf(
-                    cues[7].uppercase(),
-                    cues[8].uppercase(),
-                    cues[9].uppercase(),
-                    splitIntoChunks(cues[9].uppercase(), 2).last(),
-                )
-                val timings = arrayOf(
-                    Triple(0.0f, 1.4f, -6.0f),
-                    Triple(1.4f, 2.8f, 5.0f),
-                    Triple(2.8f, 4.0f, -4.0f),
-                    Triple(4.0f, 6.0f, 2.0f),
-                )
-
-                timings.forEachIndexed { idx, (s0, s1, ang) ->
-                    if (lt >= s0 && lt < s1) {
-                        val sp = easeOut((lt - s0) / 0.22f)
-                        val (stripBmp, stripCvs) = ensureCanvasPair(outroStripBitmap, outroStripCanvas, STRIP_W, 190) { b, cv ->
-                            outroStripBitmap = b
-                            outroStripCanvas = cv
-                        }
-                        stripBmp.eraseColor(Color.TRANSPARENT)
-
-                        val phrase = shotPhrases[idx]
-                        outroTextPaint.textSize = 148f
-                        while (outroTextPaint.textSize > 72f && outroTextPaint.measureText(phrase) > 1340f) {
-                            outroTextPaint.textSize -= 6f
-                        }
-                        val tw = outroTextPaint.measureText(phrase)
-                        stripCvs.drawText(phrase, (STRIP_W - tw) * 0.5f, 146f, outroTextPaint)
-
-                        val (comboBmp, comboCvs) = ensureCanvasPair(outroMirrorBitmap, outroMirrorCanvas, STRIP_W, STRIP_H) { b, cv ->
-                            outroMirrorBitmap = b
-                            outroMirrorCanvas = cv
-                        }
-                        comboBmp.eraseColor(Color.TRANSPARENT)
-
-                        val slideX = (1f - sp) * 260f - (lt - s0) * 145f
-                        // Flipped semi-transparent mirror above main strip
-                        comboCvs.save()
-                        comboCvs.translate(-slideX * 0.75f, 202f)
-                        comboCvs.scale(1f, -1f)
-                        comboCvs.drawBitmap(stripBmp, 0f, 0f, mirrorPaint)
-                        comboCvs.restore()
-
-                        // Main bright strip
-                        comboCvs.drawBitmap(stripBmp, slideX, 195f, bitmapPaint)
-
-                        val rad = Math.toRadians(ang.toDouble())
-                        val sc = 0.92f + 0.14f * sp + 0.08f * pulse
-                        val hw = STRIP_W * 0.5f * sc
-                        val hh = 210f * sc
-                        val cosR = cos(rad).toFloat()
-                        val sinR = sin(rad).toFloat()
-                        val cxs = floatArrayOf(-hw, hw, hw, -hw)
-                        val cys = floatArrayOf(-hh, -hh, hh, hh)
-                        for (ci in 0 until 4) {
-                            dstQuad[ci * 2] = VW * 0.5f + cxs[ci] * cosR - cys[ci] * sinR
-                            dstQuad[ci * 2 + 1] = VH * 0.5f + cxs[ci] * sinR + cys[ci] * cosR
-                        }
-                        srcQuad[0] = 0f; srcQuad[1] = 0f
-                        srcQuad[2] = (STRIP_W - 1).toFloat(); srcQuad[3] = 0f
-                        srcQuad[4] = (STRIP_W - 1).toFloat(); srcQuad[5] = (STRIP_H - 1).toFloat()
-                        srcQuad[6] = 0f; srcQuad[7] = (STRIP_H - 1).toFloat()
-                        camMatrix.setPolyToPoly(srcQuad, 0, dstQuad, 0, 4)
-
-                        if (lt - s0 < 0.25f) {
-                            val blurDx = 13f * (1f - (lt - s0) / 0.25f)
-                            whipPaint.alpha = 56
-                            for (dx in floatArrayOf(-blurDx, -blurDx * 0.5f, 0f, blurDx * 0.5f, blurDx)) {
-                                val bs = canvas.save()
-                                canvas.translate(dx, 0f)
-                                canvas.drawBitmap(comboBmp, camMatrix, whipPaint)
-                                canvas.restoreToCount(bs)
-                            }
-                        } else {
-                            canvas.drawBitmap(comboBmp, camMatrix, bitmapPaint)
-                        }
-                    }
-                }
-
-                if (t >= 34.4f) {
-                    outroFade = ((35.0f - t) / 0.6f).coerceIn(0f, 1f)
-                }
-            }
+        if (currentTimeMs >= clipEndMs - 550L && windows.last().kind == SceneKind.KINETIC_OUTRO && activeWindow === windows.last()) {
+            outroFade = ((clipEndMs - currentTimeMs).toFloat() / 550f).coerceIn(0f, 1f)
         }
 
         // Crisp Beatles Music Watermark (adapts to Cream Notebook light paper vs dark scenes)
@@ -1054,6 +911,502 @@ internal class MultiAppStyleRenderer(
         }
 
         canvas.restoreToCount(save)
+    }
+
+    private fun activeCueIndexInWindow(window: SceneWindow, currentTimeMs: Long): Int {
+        var active = 0
+        for (i in window.cues.indices) {
+            if (currentTimeMs >= window.cues[i].startMs) active = i else break
+        }
+        return active
+    }
+
+    private fun renderDesktopScene(canvas: Canvas, window: SceneWindow, currentTimeMs: Long) {
+        val baseDesk = ensureCausticDesktopBase()
+        val (deskBmp, deskCvs) = ensureCanvasPair(desktopWorkBitmap, desktopWorkCanvas, DESK_W, DESK_H) { b, cv ->
+            desktopWorkBitmap = b
+            desktopWorkCanvas = cv
+        }
+        deskCvs.drawBitmap(baseDesk, 0f, 0f, bitmapPaint)
+
+        val cues = window.cues
+        val wDur = (window.endMs - window.startMs).coerceAtLeast(1000L)
+        val hasSplit = cues.size >= 2
+        val midIdx = cues.size / 2
+        val notesCue = if (hasSplit) {
+            val activeN = activeCueIndexInWindow(window, currentTimeMs).coerceAtMost(midIdx - 1)
+            cues[activeN]
+        } else {
+            cues.first()
+        }
+        val searchCue = if (hasSplit) {
+            val activeS = activeCueIndexInWindow(window, currentTimeMs).coerceAtLeast(midIdx)
+            cues[activeS]
+        } else {
+            cues.first()
+        }
+        val whipMs = if (hasSplit) cues[midIdx].startMs else (window.startMs + (wDur * 0.44f).toLong())
+        val whipHalf = 140L
+
+        // Dark Apple Notes highlights words in real time on the active Notes cue
+        val noteWords = notesCue.words.take(8)
+        var wx = 84f
+        var wy = 238f
+        val maxNotesX = 568f
+        noteWords.forEach { ws ->
+            val tw = noteWordPaint.measureText("${ws.text} ")
+            if (wx + tw > maxNotesX && wx > 84f) {
+                wx = 84f
+                wy += 72f
+            }
+            if (wy < 570f) {
+                noteWordPaint.color = when {
+                    currentTimeMs >= ws.startMs -> Color.WHITE
+                    currentTimeMs >= ws.startMs - 260L -> Color.rgb(110, 114, 124)
+                    else -> Color.rgb(52, 54, 62)
+                }
+                deskCvs.drawText(ws.text, wx, wy, noteWordPaint)
+                wx += tw
+            }
+        }
+
+        // Google Search types the real active Search cue across its true duration
+        if (currentTimeMs >= whipMs - 100L) {
+            val sStart = max(whipMs, searchCue.startMs)
+            val sDur = (searchCue.endMs - sStart).coerceAtLeast(500L)
+            val typeSpan = min(1900L, (sDur * 0.72f).toLong().coerceAtLeast(450L))
+            val gp = ((currentTimeMs - sStart).toFloat() / typeSpan.toFloat()).coerceIn(0.05f, 1f)
+            val gLen = max(1, ceil(searchCue.text.length * gp).toInt()).coerceAtMost(searchCue.text.length)
+            val typedQuery = TextUtils.ellipsize(searchCue.text.substring(0, gLen), searchTypedPaint, 450f, TextUtils.TruncateAt.END).toString()
+            deskCvs.drawText(typedQuery, 718f, 349f, searchTypedPaint)
+        }
+
+        val cx: Float
+        val cy: Float
+        val zoom: Float
+        val ang: Float
+        val px: Float
+        var blur = 0f
+        when {
+            currentTimeMs < whipMs - whipHalf -> {
+                val p = easeIo(((currentTimeMs - window.startMs).toFloat() / max(300L, whipMs - whipHalf - window.startMs).toFloat()).coerceIn(0f, 1f))
+                cx = 220f + 130f * p
+                cy = 285f + 25f * p
+                zoom = 1.56f - 0.16f * p
+                ang = -3.8f + 1.0f * p
+                px = -14f
+            }
+            currentTimeMs <= whipMs + whipHalf -> {
+                val p = easeIo(((currentTimeMs - (whipMs - whipHalf)).toFloat() / (whipHalf * 2f)).coerceIn(0f, 1f))
+                cx = 350f + 380f * p
+                cy = 310f + 75f * p
+                zoom = 1.40f - 0.45f * p
+                ang = -2.8f + 5.2f * p
+                px = -14f + 28f * p
+                blur = 19f * sin(p * PI.toFloat())
+            }
+            else -> {
+                val p = easeIo(((currentTimeMs - (whipMs + whipHalf)).toFloat() / max(300L, window.endMs - (whipMs + whipHalf)).toFloat()).coerceIn(0f, 1f))
+                cx = 730f + 210f * p
+                cy = 385f - 50f * p
+                zoom = 0.95f + 0.62f * p
+                ang = 2.4f - 4.2f * p
+                px = 14f - 22f * p
+            }
+        }
+        drawCameraView(canvas, deskBmp, cx, cy, zoom, ang, px, Color.rgb(18, 65, 110), blur)
+
+        // Messages notification preview drops smoothly at the tail of the desktop scene
+        val dropDur = min(1100L, wDur / 3L).coerceAtLeast(350L)
+        val dropStartMs = window.endMs - dropDur
+        if (currentTimeMs >= dropStartMs) {
+            val np = easeOut(((currentTimeMs - dropStartMs).toFloat() / min(300L, dropDur).toFloat()).coerceIn(0f, 1f))
+            val ny = -95f + 118f * np
+            rectF.set(70f, ny, VW - 70f, ny + 82f)
+            paint.color = Color.argb(232, 75, 108, 225)
+            canvas.drawRoundRect(rectF, 24f, 24f, paint)
+            paint.color = Color.argb(160, 180, 200, 255)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1f
+            canvas.drawRoundRect(rectF, 24f, 24f, paint)
+            paint.style = Paint.Style.FILL
+
+            paint.color = Color.rgb(52, 199, 89)
+            canvas.drawRoundRect(RectF(94f, ny + 18f, 140f, ny + 64f), 12f, 12f, paint)
+            paint.color = Color.WHITE
+            canvas.drawCircle(117f, ny + 40f, 11f, paint)
+
+            canvas.drawText("Messages", 158f, ny + 35f, notifSubPaint)
+            notifSmallPaint.color = Color.argb(225, 215, 225, 255)
+            canvas.drawText("now", VW - 135f, ny + 34f, notifSmallPaint)
+            notifSmallPaint.color = Color.argb(240, 235, 240, 255)
+            val bannerBody = TextUtils.ellipsize(window.nextCuePreviewText, notifSmallPaint, VW - 260f, TextUtils.TruncateAt.END).toString()
+            canvas.drawText(bannerBody, 158f, ny + 61f, notifSmallPaint)
+        }
+    }
+
+    private fun renderChatScene(canvas: Canvas, window: SceneWindow, currentTimeMs: Long) {
+        val (chatBmp, chatCvs) = ensureCanvasPair(chatWorkBitmap, chatWorkCanvas, CHAT_W, CHAT_H) { b, cv ->
+            chatWorkBitmap = b
+            chatWorkCanvas = cv
+        }
+        chatCvs.drawColor(Color.rgb(4, 5, 8))
+        notifSmallPaint.color = Color.rgb(130, 136, 148)
+        chatCvs.drawText("Today 19:42", 495f, 124f, notifSmallPaint)
+
+        val cues = window.cues
+        val bubbles: List<Pair<String, Long>> = if (cues.size >= 2) {
+            val activeIdx = activeCueIndexInWindow(window, currentTimeMs)
+            val endSlice = max(activeIdx + 1, min(3, cues.size))
+            val startSlice = (endSlice - 3).coerceAtLeast(0)
+            cues.subList(startSlice, endSlice).map { it.text to it.startMs }
+        } else {
+            splitIntoPhraseChunks(cues.first(), 3)
+        }
+
+        val slotYs = floatArrayOf(260f, 365f, 470f)
+        bubbles.take(3).forEachIndexed { idx, (text, startMs) ->
+            if (currentTimeMs >= startMs || idx == 0) {
+                val bp = if (currentTimeMs < startMs) 0.1f else easeOut(((currentTimeMs - startMs).toFloat() / 300f).coerceIn(0f, 1f))
+                drawBubble(chatCvs, 960f, slotYs[idx] + (1f - bp) * 24f, text, (255f * bp).roundToInt().coerceIn(0, 255))
+            }
+        }
+
+        paint.color = Color.rgb(24, 26, 32)
+        chatCvs.drawRoundRect(RectF(110f, 620f, 990f, 690f), 35f, 35f, paint)
+        paint.color = Color.rgb(60, 64, 72)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        chatCvs.drawRoundRect(RectF(110f, 620f, 990f, 690f), 35f, 35f, paint)
+        paint.style = Paint.Style.FILL
+        amSubPaint.color = Color.rgb(115, 122, 136)
+        chatCvs.drawText("iMessage", 146f, 662f, amSubPaint)
+
+        val wDur = (window.endMs - window.startMs).coerceAtLeast(1000L)
+        val ltSec = (currentTimeMs - window.startMs).coerceAtLeast(0L) / 1000f
+        val p = easeIo(((currentTimeMs - window.startMs).toFloat() / wDur.toFloat()).coerceIn(0f, 1f))
+        drawCameraView(
+            canvas,
+            chatBmp,
+            cx = 760f - 40f * p,
+            cy = 290f + 215f * p,
+            zoom = 1.25f - 0.14f * sin(ltSec * 0.8f),
+            angleDeg = -4.2f + 7.2f * p,
+            perspX = 16f,
+            bgColor = Color.rgb(4, 5, 8),
+        )
+    }
+
+    private fun renderAppleMusicScene(
+        canvas: Canvas,
+        window: SceneWindow,
+        currentTimeMs: Long,
+        pulse: Float,
+        coverBitmap: Bitmap?,
+        cleanTitle: String,
+        cleanArtist: String,
+    ) {
+        val (amBmp, amCvs) = ensureCanvasPair(amWorkBitmap, amWorkCanvas, AM_W, AM_H) { b, cv ->
+            amWorkBitmap = b
+            amWorkCanvas = cv
+        }
+        drawBurgundyBg(amCvs, AM_W, AM_H, pulse)
+
+        val artRect = RectF(120f, 120f, 214f, 214f)
+        if (coverBitmap != null && !coverBitmap.isRecycled) {
+            val clip = Path().apply { addRoundRect(artRect, 14f, 14f, Path.Direction.CW) }
+            amCvs.save()
+            amCvs.clipPath(clip)
+            val sz = min(coverBitmap.width, coverBitmap.height)
+            val l = (coverBitmap.width - sz) / 2
+            val tp = (coverBitmap.height - sz) / 2
+            amCvs.drawBitmap(coverBitmap, Rect(l, tp, l + sz, tp + sz), artRect, bitmapPaint)
+            amCvs.restore()
+        } else {
+            paint.color = Color.rgb(195, 36, 40)
+            amCvs.drawRoundRect(artRect, 14f, 14f, paint)
+            amCvs.drawText(cleanTitle.take(3).uppercase(), 140f, 174f, amHdrPaint)
+        }
+
+        val hdrTitle = TextUtils.ellipsize(cleanTitle, amHdrPaint, 820f, TextUtils.TruncateAt.END).toString()
+        amCvs.drawText(hdrTitle, 238f, 158f, amHdrPaint)
+        amSubPaint.color = Color.rgb(208, 168, 172)
+        val hdrArtist = TextUtils.ellipsize(cleanArtist, amSubPaint, 820f, TextUtils.TruncateAt.END).toString()
+        amCvs.drawText(hdrArtist, 238f, 190f, amSubPaint)
+
+        val cues = window.cues
+        val activeIdx = activeCueIndexInWindow(window, currentTimeMs)
+        val startIdx = (activeIdx - 1).coerceIn(0, max(0, cues.size - 4))
+        val endIdx = min(cues.size, startIdx + 4)
+
+        for (i in startIdx until endIdx) {
+            val slot = i - startIdx
+            val yyL = 330f + slot * 105f
+            val cue = cues[i]
+            val isActiveLine = (i == activeIdx && currentTimeMs >= cue.startMs)
+            val isPastLine = (i < activeIdx)
+
+            amWordPaint.textSize = 54f
+            val joinedWords = cue.words.joinToString(" ") { it.text }
+            while (amWordPaint.textSize > 34f && amWordPaint.measureText(joinedWords) > 980f) {
+                amWordPaint.textSize -= 2f
+            }
+            val activeWordsCount = if (isActiveLine) resolveActiveWordCount(cue.words, currentTimeMs) else 0
+
+            var wx = 120f
+            cue.words.forEachIndexed { wi, ws ->
+                if (wx <= 1100f) {
+                    amWordPaint.color = when {
+                        isPastLine -> Color.argb(185, 235, 210, 214)
+                        isActiveLine && wi < activeWordsCount -> Color.WHITE
+                        isActiveLine -> Color.argb(128, 195, 160, 165)
+                        else -> Color.argb(95, 185, 148, 152)
+                    }
+                    amCvs.drawText(ws.text, wx, yyL, amWordPaint)
+                    wx += amWordPaint.measureText("${ws.text} ")
+                }
+            }
+        }
+
+        val wDur = (window.endMs - window.startMs).coerceAtLeast(1000L)
+        val p = easeIo(((currentTimeMs - window.startMs).toFloat() / wDur.toFloat()).coerceIn(0f, 1f))
+        drawCameraView(
+            canvas,
+            amBmp,
+            cx = 360f + 280f * sin(p * PI.toFloat() * 0.85f),
+            cy = 340f + 135f * p,
+            zoom = 1.22f + 0.14f * sin(p * PI.toFloat()),
+            angleDeg = -3.0f + 4.5f * p,
+            perspX = -14f,
+            bgColor = Color.rgb(18, 5, 9),
+        )
+    }
+
+    private fun renderNotebookScene(canvas: Canvas, window: SceneWindow, currentTimeMs: Long) {
+        val paper = ensureNotebookPaperBase()
+        val (nbBmp, nbCvs) = ensureCanvasPair(nbWorkBitmap, nbWorkCanvas, NB_W, NB_H) { b, cv ->
+            nbWorkBitmap = b
+            nbWorkCanvas = cv
+        }
+        nbCvs.drawBitmap(paper, 0f, 0f, bitmapPaint)
+
+        val cues = window.cues
+        val items: List<Pair<String, Long>> = if (cues.size >= 2) {
+            val activeIdx = activeCueIndexInWindow(window, currentTimeMs)
+            val startSlice = (activeIdx - (activeIdx % 3)).coerceIn(0, max(0, cues.size - 3))
+            cues.subList(startSlice, min(cues.size, startSlice + 3)).map { it.text.uppercase() to it.startMs }
+        } else {
+            splitIntoPhraseChunks(cues.first(), 3).map { (txt, s) -> txt.uppercase() to s }
+        }
+
+        val positions = arrayOf(680f to 330f, 700f to 490f, 690f to 650f)
+        var activeSlot = 0
+        items.forEachIndexed { idx, (phrase, startMs) ->
+            val nextStart = items.getOrNull(idx + 1)?.second ?: Long.MAX_VALUE
+            val isActive = currentTimeMs >= startMs && currentTimeMs < nextStart
+            if (isActive) activeSlot = idx
+            if (currentTimeMs >= startMs || idx == 0) {
+                val gp = if (currentTimeMs < startMs) 0.15f else easeOut(((currentTimeMs - startMs).toFloat() / 260f).coerceIn(0f, 1f))
+                nbTextPaint.textSize = 102f
+                while (nbTextPaint.textSize > 48f && nbTextPaint.measureText(phrase) > 1180f) {
+                    nbTextPaint.textSize -= 4f
+                }
+                val tw = nbTextPaint.measureText(phrase)
+                val alphaBase = if (isActive || currentTimeMs < startMs) 255f else 95f
+                val pos = positions[idx]
+                nbTextPaint.color = Color.argb((alphaBase * gp).roundToInt().coerceIn(0, 255), 182, 22, 28)
+                nbCvs.drawText(phrase, pos.first - tw * 0.5f, pos.second + (1f - gp) * 24f, nbTextPaint)
+            }
+        }
+
+        val slotStartMs = items[activeSlot].second
+        val slotEndMs = items.getOrNull(activeSlot + 1)?.second ?: window.endMs
+        val p = easeIo(((currentTimeMs - slotStartMs).toFloat() / max(300L, slotEndMs - slotStartMs).toFloat()).coerceIn(0f, 1f))
+        val cx: Float
+        val cy: Float
+        val ang: Float
+        val zoom: Float
+        when (activeSlot) {
+            0 -> {
+                cx = 680f
+                cy = 315f
+                ang = -7.0f + 3.0f * p
+                zoom = 1.08f + 0.06f * easeOut(p * 2f)
+            }
+            1 -> {
+                cx = 700f
+                cy = 465f
+                ang = 6.0f - 4.0f * p
+                zoom = 1.06f
+            }
+            else -> {
+                cx = 690f
+                cy = 540f
+                ang = -5.0f + 7.0f * p
+                zoom = 1.02f + 0.08f * p
+            }
+        }
+        drawCameraView(canvas, nbBmp, cx, cy, zoom, ang, 22f, Color.rgb(244, 241, 232))
+    }
+
+    private fun renderYouTubeSkyScene(
+        canvas: Canvas,
+        window: SceneWindow,
+        currentTimeMs: Long,
+        clipStartTimeMs: Long,
+        clipDurMs: Long,
+    ) {
+        val skyBase = ensureYouTubeSkyBase()
+        val (ytBmp, ytCvs) = ensureCanvasPair(ytWorkBitmap, ytWorkCanvas, YT_W, YT_H) { b, cv ->
+            ytWorkBitmap = b
+            ytWorkCanvas = cv
+        }
+        ytCvs.drawBitmap(skyBase, 0f, 0f, bitmapPaint)
+
+        val cues = window.cues
+        val activeIdx = activeCueIndexInWindow(window, currentTimeMs)
+        val cue = cues[activeIdx]
+        val cueDur = (cue.endMs - cue.startMs).coerceAtLeast(600L)
+        val elapsedInCue = (currentTimeMs - cue.startMs).coerceAtLeast(0L)
+
+        // Search bar types the real active lyric cleanly across the opening beat of the cue
+        val typeSpan = min(1400L, (cueDur * 0.42f).toLong().coerceAtLeast(350L))
+        val qp = (elapsedInCue.toFloat() / typeSpan.toFloat()).coerceIn(0.05f, 1f)
+        val qLen = max(1, ceil(cue.text.length * qp).toInt()).coerceAtMost(cue.text.length)
+        val typedQ = TextUtils.ellipsize(cue.text.substring(0, qLen), ytQueryPaint, 720f, TextUtils.TruncateAt.END).toString()
+        ytCvs.drawText(typedQ, 180f, 70f, ytQueryPaint)
+
+        // Handwritten Caveat Bold lyric blooms swiftly on vocal attack & stays visible for full lyric duration
+        val revealDelay = min(350L, (cueDur * 0.12f).toLong())
+        val sp = if (elapsedInCue <= revealDelay) {
+            0.15f + 0.85f * (elapsedInCue.toFloat() / max(100L, revealDelay).toFloat())
+        } else {
+            easeOut(((elapsedInCue - revealDelay).toFloat() / 360f).coerceIn(0f, 1f))
+        }
+        ytScriptPaint.textSize = 94f
+        while (ytScriptPaint.textSize > 48f && ytScriptPaint.measureText(cue.text) > 920f) {
+            ytScriptPaint.textSize -= 4f
+        }
+        val sw = ytScriptPaint.measureText(cue.text)
+        ytScriptPaint.color = Color.argb((255f * sp).roundToInt().coerceIn(0, 255), 255, 255, 255)
+        ytCvs.drawText(cue.text, (YT_W - sw) * 0.5f, 415f + (1f - sp) * 20f, ytScriptPaint)
+
+        // Bottom red YouTube seek bar reflects real clip timeline
+        paint.color = Color.argb(95, 255, 255, 255)
+        ytCvs.drawRect(48f, 692f, YT_W - 48f, 700f, paint)
+        paint.color = Color.rgb(255, 0, 0)
+        val overallProg = ((currentTimeMs - clipStartTimeMs).toFloat() / clipDurMs.toFloat()).coerceIn(0f, 1f)
+        ytCvs.drawRect(48f, 692f, 48f + (YT_W - 96f) * overallProg, 700f, paint)
+
+        val wDur = (window.endMs - window.startMs).coerceAtLeast(1000L)
+        val wp = easeIo(((currentTimeMs - window.startMs).toFloat() / wDur.toFloat()).coerceIn(0f, 1f))
+        drawCameraView(
+            canvas,
+            ytBmp,
+            cx = 340f + 210f * wp,
+            cy = 95f + 295f * wp,
+            zoom = 1.56f - 0.64f * wp,
+            angleDeg = -2.5f + 2.5f * wp,
+            perspX = 10f,
+            bgColor = Color.rgb(12, 13, 18),
+        )
+    }
+
+    private fun renderKineticOutroScene(
+        canvas: Canvas,
+        window: SceneWindow,
+        currentTimeMs: Long,
+        pulse: Float,
+    ) {
+        drawBurgundyBg(canvas, VW.toInt(), VH.toInt(), pulse * 1.5f)
+
+        // Subdivide cues into punchy mirrored beats aligned with actual word/cue timestamps
+        val beats = ArrayList<Triple<String, Long, Long>>()
+        for (cue in window.cues) {
+            val dur = cue.endMs - cue.startMs
+            if (dur > 2400L && cue.words.size >= 4) {
+                val midW = cue.words.size / 2
+                val firstPart = cue.words.subList(0, midW).joinToString(" ") { it.text }.uppercase()
+                val secondWords = cue.words.subList(midW, cue.words.size)
+                val secondPart = secondWords.joinToString(" ") { it.text }.uppercase()
+                val splitMs = secondWords.first().startMs.coerceIn(cue.startMs + 600L, cue.endMs - 600L)
+                beats.add(Triple(firstPart, cue.startMs, splitMs))
+                beats.add(Triple(secondPart, splitMs, cue.endMs))
+            } else {
+                beats.add(Triple(cue.text.uppercase(), cue.startMs, cue.endMs))
+            }
+        }
+        if (beats.isEmpty()) return
+
+        var beatIdx = 0
+        for (i in beats.indices) {
+            if (currentTimeMs >= beats[i].second) beatIdx = i else break
+        }
+        val (phrase, sMs, eMs) = beats[beatIdx]
+        val angles = floatArrayOf(-6.0f, 5.0f, -4.0f, 2.5f)
+        val ang = angles[beatIdx % angles.size]
+        val elapsedSec = (currentTimeMs - sMs).coerceAtLeast(0L) / 1000f
+        val beatDurSec = max(0.3f, (eMs - sMs) / 1000f)
+        val sp = easeOut((elapsedSec / min(0.24f, beatDurSec * 0.4f)).coerceIn(0f, 1f))
+
+        val (stripBmp, stripCvs) = ensureCanvasPair(outroStripBitmap, outroStripCanvas, STRIP_W, 190) { b, cv ->
+            outroStripBitmap = b
+            outroStripCanvas = cv
+        }
+        stripBmp.eraseColor(Color.TRANSPARENT)
+
+        outroTextPaint.textSize = 148f
+        while (outroTextPaint.textSize > 72f && outroTextPaint.measureText(phrase) > 1340f) {
+            outroTextPaint.textSize -= 6f
+        }
+        val tw = outroTextPaint.measureText(phrase)
+        stripCvs.drawText(phrase, (STRIP_W - tw) * 0.5f, 146f, outroTextPaint)
+
+        val (comboBmp, comboCvs) = ensureCanvasPair(outroMirrorBitmap, outroMirrorCanvas, STRIP_W, STRIP_H) { b, cv ->
+            outroMirrorBitmap = b
+            outroMirrorCanvas = cv
+        }
+        comboBmp.eraseColor(Color.TRANSPARENT)
+
+        val slideX = (1f - sp) * 260f - elapsedSec * 145f
+        comboCvs.save()
+        comboCvs.translate(-slideX * 0.75f, 202f)
+        comboCvs.scale(1f, -1f)
+        comboCvs.drawBitmap(stripBmp, 0f, 0f, mirrorPaint)
+        comboCvs.restore()
+
+        comboCvs.drawBitmap(stripBmp, slideX, 195f, bitmapPaint)
+
+        val rad = Math.toRadians(ang.toDouble())
+        val sc = 0.92f + 0.14f * sp + 0.08f * pulse
+        val hw = STRIP_W * 0.5f * sc
+        val hh = 210f * sc
+        val cosR = cos(rad).toFloat()
+        val sinR = sin(rad).toFloat()
+        val cxs = floatArrayOf(-hw, hw, hw, -hw)
+        val cys = floatArrayOf(-hh, -hh, hh, hh)
+        for (ci in 0 until 4) {
+            dstQuad[ci * 2] = VW * 0.5f + cxs[ci] * cosR - cys[ci] * sinR
+            dstQuad[ci * 2 + 1] = VH * 0.5f + cxs[ci] * sinR + cys[ci] * cosR
+        }
+        srcQuad[0] = 0f; srcQuad[1] = 0f
+        srcQuad[2] = (STRIP_W - 1).toFloat(); srcQuad[3] = 0f
+        srcQuad[4] = (STRIP_W - 1).toFloat(); srcQuad[5] = (STRIP_H - 1).toFloat()
+        srcQuad[6] = 0f; srcQuad[7] = (STRIP_H - 1).toFloat()
+        camMatrix.setPolyToPoly(srcQuad, 0, dstQuad, 0, 4)
+
+        if (elapsedSec < 0.25f) {
+            val blurDx = 13f * (1f - elapsedSec / 0.25f)
+            whipPaint.alpha = 56
+            for (dx in floatArrayOf(-blurDx, -blurDx * 0.5f, 0f, blurDx * 0.5f, blurDx)) {
+                val bs = canvas.save()
+                canvas.translate(dx, 0f)
+                canvas.drawBitmap(comboBmp, camMatrix, whipPaint)
+                canvas.restoreToCount(bs)
+            }
+        } else {
+            canvas.drawBitmap(comboBmp, camMatrix, bitmapPaint)
+        }
     }
 
     fun release() {
@@ -1088,5 +1441,7 @@ internal class MultiAppStyleRenderer(
         outroStripCanvas = null
         outroMirrorBitmap = null
         outroMirrorCanvas = null
+        cachedChoreoKey = null
+        cachedWindows = emptyList()
     }
 }
