@@ -301,7 +301,9 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            // Store page-aligned uncompressed .so libs so Android 6+ maps them directly from APK
+            // without decompressing & writing ~36 MB to internal storage during installation
+            useLegacyPackaging = false
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -442,12 +444,12 @@ dependencies {
 
     implementation(libs.timber)
 
-    // Android TV support
-    implementation("androidx.leanback:leanback:1.2.0-alpha04")
-    implementation("androidx.leanback:leanback-preference:1.2.0-alpha04")
-    implementation("androidx.tv:tv-material:1.0.0-beta01")
-    implementation("androidx.tv:tv-foundation:1.0.0-beta01")
-    implementation("androidx.tvprovider:tvprovider:1.0.0")
+    // Android TV support (only packaged into TV APKs, keeping Mobile APK lean)
+    "tvImplementation"("androidx.leanback:leanback:1.2.0-alpha04")
+    "tvImplementation"("androidx.leanback:leanback-preference:1.2.0-alpha04")
+    "tvImplementation"("androidx.tv:tv-material:1.0.0-beta01")
+    "tvImplementation"("androidx.tv:tv-foundation:1.0.0-beta01")
+    "tvImplementation"("androidx.tvprovider:tvprovider:1.0.0")
 
     implementation(libs.work.runtime.ktx)
     implementation(libs.okhttp)

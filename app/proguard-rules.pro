@@ -18,8 +18,7 @@
 # Reuse identical obfuscated names for methods with differing signatures
 -overloadaggressively
 
-# Aggressive multi-pass optimization (inlining, class merging, dead code stripping)
--optimizationpasses 5
+# R8 performs full inter-procedural optimization under android.enableR8.fullMode=true
 
 # Erase original .kt/.java source file names from DEX metadata
 -renamesourcefileattribute SourceFile
@@ -93,9 +92,7 @@
 -keep class com.nanzbeatles.nanas.tv.TvRecommendationHelper { *; }
 -keep class com.nanzbeatles.nanas.lyrics.LanguageDetectionHelper { *; }
 
-# Hilt
--keep class dagger.hilt.** { *; }
--keep class javax.inject.** { *; }
+# Hilt (consumer ProGuard rules bundled in AAR; keep only FragmentContextWrapper bridge)
 -keep class * extends dagger.hilt.android.internal.managers.ViewComponentManager$FragmentContextWrapper { *; }
 
 # Room
@@ -103,8 +100,7 @@
 -keep @androidx.room.Entity class * { *; }
 -keep @androidx.room.Dao class * { *; }
 
-# Media3 / ExoPlayer
--keep class androidx.media3.** { *; }
+# Media3 / ExoPlayer (consumer rules bundled in AAR; allow R8 to strip unused components)
 -dontwarn androidx.media3.**
 
 # VOSK
@@ -117,16 +113,15 @@
 -keep class java.lang.reflect.Field { *; }
 -dontwarn com.sun.jna.**
 
-# Ktor
--keep class io.ktor.** { *; }
+# Ktor (keep ServiceLoader engine containers cleanly instead of disabling R8 across all of Ktor)
+-keep class * implements io.ktor.client.HttpClientEngineContainer { *; }
 -dontwarn io.ktor.**
 
 # Jsoup
--keep class org.jsoup.** { *; }
 -dontwarn org.jsoup.**
 
-# Coil
--keep class coil3.** { *; }
+# Coil (consumer rules bundled in AAR)
+-dontwarn coil3.**
 
 # Protobuf
 -keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
@@ -137,17 +132,12 @@
 -keep class com.atilika.kuromoji.** { *; }
 -dontwarn com.atilika.kuromoji.**
 
-# Innertube / YouTube models
--keep class com.nanzbeatles.innertube.models.** { *; }
-
 # App entities and DAOs
 -keep class com.nanzbeatles.nanas.db.entities.** { *; }
 -keep class com.nanzbeatles.nanas.db.dao.** { *; }
 -keep class com.nanzbeatles.nanas.db.MusicDatabase { *; }
 
-# ML Kit Selfie Segmentation
--keep class com.google.mlkit.vision.segmentation.selfie.** { *; }
--keep class com.google.mlkit.vision.segmentation.** { *; }
+# ML Kit Selfie Segmentation (consumer rules bundled in AAR)
 -dontwarn com.google.mlkit.**
 
 # WorkManager workers (reflected by WorkerFactory across R8 repackaging)
