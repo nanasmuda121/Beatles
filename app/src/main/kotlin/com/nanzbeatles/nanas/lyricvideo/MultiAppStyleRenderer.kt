@@ -94,6 +94,14 @@ internal class MultiAppStyleRenderer(
         val startMs: Long,
         val endMs: Long,
         val nextCuePreviewText: String,
+        val globalStartIdx: Int = 0,
+        val globalEndIdx: Int = 0,
+    )
+
+    private data class TimedCueBundle(
+        val clipCues: List<TimedCue>,
+        val contextCues: List<TimedCue>,
+        val contextOffset: Int,
     )
 
     private val watermarkPainter = BeatlesWatermarkPainter()
@@ -101,6 +109,8 @@ internal class MultiAppStyleRenderer(
     // Cached real-time lyric choreography for the active clip window
     private var cachedChoreoKey: String? = null
     private var cachedWindows: List<SceneWindow> = emptyList()
+    private var cachedContextCues: List<TimedCue> = emptyList()
+    private var cachedContextOffset: Int = 0
 
     // Cached static layer bitmaps
     private var desktopBaseBitmap: Bitmap? = null
@@ -160,7 +170,7 @@ internal class MultiAppStyleRenderer(
     }
     private val amWordPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = fonts.interBold
-        textSize = 54f
+        textSize = 56f
     }
     private val amHdrPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = fonts.interBold
@@ -562,7 +572,7 @@ internal class MultiAppStyleRenderer(
         clipDurationMs: Long,
         songTitle: String,
         songArtist: String,
-    ): List<TimedCue> {
+    ): TimedCueBundle {
         val clipEndMs = clipStartMs + clipDurationMs.coerceAtLeast(1000L)
         val sorted = lyrics.orEmpty()
             .mapNotNull { entry ->
@@ -581,11 +591,12 @@ internal class MultiAppStyleRenderer(
                 "Feel the rhythm tonight",
             )
             val step = (clipDurationMs / fallbackLines.size).coerceAtLeast(1500L)
-            return fallbackLines.mapIndexed { idx, line ->
+            val list = fallbackLines.mapIndexed { idx, line ->
                 val s = clipStartMs + idx * step
                 val e = if (idx == fallbackLines.lastIndex) clipEndMs else min(clipEndMs, s + step)
                 TimedCue(line, s, max(s + 400L, e), buildWordSpans(line, s, max(s + 400L, e), null))
             }
+            return TimedCueBundle(list, list, 0)
         }
 
         val hasSyncedTimestamps = sorted.any { it.first.time > 250L }
@@ -594,11 +605,12 @@ internal class MultiAppStyleRenderer(
             val maxReadable = (clipDurationMs / 1800L).toInt().coerceIn(1, sorted.size)
             val lines = if (sorted.size <= maxReadable) sorted.map { it.second } else sorted.take(maxReadable).map { it.second }
             val step = clipDurationMs.toFloat() / lines.size.toFloat()
-            return lines.mapIndexed { idx, text ->
+            val list = lines.mapIndexed { idx, text ->
                 val s = clipStartMs + (idx * step).toLong()
                 val e = if (idx == lines.lastIndex) clipEndMs else clipStartMs + ((idx + 1) * step).toLong()
                 TimedCue(text, s, max(s + 500L, e), buildWordSpans(text, s, max(s + 500L, e), null))
             }
+            return TimedCueBundle(list, list, 0)
         }
 
         val allCues = ArrayList<TimedCue>(sorted.size)
@@ -617,20 +629,37 @@ internal class MultiAppStyleRenderer(
             allCues.add(TimedCue(cleanText, s, safeEnd, buildWordSpans(cleanText, s, safeEnd, entry.words)))
         }
 
-        val overlapping = allCues.filter { cue ->
+        val firstOverlapIdx = allCues.indexOfFirst { cue ->
             cue.endMs > clipStartMs + 300L && cue.startMs < clipEndMs - 200L
         }
-        val activeCues = if (overlapping.isNotEmpty()) {
-            overlapping.mapIndexed { idx, c ->
+        val lastOverlapIdx = allCues.indexOfLast { cue ->
+            cue.endMs > clipStartMs + 300L && cue.startMs < clipEndMs - 200L
+        }
+        if (firstOverlapIdx >= 0 && lastOverlapIdx >= firstOverlapIdx) {
+            val overlapping = allCues.subList(firstOverlapIdx, lastOverlapIdx + 1)
+            val activeCues = overlapping.mapIndexed { idx, c ->
                 val s = if (idx == 0) max(clipStartMs, min(c.startMs, clipEndMs - 400L)) else c.startMs
                 val e = if (idx == overlapping.lastIndex) max(s + 400L, min(clipEndMs, max(c.endMs, clipEndMs))) else c.endMs
                 c.copy(startMs = s, endMs = max(s + 350L, e))
             }
+            val prevCtx = if (firstOverlapIdx > 0) allCues[firstOverlapIdx - 1] else null
+            val nextCtx = if (lastOverlapIdx + 1 < allCues.size) {
+                allCues.subList(lastOverlapIdx + 1, min(allCues.size, lastOverlapIdx + 3))
+            } else {
+                emptyList()
+            }
+            val contextCues = ArrayList<TimedCue>(activeCues.size + 3).apply {
+                if (prevCtx != null) add(prevCtx)
+                addAll(activeCues)
+                addAll(nextCtx)
+            }
+            return TimedCueBundle(activeCues, contextCues, if (prevCtx != null) 1 else 0)
         } else {
             // No lyric falls inside an instrumental window: pick closest surrounding lines smoothly
-            val nearest = allCues.lastOrNull { it.startMs <= clipStartMs } ?: allCues.first()
+            val nearestIdx = allCues.indexOfLast { it.startMs <= clipStartMs }.let { if (it >= 0) it else 0 }
+            val nearest = allCues[nearestIdx]
             val after = allCues.firstOrNull { it.startMs >= clipEndMs }
-            if (after != null && after !== nearest) {
+            val activeCues = if (after != null && after !== nearest) {
                 val mid = clipStartMs + clipDurationMs / 2L
                 listOf(
                     nearest.copy(startMs = clipStartMs, endMs = mid, words = buildWordSpans(nearest.text, clipStartMs, mid, null)),
@@ -639,8 +668,15 @@ internal class MultiAppStyleRenderer(
             } else {
                 listOf(nearest.copy(startMs = clipStartMs, endMs = clipEndMs, words = buildWordSpans(nearest.text, clipStartMs, clipEndMs, null)))
             }
+            val prevCtx = if (nearestIdx > 0) allCues[nearestIdx - 1] else null
+            val nextCtx = allCues.firstOrNull { it.startMs >= clipEndMs && it !== after }
+            val contextCues = ArrayList<TimedCue>(activeCues.size + 2).apply {
+                if (prevCtx != null) add(prevCtx)
+                addAll(activeCues)
+                if (nextCtx != null) add(nextCtx)
+            }
+            return TimedCueBundle(activeCues, contextCues, if (prevCtx != null) 1 else 0)
         }
-        return activeCues
     }
 
     private fun ensureChoreography(
@@ -661,7 +697,10 @@ internal class MultiAppStyleRenderer(
         cachedChoreoKey = key
 
         val clipEndMs = clipStartMs + clipDurationMs.coerceAtLeast(1000L)
-        val cues = buildTimedCues(lyrics, clipStartMs, clipDurationMs, songTitle, songArtist)
+        val bundle = buildTimedCues(lyrics, clipStartMs, clipDurationMs, songTitle, songArtist)
+        val cues = bundle.clipCues
+        cachedContextCues = bundle.contextCues
+        cachedContextOffset = bundle.contextOffset
         val n = cues.size
 
         // Assign contiguous ranges of cues [fromIdx, toIdxExcl) strictly on lyric boundaries
@@ -776,6 +815,8 @@ internal class MultiAppStyleRenderer(
                     startMs = wStart,
                     endMs = max(wStart + 250L, wEnd),
                     nextCuePreviewText = nextPreview,
+                    globalStartIdx = range.first,
+                    globalEndIdx = range.last,
                 )
             )
         }
@@ -838,7 +879,7 @@ internal class MultiAppStyleRenderer(
         paint.shader = RadialGradient(
             w * 0.52f,
             h * 0.42f,
-            h * 0.65f,
+            w * 0.65f,
             intArrayOf(
                 Color.rgb((102 + 28 * pulse).roundToInt().coerceIn(0, 255), 20, 28),
                 Color.rgb(42, 9, 14),
@@ -1134,21 +1175,62 @@ internal class MultiAppStyleRenderer(
         val hdrArtist = TextUtils.ellipsize(cleanArtist, amSubPaint, 820f, TextUtils.TruncateAt.END).toString()
         amCvs.drawText(hdrArtist, 238f, 190f, amSubPaint)
 
-        val cues = window.cues
-        val activeIdx = activeCueIndexInWindow(window, currentTimeMs)
-        val startIdx = (activeIdx - 1).coerceIn(0, max(0, cues.size - 4))
-        val endIdx = min(cues.size, startIdx + 4)
+        // Draw 4 surrounding lyric rows matching reference:
+        // [prev line from prior scene, active scene line(s), upcoming next line(s) after this scene]
+        val ctxCues = if (cachedContextCues.isNotEmpty()) cachedContextCues else window.cues
+        val ctxOff = if (cachedContextCues.isNotEmpty()) cachedContextOffset else 0
+        val sceneStartCtx = (ctxOff + window.globalStartIdx).coerceIn(0, max(0, ctxCues.size - 1))
+        val sceneEndCtx = (ctxOff + window.globalEndIdx).coerceIn(sceneStartCtx, max(sceneStartCtx, ctxCues.size - 1))
+        val activeLocalIdx = activeCueIndexInWindow(window, currentTimeMs)
+        val activeGlobalCtx = (sceneStartCtx + activeLocalIdx).coerceIn(sceneStartCtx, sceneEndCtx)
+        val sceneCueCount = sceneEndCtx - sceneStartCtx + 1
 
-        for (i in startIdx until endIdx) {
-            val slot = i - startIdx
-            val yyL = 330f + slot * 105f
-            val cue = cues[i]
-            val isActiveLine = (i == activeIdx && currentTimeMs >= cue.startMs)
-            val isPastLine = (i < activeIdx)
+        val maxWinStart = max(0, ctxCues.size - 4)
+        val baseStartIdx = (sceneStartCtx - 1).coerceIn(0, maxWinStart)
+        val targetStartIdx = if (sceneCueCount <= 2 || activeLocalIdx <= 1) {
+            baseStartIdx
+        } else {
+            (activeGlobalCtx - 2).coerceIn(baseStartIdx, maxWinStart)
+        }
+        val prevStartIdx = if (sceneCueCount <= 2 || activeLocalIdx <= 1) {
+            baseStartIdx
+        } else {
+            (activeGlobalCtx - 3).coerceIn(baseStartIdx, targetStartIdx)
+        }
 
-            amWordPaint.textSize = 54f
+        val activeCueObj = ctxCues[activeGlobalCtx]
+        val scrollProgress = if (targetStartIdx > prevStartIdx) {
+            easeOut(((currentTimeMs - activeCueObj.startMs).toFloat() / 260f).coerceIn(0f, 1f))
+        } else {
+            1f
+        }
+        val drawStartIdx = if (targetStartIdx > prevStartIdx && scrollProgress < 1f) prevStartIdx else targetStartIdx
+        val drawEndIdx = min(ctxCues.size, targetStartIdx + 4)
+        val rowShift = if (targetStartIdx > prevStartIdx) {
+            (targetStartIdx - prevStartIdx).toFloat() * (1f - scrollProgress)
+        } else {
+            0f
+        }
+
+        val inactiveRoseColor = Color.rgb(190, 151, 155)
+        val unspokenActiveColor = Color.rgb(204, 158, 165)
+
+        val clipSave = amCvs.save()
+        amCvs.clipRect(0f, 248f, AM_W.toFloat(), AM_H.toFloat())
+        for (i in drawStartIdx until drawEndIdx) {
+            val slot = (i - targetStartIdx).toFloat() + rowShift
+            val yyL = 338f + slot * 105f
+            val cue = ctxCues[i]
+            val withinSceneCue = i in sceneStartCtx..sceneEndCtx
+            val isTrailingSceneGapSmall = (i == sceneEndCtx && (window.endMs - cue.endMs) < 350L)
+            val isActiveLine = withinSceneCue &&
+                i == activeGlobalCtx &&
+                currentTimeMs >= cue.startMs &&
+                (currentTimeMs < cue.endMs + 80L || isTrailingSceneGapSmall)
+
+            amWordPaint.textSize = 56f
             val joinedWords = cue.words.joinToString(" ") { it.text }
-            while (amWordPaint.textSize > 34f && amWordPaint.measureText(joinedWords) > 980f) {
+            while (amWordPaint.textSize > 28f && amWordPaint.measureText(joinedWords) > 960f) {
                 amWordPaint.textSize -= 2f
             }
             val activeWordsCount = if (isActiveLine) resolveActiveWordCount(cue.words, currentTimeMs) else 0
@@ -1157,16 +1239,16 @@ internal class MultiAppStyleRenderer(
             cue.words.forEachIndexed { wi, ws ->
                 if (wx <= 1100f) {
                     amWordPaint.color = when {
-                        isPastLine -> Color.argb(185, 235, 210, 214)
                         isActiveLine && wi < activeWordsCount -> Color.WHITE
-                        isActiveLine -> Color.argb(128, 195, 160, 165)
-                        else -> Color.argb(95, 185, 148, 152)
+                        isActiveLine -> unspokenActiveColor
+                        else -> inactiveRoseColor
                     }
                     amCvs.drawText(ws.text, wx, yyL, amWordPaint)
                     wx += amWordPaint.measureText("${ws.text} ")
                 }
             }
         }
+        amCvs.restoreToCount(clipSave)
 
         val wDur = (window.endMs - window.startMs).coerceAtLeast(1000L)
         val p = easeIo(((currentTimeMs - window.startMs).toFloat() / wDur.toFloat()).coerceIn(0f, 1f))
@@ -1443,5 +1525,7 @@ internal class MultiAppStyleRenderer(
         outroMirrorCanvas = null
         cachedChoreoKey = null
         cachedWindows = emptyList()
+        cachedContextCues = emptyList()
+        cachedContextOffset = 0
     }
 }
