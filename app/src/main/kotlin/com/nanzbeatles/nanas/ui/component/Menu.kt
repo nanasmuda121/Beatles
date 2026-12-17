@@ -5,8 +5,8 @@
 package com.nanzbeatles.nanas.ui.component
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,47 +17,52 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.nanzbeatles.nanas.ui.utils.frostedGlassSurface
-import com.nanzbeatles.nanas.ui.utils.liquidGlassPill
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun Material3MenuGroup(
     items: List<Material3MenuItemData>
 ) {
+    if (items.isEmpty()) return
+    val groupShape = RoundedCornerShape(22.dp)
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .then(com.nanzbeatles.nanas.ui.utils.liquidGlassGroupSurfaceModifier(shape = groupShape))
     ) {
         items.forEachIndexed { index, item ->
-            val shape = when {
-                items.size == 1 -> RoundedCornerShape(24.dp)
-                index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 10.dp, bottomEnd = 10.dp)
-                index == items.size - 1 -> RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-                else -> RoundedCornerShape(10.dp)
-            }
-
-            Card(
-                modifier = Modifier
+            val customBg = item.cardColors?.containerColor
+            val rowModifier = if (customBg != null && customBg != Color.Transparent) {
+                Modifier
                     .fillMaxWidth()
-                    .animateContentSize()
-                    .frostedGlassSurface(shape = shape, isHighlighted = false),
-                shape = shape,
-                colors = CardDefaults.cardColors(
-                    containerColor = Color.Transparent
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
+                    .background(customBg.copy(alpha = 0.86f))
+            } else {
+                Modifier.fillMaxWidth()
+            }
+            Box(modifier = rowModifier) {
                 Material3MenuItemRow(item = item)
+            }
+            if (index < items.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 52.dp, end = 16.dp),
+                    thickness = 0.5.dp,
+                    color = dividerColor
+                )
             }
         }
     }
@@ -74,33 +79,40 @@ private fun Material3MenuItemRow(
                 enabled = item.onClick != null,
                 onClick = { item.onClick?.invoke() }
             )
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         item.icon?.let { icon ->
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .liquidGlassPill(isSelected = false, shape = RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
+            CompositionLocalProvider(
+                LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant
             ) {
-                icon()
+                Box(
+                    modifier = Modifier.size(22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    icon()
+                }
             }
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
         }
 
         Column(
             modifier = Modifier.weight(1f)
         ) {
-            ProvideTextStyle(MaterialTheme.typography.titleMedium) {
+            ProvideTextStyle(
+                MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            ) {
                 item.title()
             }
 
             item.description?.let { desc ->
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.5.dp))
                 ProvideTextStyle(
-                    MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
                     )
                 ) {
                     desc()
@@ -108,7 +120,7 @@ private fun Material3MenuItemRow(
             }
         }
         item.trailingContent?.let { trailing ->
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             trailing()
         }
     }

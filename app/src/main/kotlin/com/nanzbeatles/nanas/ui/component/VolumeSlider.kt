@@ -38,14 +38,14 @@ import com.nanzbeatles.nanas.R
  * Material 3 Expressive Volume Slider dimensions (Size M)
  */
 private object VolumeSliderDefaults {
-    val TrackHeight: Dp = 40.dp
-    val HandleHeight: Dp = 52.dp
-    val HandleWidth: Dp = 4.dp
-    val TrackCornerRadius: Dp = 12.dp
-    val InsetIconSize: Dp = 24.dp
+    val TrackHeight: Dp = 36.dp
+    val HandleHeight: Dp = 44.dp
+    val HandleWidth: Dp = 3.5.dp
+    val TrackCornerRadius: Dp = 14.dp
+    val InsetIconSize: Dp = 20.dp
     val IconPadding: Dp = 10.dp
-    val ThumbTrackGapSize: Dp = 6.dp
-    val StopIndicatorRadius: Dp = 4.dp
+    val ThumbTrackGapSize: Dp = 5.dp
+    val StopIndicatorRadius: Dp = 3.dp
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -72,11 +72,22 @@ fun VolumeSlider(
         else -> volumeUpIcon
     }
 
+    val activeTickOnAccent = com.nanzbeatles.nanas.ui.theme.onColorFor(accentColor)
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    val isDarkSurface = MaterialTheme.colorScheme.surface.red * 0.299f +
+        MaterialTheme.colorScheme.surface.green * 0.587f +
+        MaterialTheme.colorScheme.surface.blue * 0.114f < 0.5f
+    val glassInactiveTrack = if (isDarkSurface) {
+        extendedColors.glassTint.copy(alpha = 0.58f)
+    } else {
+        extendedColors.glassTint.copy(alpha = 0.72f)
+    }
+
     val colors = SliderDefaults.colors(
         thumbColor = accentColor,
         activeTrackColor = accentColor,
-        activeTickColor = MaterialTheme.colorScheme.onPrimary,
-        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+        activeTickColor = activeTickOnAccent,
+        inactiveTrackColor = glassInactiveTrack,
         inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
     

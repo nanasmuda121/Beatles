@@ -4,6 +4,7 @@
 
 package com.nanzbeatles.nanas.lyricvideo
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.text.TextPaint
@@ -24,6 +25,7 @@ internal class MinimalistWhiteStyleRenderer(
     private val width: Int = 960,
     private val height: Int = 960,
     darkBackground: Boolean = false,
+    private val appLogoBitmap: Bitmap? = null,
 ) {
     private data class MinimalCue(
         val startMs: Long,
@@ -33,6 +35,7 @@ internal class MinimalistWhiteStyleRenderer(
         val lines: List<String>,
     )
 
+    private val watermarkPainter = BeatlesWatermarkPainter()
     private var lastLyricsIdentity: Int = -1
     private var lastLyricsCount: Int = -1
     private var cachedCues: List<MinimalCue> = emptyList()
@@ -286,5 +289,16 @@ internal class MinimalistWhiteStyleRenderer(
                 curTop += lineHeight + lineGap
             }
         }
+
+        // Minimalist Beatles Music watermark adapted cleanly for white or black 1:1 backdrop
+        watermarkPainter.drawBottomWatermark(
+            canvas = canvas,
+            width = width,
+            height = height,
+            appLogoBitmap = appLogoBitmap,
+            isDarkCanvas = isDarkBackground,
+            badgeSizeFraction = 0.036f,
+            bottomMarginFraction = 0.036f,
+        )
     }
 }

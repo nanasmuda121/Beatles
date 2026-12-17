@@ -39,11 +39,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.offline.Download
 import com.nanzbeatles.nanas.R
-import com.nanzbeatles.nanas.ui.utils.frostedGlassSurface
-import com.nanzbeatles.nanas.ui.utils.liquidGlassPill
+import com.nanzbeatles.nanas.ui.utils.liquidGlassTile
 import com.nanzbeatles.nanas.utils.makeTimeString
 
-val GridMenuItemHeight = 108.dp
+val GridMenuItemHeight = 88.dp
 
 @Composable
 fun GridMenu(
@@ -88,13 +87,13 @@ fun LazyGridScope.GridMenuItem(
     onClick: () -> Unit,
 ) {
     item {
-        val cardShape = RoundedCornerShape(20.dp)
+        val cardShape = RoundedCornerShape(18.dp)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = modifier
                 .padding(4.dp)
                 .height(GridMenuItemHeight)
-                .frostedGlassSurface(shape = cardShape, isHighlighted = false)
+                .liquidGlassTile(shape = cardShape, isHighlighted = false)
                 .clickable(
                     enabled = enabled,
                     onClick = onClick
@@ -103,27 +102,19 @@ fun LazyGridScope.GridMenuItem(
                 .padding(10.dp)
         ) {
             Box(
-                modifier = Modifier
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .liquidGlassPill(isSelected = false, shape = CircleShape),
-                    contentAlignment = Alignment.Center,
-                    content = icon
-                )
-            }
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.Center,
+                content = icon
+            )
             Text(
                 text = stringResource(title),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(with(LocalDensity.current) {
-                        MaterialTheme.typography.labelLarge.lineHeight.toDp() * 2
+                        MaterialTheme.typography.labelMedium.lineHeight.toDp() * 2
                     })
             )
         }
@@ -175,41 +166,33 @@ fun LazyGridScope.SleepTimerGridMenu(
     onClick: () -> Unit
 ) {
     item {
-        val cardShape = RoundedCornerShape(20.dp)
+        val cardShape = RoundedCornerShape(18.dp)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = modifier
                 .padding(4.dp)
                 .height(GridMenuItemHeight)
-                .frostedGlassSurface(shape = cardShape, isHighlighted = enabled)
+                .liquidGlassTile(shape = cardShape, isHighlighted = enabled)
                 .clickable(
                     onClick = onClick
                 )
                 .padding(10.dp)
         ) {
             Box(
-                modifier = Modifier
-                    .weight(1f),
+                modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .liquidGlassPill(isSelected = enabled, shape = CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painterResource(R.drawable.bedtime),
-                        contentDescription = null,
-                        modifier = Modifier.alpha(if (enabled) 1f else 0.5f)
-                    )
-                }
+                Icon(
+                    painterResource(R.drawable.bedtime),
+                    contentDescription = null,
+                    modifier = Modifier.alpha(if (enabled) 1f else 0.5f)
+                )
             }
             Text(
                 text = if (enabled) makeTimeString(sleepTimerTimeLeft) else stringResource(
                     id = R.string.sleep_timer
                 ),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 modifier = Modifier.fillMaxWidth()

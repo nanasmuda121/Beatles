@@ -77,6 +77,8 @@ import com.nanzbeatles.nanas.ui.component.DefaultDialog
 import com.nanzbeatles.nanas.ui.component.ListDialog
 import com.nanzbeatles.nanas.ui.component.Material3MenuGroup
 import com.nanzbeatles.nanas.ui.component.Material3MenuItemData
+import com.nanzbeatles.nanas.ui.component.MinimalGlassDivider
+import com.nanzbeatles.nanas.ui.component.MinimalGlassHeaderFrame
 import com.nanzbeatles.nanas.ui.component.NewAction
 import com.nanzbeatles.nanas.ui.component.NewActionGrid
 import com.nanzbeatles.nanas.ui.component.YouTubeListItem
@@ -137,63 +139,65 @@ fun YouTubePlaylistMenu(
         onDismiss = { showChoosePlaylistDialog = false },
     )
 
-    YouTubeListItem(
-        item = playlist,
-        trailingContent = {
-            if (playlist.id != "LM" && !playlist.isEditable) {
-                IconButton(
-                    onClick = {
-                        if (dbPlaylist?.playlist == null) {
-                            database.transaction {
-                                val playlistEntity = PlaylistEntity(
-                                    name = playlist.title,
-                                    browseId = playlist.id,
-                                    thumbnailUrl = playlist.thumbnail,
-                                    isEditable = playlist.isEditable,
-                                    remoteSongCount = playlist.songCountText?.let {
-                                        Regex("""\d+""").find(it)?.value?.toIntOrNull()
-                                    },
-                                    playEndpointParams = playlist.playEndpoint?.params,
-                                    shuffleEndpointParams = playlist.shuffleEndpoint?.params,
-                                    radioEndpointParams = playlist.radioEndpoint?.params
-                                ).toggleLike()
-                                insert(playlistEntity)
-                                coroutineScope.launch(Dispatchers.IO) {
-                                    songs.ifEmpty {
-                                        YouTube.playlist(playlist.id).completed()
-                                            .getOrNull()?.songs.orEmpty()
-                                    }.map { it.toMediaMetadata() }
-                                        .onEach(::insert)
-                                        .mapIndexed { index, song ->
-                                            PlaylistSongMap(
-                                                songId = song.id,
-                                                playlistId = playlistEntity.id,
-                                                position = index,
-                                                setVideoId = song.setVideoId
-                                            )
-                                        }
-                                        .forEach(::insert)
+    MinimalGlassHeaderFrame {
+        YouTubeListItem(
+            item = playlist,
+            trailingContent = {
+                if (playlist.id != "LM" && !playlist.isEditable) {
+                    IconButton(
+                        onClick = {
+                            if (dbPlaylist?.playlist == null) {
+                                database.transaction {
+                                    val playlistEntity = PlaylistEntity(
+                                        name = playlist.title,
+                                        browseId = playlist.id,
+                                        thumbnailUrl = playlist.thumbnail,
+                                        isEditable = playlist.isEditable,
+                                        remoteSongCount = playlist.songCountText?.let {
+                                            Regex("""\d+""").find(it)?.value?.toIntOrNull()
+                                        },
+                                        playEndpointParams = playlist.playEndpoint?.params,
+                                        shuffleEndpointParams = playlist.shuffleEndpoint?.params,
+                                        radioEndpointParams = playlist.radioEndpoint?.params
+                                    ).toggleLike()
+                                    insert(playlistEntity)
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        songs.ifEmpty {
+                                            YouTube.playlist(playlist.id).completed()
+                                                .getOrNull()?.songs.orEmpty()
+                                        }.map { it.toMediaMetadata() }
+                                            .onEach(::insert)
+                                            .mapIndexed { index, song ->
+                                                PlaylistSongMap(
+                                                    songId = song.id,
+                                                    playlistId = playlistEntity.id,
+                                                    position = index,
+                                                    setVideoId = song.setVideoId
+                                                )
+                                            }
+                                            .forEach(::insert)
+                                    }
+                                }
+                            } else {
+                                database.transaction {
+                                    val currentPlaylist = dbPlaylist!!.playlist
+                                    update(currentPlaylist, playlist)
+                                    update(currentPlaylist.toggleLike())
                                 }
                             }
-                        } else {
-                            database.transaction {
-                                val currentPlaylist = dbPlaylist!!.playlist
-                                update(currentPlaylist, playlist)
-                                update(currentPlaylist.toggleLike())
-                            }
                         }
+                    ) {
+                        Icon(
+                            painter = painterResource(if (dbPlaylist?.playlist?.bookmarkedAt != null) R.drawable.favorite else R.drawable.favorite_border),
+                            tint = if (dbPlaylist?.playlist?.bookmarkedAt != null) MaterialTheme.colorScheme.error else LocalContentColor.current,
+                            contentDescription = null
+                        )
                     }
-                ) {
-                    Icon(
-                        painter = painterResource(if (dbPlaylist?.playlist?.bookmarkedAt != null) R.drawable.favorite else R.drawable.favorite_border),
-                        tint = if (dbPlaylist?.playlist?.bookmarkedAt != null) MaterialTheme.colorScheme.error else LocalContentColor.current,
-                        contentDescription = null
-                    )
                 }
             }
-        }
-    )
-    HorizontalDivider()
+        )
+    }
+    MinimalGlassDivider()
 
     var downloadState by remember {
         mutableIntStateOf(Download.STATE_STOPPED)
@@ -347,7 +351,7 @@ fun YouTubePlaylistMenu(
                                         Icon(
                                             painter = painterResource(R.drawable.play),
                                             contentDescription = null,
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier.size(22.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     },
@@ -366,7 +370,7 @@ fun YouTubePlaylistMenu(
                                         Icon(
                                             painter = painterResource(R.drawable.shuffle),
                                             contentDescription = null,
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier.size(22.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     },
@@ -385,7 +389,7 @@ fun YouTubePlaylistMenu(
                                         Icon(
                                             painter = painterResource(R.drawable.radio),
                                             contentDescription = null,
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier.size(22.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     },
@@ -399,7 +403,7 @@ fun YouTubePlaylistMenu(
                         }
                     }
                 },
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp)
+                modifier = Modifier.padding(horizontal = 0.dp, vertical = 10.dp)
             )
         }
 
@@ -409,7 +413,6 @@ fun YouTubePlaylistMenu(
                     if (!isGuest) {
                         Material3MenuItemData(
                             title = { Text(text = stringResource(R.string.play_next)) },
-                            description = { Text(text = stringResource(R.string.play_next_desc)) },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.playlist_play),
@@ -471,7 +474,6 @@ fun YouTubePlaylistMenu(
                     } else null,
                     Material3MenuItemData(
                         title = { Text(text = stringResource(R.string.add_to_playlist)) },
-                        description = { Text(text = stringResource(R.string.add_to_playlist_desc)) },
                         icon = {
                             Icon(
                                 painter = painterResource(R.drawable.playlist_add),
@@ -484,7 +486,6 @@ fun YouTubePlaylistMenu(
                     ),
                     Material3MenuItemData(
                         title = { Text(text = "Buat Poster") },
-                        description = { Text(text = "Buat poster musik dari daftar putar ini") },
                         icon = {
                             Icon(
                                 painter = painterResource(R.drawable.insert_photo),
@@ -512,7 +513,7 @@ fun YouTubePlaylistMenu(
             )
         }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        item { Spacer(modifier = Modifier.height(10.dp)) }
 
         item {
             Material3MenuGroup(
@@ -543,7 +544,7 @@ fun YouTubePlaylistMenu(
                                         title = { Text(text = stringResource(R.string.downloading)) },
                                         icon = {
                                             CircularProgressIndicator(
-                                                modifier = Modifier.size(24.dp),
+                                                modifier = Modifier.size(22.dp),
                                                 strokeWidth = 2.dp
                                             )
                                         },
@@ -555,7 +556,6 @@ fun YouTubePlaylistMenu(
                                 else -> {
                                     Material3MenuItemData(
                                         title = { Text(text = stringResource(R.string.action_download)) },
-                                        description = { Text(text = stringResource(R.string.download_desc)) },
                                         icon = {
                                             Icon(
                                                 painter = painterResource(R.drawable.download),
@@ -586,7 +586,6 @@ fun YouTubePlaylistMenu(
                         add(
                             Material3MenuItemData(
                                 title = { Text(text = stringResource(R.string.share)) },
-                                description = { Text(text = stringResource(R.string.share_desc)) },
                                 icon = {
                                     Icon(
                                         painter = painterResource(R.drawable.share),

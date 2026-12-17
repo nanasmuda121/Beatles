@@ -615,8 +615,10 @@ private fun OnlinePlaylistHeader(
                     }
                 },
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(48.dp)
+                color = Color.Transparent,
+                modifier = Modifier
+                    .size(48.dp)
+                    .then(com.nanzbeatles.nanas.ui.utils.liquidGlassIconButtonModifier())
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),

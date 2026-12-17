@@ -1090,7 +1090,7 @@ class LyricVideoRenderer(
         // Dedicated full-frame renderer for Rain & Glass Wave Style (from LyricVideoGenerator_Kit)
         // Uses the bundled flower artwork by default (never replaced with song cover art).
         if (cardStyle == VideoLyricsCardStyle.LIQUID_RAIN) {
-            val renderer = liquidRainRenderer ?: LiquidRainStyleRenderer(width, height).also { liquidRainRenderer = it }
+            val renderer = liquidRainRenderer ?: LiquidRainStyleRenderer(width, height, appLogoBitmap).also { liquidRainRenderer = it }
             val rainArt = rainFlowerBitmap?.takeIf { !it.isRecycled } ?: cachedSourceCover
             renderer.renderFrame(
                 canvas = canvas,
@@ -1111,7 +1111,7 @@ class LyricVideoRenderer(
         // Dedicated full-frame renderer for BratLyrics 1:1 Style (from LyricVideoGenerator_v1_Kit)
         if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) {
             val effectiveClipStartMs = if (clipStartTimeMs >= 0L) clipStartTimeMs else detectedFirstFrameMs.coerceAtLeast(0L)
-            val renderer = minimalistWhiteRenderer ?: MinimalistWhiteStyleRenderer(width, height, bratDarkBackground).also { minimalistWhiteRenderer = it }
+            val renderer = minimalistWhiteRenderer ?: MinimalistWhiteStyleRenderer(width, height, bratDarkBackground, appLogoBitmap).also { minimalistWhiteRenderer = it }
             renderer.renderFrame(
                 canvas = canvas,
                 currentTimeMs = currentTimeMs,

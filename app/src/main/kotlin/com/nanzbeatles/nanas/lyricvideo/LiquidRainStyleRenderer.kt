@@ -37,7 +37,9 @@ import kotlin.math.sqrt
 internal class LiquidRainStyleRenderer(
     private val width: Int = 1280,
     private val height: Int = 720,
+    private val appLogoBitmap: Bitmap? = null,
 ) {
+    private val watermarkPainter = BeatlesWatermarkPainter()
     private val scale = height / 576f
 
     private data class RainDrop(
@@ -758,6 +760,17 @@ internal class LiquidRainStyleRenderer(
             rainPaint.color = Color.argb(bri, 225, 234, 255)
             canvas.drawLine(x0, y0, x1, y1, rainPaint)
         }
+
+        // 7. Crisp Beatles Music glass watermark anchored cleanly at the bottom center
+        watermarkPainter.drawBottomWatermark(
+            canvas = canvas,
+            width = width,
+            height = height,
+            appLogoBitmap = appLogoBitmap,
+            isDarkCanvas = true,
+            badgeSizeFraction = 0.041f,
+            bottomMarginFraction = 0.028f,
+        )
     }
 
     fun release() {

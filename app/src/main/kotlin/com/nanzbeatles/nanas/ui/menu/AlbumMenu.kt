@@ -82,6 +82,8 @@ import com.nanzbeatles.nanas.ui.component.ListDialog
 import com.nanzbeatles.nanas.ui.component.ListItem
 import com.nanzbeatles.nanas.ui.component.Material3MenuGroup
 import com.nanzbeatles.nanas.ui.component.Material3MenuItemData
+import com.nanzbeatles.nanas.ui.component.MinimalGlassDivider
+import com.nanzbeatles.nanas.ui.component.MinimalGlassHeaderFrame
 import com.nanzbeatles.nanas.ui.component.NewAction
 import com.nanzbeatles.nanas.ui.component.NewActionGrid
 import com.nanzbeatles.nanas.ui.component.SongListItem
@@ -259,30 +261,30 @@ fun AlbumMenu(
         }
     }
 
-    AlbumListItem(
-        album = album,
-        showLikedIcon = false,
-        badges = {},
-        trailingContent = {
-            IconButton(
-                onClick = {
-                    database.query {
-                        update(album.album.toggleLike())
-                    }
-                },
-            ) {
-                Icon(
-                    painter = painterResource(if (album.album.bookmarkedAt != null) R.drawable.favorite else R.drawable.favorite_border),
-                    tint = if (album.album.bookmarkedAt != null) MaterialTheme.colorScheme.error else LocalContentColor.current,
-                    contentDescription = null,
-                )
-            }
-        },
-    )
+    MinimalGlassHeaderFrame {
+        AlbumListItem(
+            album = album,
+            showLikedIcon = false,
+            badges = {},
+            trailingContent = {
+                IconButton(
+                    onClick = {
+                        database.query {
+                            update(album.album.toggleLike())
+                        }
+                    },
+                ) {
+                    Icon(
+                        painter = painterResource(if (album.album.bookmarkedAt != null) R.drawable.favorite else R.drawable.favorite_border),
+                        tint = if (album.album.bookmarkedAt != null) MaterialTheme.colorScheme.error else LocalContentColor.current,
+                        contentDescription = null,
+                    )
+                }
+            },
+        )
+    }
 
-    HorizontalDivider()
-
-    Spacer(modifier = Modifier.height(12.dp))
+    MinimalGlassDivider()
 
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -306,7 +308,7 @@ fun AlbumMenu(
                                 Icon(
                                     painter = painterResource(R.drawable.play),
                                     contentDescription = null,
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(22.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
@@ -329,7 +331,7 @@ fun AlbumMenu(
                                 Icon(
                                     painter = painterResource(R.drawable.shuffle),
                                     contentDescription = null,
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(22.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
@@ -356,7 +358,7 @@ fun AlbumMenu(
                                 Icon(
                                     painter = painterResource(R.drawable.share),
                                     contentDescription = null,
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(22.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
@@ -373,7 +375,7 @@ fun AlbumMenu(
                         )
                     } else null
                 ),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
+                modifier = Modifier.padding(horizontal = 0.dp, vertical = 10.dp),
                 columns = if (isGuest) 1 else 3
             )
         }
@@ -389,7 +391,7 @@ fun AlbumMenu(
                                 Icon(
                                     painter = painterResource(R.drawable.link),
                                     contentDescription = null,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             },
                             onClick = {
@@ -405,7 +407,6 @@ fun AlbumMenu(
                     if (!isGuest) {
                         Material3MenuItemData(
                             title = { Text(text = stringResource(R.string.play_next)) },
-                            description = { Text(text = stringResource(R.string.play_next_desc)) },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.playlist_play),
@@ -421,7 +422,6 @@ fun AlbumMenu(
                     if (!isGuest) {
                         Material3MenuItemData(
                             title = { Text(text = stringResource(R.string.add_to_queue)) },
-                            description = { Text(text = stringResource(R.string.add_to_queue_desc)) },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.queue_music),
@@ -436,7 +436,6 @@ fun AlbumMenu(
                     } else null,
                     Material3MenuItemData(
                         title = { Text(text = stringResource(R.string.add_to_playlist)) },
-                        description = { Text(text = stringResource(R.string.add_to_playlist_desc)) },
                         icon = {
                             Icon(
                                 painter = painterResource(R.drawable.playlist_add),
@@ -451,7 +450,7 @@ fun AlbumMenu(
             )
         }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        item { Spacer(modifier = Modifier.height(10.dp)) }
 
         item {
             Material3MenuGroup(
@@ -487,7 +486,7 @@ fun AlbumMenu(
                                 title = { Text(text = stringResource(R.string.downloading)) },
                                 icon = {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(22.dp),
                                         strokeWidth = 2.dp
                                     )
                                 },
@@ -506,7 +505,6 @@ fun AlbumMenu(
                         else -> {
                             Material3MenuItemData(
                                 title = { Text(text = stringResource(R.string.action_download)) },
-                                description = { Text(text = stringResource(R.string.download_desc)) },
                                 icon = {
                                     Icon(
                                         painter = painterResource(R.drawable.download),
@@ -536,7 +534,7 @@ fun AlbumMenu(
             )
         }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        item { Spacer(modifier = Modifier.height(10.dp)) }
 
         item {
             Material3MenuGroup(
@@ -561,7 +559,6 @@ fun AlbumMenu(
                     ),
                     Material3MenuItemData(
                         title = { Text(text = stringResource(R.string.refetch)) },
-                        description = { Text(text = stringResource(R.string.refetch_desc)) },
                         icon = {
                             Icon(
                                 painter = painterResource(R.drawable.sync),

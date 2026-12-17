@@ -74,6 +74,8 @@ import com.nanzbeatles.nanas.ui.component.ListDialog
 import com.nanzbeatles.nanas.ui.component.Material3MenuGroup
 import com.nanzbeatles.nanas.ui.component.Material3MenuItemData
 import com.nanzbeatles.nanas.ui.component.MediaMetadataListItem
+import com.nanzbeatles.nanas.ui.component.MinimalGlassDivider
+import com.nanzbeatles.nanas.ui.component.MinimalGlassHeaderFrame
 import com.nanzbeatles.nanas.ui.component.NewAction
 import com.nanzbeatles.nanas.ui.component.NewActionGrid
 import kotlinx.coroutines.Dispatchers
@@ -189,44 +191,44 @@ fun QueueMenu(
     }
 
     // Song header with like button
-    MediaMetadataListItem(
-        mediaMetadata = mediaMetadata,
-        trailingContent = {
-            IconButton(
-                onClick = {
-                    coroutineScope.launch(Dispatchers.IO) {
-                        database.transaction {
-                            if (librarySong == null) {
-                                insert(mediaMetadata)
+    MinimalGlassHeaderFrame {
+        MediaMetadataListItem(
+            mediaMetadata = mediaMetadata,
+            trailingContent = {
+                IconButton(
+                    onClick = {
+                        coroutineScope.launch(Dispatchers.IO) {
+                            database.transaction {
+                                if (librarySong == null) {
+                                    insert(mediaMetadata)
+                                }
+                            }
+                            val song = database.song(mediaMetadata.id).firstOrNull()
+                            song?.let {
+                                val s = it.song.toggleLike()
+                                database.query {
+                                    update(s)
+                                }
+                                syncUtils.likeSong(s)
                             }
                         }
-                        val song = database.song(mediaMetadata.id).firstOrNull()
-                        song?.let {
-                            val s = it.song.toggleLike()
-                            database.query {
-                                update(s)
-                            }
-                            syncUtils.likeSong(s)
-                        }
-                    }
-                },
-            ) {
-                Icon(
-                    painter = painterResource(
-                        if (librarySong?.song?.liked == true) R.drawable.favorite
-                        else R.drawable.favorite_border
-                    ),
-                    tint = if (librarySong?.song?.liked == true) MaterialTheme.colorScheme.error
-                    else LocalContentColor.current,
-                    contentDescription = null,
-                )
-            }
-        },
-    )
+                    },
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            if (librarySong?.song?.liked == true) R.drawable.favorite
+                            else R.drawable.favorite_border
+                        ),
+                        tint = if (librarySong?.song?.liked == true) MaterialTheme.colorScheme.error
+                        else LocalContentColor.current,
+                        contentDescription = null,
+                    )
+                }
+            },
+        )
+    }
 
-    HorizontalDivider()
-
-    Spacer(modifier = Modifier.height(12.dp))
+    MinimalGlassDivider()
 
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -248,7 +250,7 @@ fun QueueMenu(
                             Icon(
                                 painter = painterResource(R.drawable.radio),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(22.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -265,7 +267,7 @@ fun QueueMenu(
                             Icon(
                                 painter = painterResource(R.drawable.playlist_add),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(22.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -277,7 +279,7 @@ fun QueueMenu(
                             Icon(
                                 painter = painterResource(R.drawable.share),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(22.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -293,7 +295,7 @@ fun QueueMenu(
                         }
                     )
                 ),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp)
+                modifier = Modifier.padding(horizontal = 0.dp, vertical = 10.dp)
             )
         }
 
@@ -303,7 +305,6 @@ fun QueueMenu(
                 items = listOf(
                     Material3MenuItemData(
                         title = { Text(text = stringResource(R.string.play_next)) },
-                        description = { Text(text = stringResource(R.string.play_next_desc)) },
                         icon = {
                             Icon(
                                 painter = painterResource(R.drawable.playlist_play),
@@ -321,7 +322,6 @@ fun QueueMenu(
                     ),
                     Material3MenuItemData(
                         title = { Text(text = stringResource(R.string.add_to_queue)) },
-                        description = { Text(text = stringResource(R.string.add_to_queue_desc)) },
                         icon = {
                             Icon(
                                 painter = painterResource(R.drawable.queue_music),
@@ -341,7 +341,7 @@ fun QueueMenu(
             )
         }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        item { Spacer(modifier = Modifier.height(10.dp)) }
 
         // Download section
         item {
@@ -363,7 +363,7 @@ fun QueueMenu(
                                         Icon(
                                             painter = painterResource(R.drawable.offline),
                                             contentDescription = null,
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     },
                                     onClick = {
@@ -384,7 +384,7 @@ fun QueueMenu(
                                     title = { Text(text = stringResource(R.string.downloading)) },
                                     icon = {
                                         CircularProgressIndicator(
-                                            modifier = Modifier.size(24.dp),
+                                            modifier = Modifier.size(22.dp),
                                             strokeWidth = 2.dp
                                         )
                                     },
@@ -411,12 +411,11 @@ fun QueueMenu(
                             add(
                                 Material3MenuItemData(
                                     title = { Text(text = stringResource(R.string.action_download)) },
-                                    description = { Text(text = stringResource(R.string.download_desc)) },
                                     icon = {
                                         Icon(
                                             painter = painterResource(R.drawable.download),
                                             contentDescription = null,
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     },
                                     onClick = {
@@ -510,7 +509,7 @@ fun QueueMenu(
             )
         }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        item { Spacer(modifier = Modifier.height(10.dp)) }
 
         // Details and refetch section
         item {
@@ -519,7 +518,6 @@ fun QueueMenu(
                     add(
                         Material3MenuItemData(
                             title = { Text(text = stringResource(R.string.refetch)) },
-                            description = { Text(text = stringResource(R.string.refetch_desc)) },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.sync),
@@ -545,12 +543,11 @@ fun QueueMenu(
                     add(
                         Material3MenuItemData(
                             title = { Text(text = stringResource(R.string.details)) },
-                            description = { Text(text = stringResource(R.string.details_desc)) },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.info),
                                     contentDescription = null,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             },
                             onClick = {

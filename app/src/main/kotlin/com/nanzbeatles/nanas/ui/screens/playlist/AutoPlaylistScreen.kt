@@ -767,8 +767,10 @@ private fun AutoPlaylistHeader(
                     }
                 },
                 shape = androidx.compose.foundation.shape.CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(48.dp)
+                color = Color.Transparent,
+                modifier = Modifier
+                    .size(48.dp)
+                    .then(com.nanzbeatles.nanas.ui.utils.liquidGlassIconButtonModifier())
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -777,7 +779,7 @@ private fun AutoPlaylistHeader(
                     Icon(
                         painter = painterResource(R.drawable.more_vert),
                         contentDescription = null,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }

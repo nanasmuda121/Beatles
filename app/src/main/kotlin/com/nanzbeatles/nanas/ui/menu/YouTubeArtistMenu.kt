@@ -38,6 +38,8 @@ import com.nanzbeatles.nanas.db.entities.ArtistEntity
 import com.nanzbeatles.nanas.playback.queues.YouTubeQueue
 import com.nanzbeatles.nanas.ui.component.Material3MenuGroup
 import com.nanzbeatles.nanas.ui.component.Material3MenuItemData
+import com.nanzbeatles.nanas.ui.component.MinimalGlassDivider
+import com.nanzbeatles.nanas.ui.component.MinimalGlassHeaderFrame
 import com.nanzbeatles.nanas.ui.component.NewAction
 import com.nanzbeatles.nanas.ui.component.NewActionGrid
 import com.nanzbeatles.nanas.ui.component.YouTubeListItem
@@ -55,14 +57,14 @@ fun YouTubeArtistMenu(
     val listenTogetherManager = LocalListenTogetherManager.current
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
 
-    YouTubeListItem(
-        item = artist,
-        trailingContent = {},
-    )
+    MinimalGlassHeaderFrame {
+        YouTubeListItem(
+            item = artist,
+            trailingContent = {},
+        )
+    }
 
-    HorizontalDivider()
-
-    Spacer(modifier = Modifier.height(12.dp))
+    MinimalGlassDivider()
 
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -86,7 +88,7 @@ fun YouTubeArtistMenu(
                                         Icon(
                                             painter = painterResource(R.drawable.radio),
                                             contentDescription = null,
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier.size(22.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     },
@@ -105,7 +107,7 @@ fun YouTubeArtistMenu(
                                         Icon(
                                             painter = painterResource(R.drawable.shuffle),
                                             contentDescription = null,
-                                            modifier = Modifier.size(28.dp),
+                                            modifier = Modifier.size(22.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     },
@@ -128,7 +130,7 @@ fun YouTubeArtistMenu(
                                     Icon(
                                         painter = painterResource(R.drawable.share),
                                         contentDescription = null,
-                                        modifier = Modifier.size(28.dp),
+                                        modifier = Modifier.size(22.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 },
@@ -142,7 +144,7 @@ fun YouTubeArtistMenu(
                         )
                     }
                 },
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
+                modifier = Modifier.padding(horizontal = 0.dp, vertical = 10.dp),
                 columns = if (isGuest) 1 else 3
             )
         }

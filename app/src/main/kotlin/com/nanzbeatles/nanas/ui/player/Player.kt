@@ -1770,15 +1770,20 @@ fun BottomSheetPlayer(
                         Spacer(modifier = Modifier.width(8.dp))
 
                         // Lyrics 3-dot menu button
-                        IconButton(
-                            onClick = { openLyricsMenu() },
-                            modifier = Modifier.size(40.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(fullLyricsFgColor.copy(alpha = 0.08f))
+                                .border(0.8.dp, fullLyricsFgColor.copy(alpha = 0.22f), CircleShape)
+                                .clickable { openLyricsMenu() },
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.more_vert),
                                 contentDescription = stringResource(R.string.more_options),
-                                tint = fullLyricsFgColor.copy(alpha = 0.85f),
-                                modifier = Modifier.size(22.dp)
+                                tint = fullLyricsFgColor.copy(alpha = 0.90f),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
@@ -2125,17 +2130,22 @@ fun BottomSheetPlayer(
                                         )
                                     }
 
-                                    IconButton(
-                                        onClick = {
-                                            mediaMetadata?.let { openPlayerMoreMenu(it) }
-                                        },
-                                        modifier = Modifier.size(32.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(TextBackgroundColor.copy(alpha = 0.08f))
+                                            .border(0.75.dp, TextBackgroundColor.copy(alpha = 0.20f), CircleShape)
+                                            .clickable {
+                                                mediaMetadata?.let { openPlayerMoreMenu(it) }
+                                            },
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             painter = painterResource(R.drawable.more_vert),
                                             contentDescription = stringResource(R.string.more_options),
-                                            tint = TextBackgroundColor,
-                                            modifier = Modifier.size(20.dp)
+                                            tint = TextBackgroundColor.copy(alpha = 0.92f),
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -2457,14 +2467,15 @@ fun BottomSheetPlayer(
                                                         .size(36.dp)
                                                         .clip(CircleShape)
                                                         .background(pillBgColor)
+                                                        .border(0.8.dp, lyricsFgColor.copy(alpha = 0.24f), CircleShape)
                                                         .clickable { openLyricsMenu() },
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
                                                         painter = painterResource(R.drawable.more_vert),
                                                         contentDescription = stringResource(R.string.more_options),
-                                                        tint = lyricsFgColor.copy(alpha = 0.92f),
-                                                        modifier = Modifier.size(19.dp)
+                                                        tint = lyricsFgColor.copy(alpha = 0.94f),
+                                                        modifier = Modifier.size(18.dp)
                                                     )
                                                 }
                                             }

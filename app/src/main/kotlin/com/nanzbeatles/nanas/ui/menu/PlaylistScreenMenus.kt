@@ -6,13 +6,24 @@ package com.nanzbeatles.nanas.ui.menu
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.offline.Download
@@ -22,6 +33,55 @@ import com.nanzbeatles.nanas.db.entities.Playlist
 import com.nanzbeatles.nanas.db.entities.PlaylistSong
 import com.nanzbeatles.nanas.ui.component.Material3MenuGroup
 import com.nanzbeatles.nanas.ui.component.Material3MenuItemData
+import com.nanzbeatles.nanas.ui.component.MinimalGlassDivider
+import com.nanzbeatles.nanas.ui.component.MinimalGlassHeader
+import com.nanzbeatles.nanas.utils.AppLocaleManager
+
+private fun buildPlaylistDownloadMenuItem(
+    downloadState: Int,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit,
+): Material3MenuItemData = when (downloadState) {
+    Download.STATE_COMPLETED -> Material3MenuItemData(
+        title = { Text(stringResource(R.string.remove_download)) },
+        icon = {
+            Icon(
+                painter = painterResource(R.drawable.offline),
+                contentDescription = null
+            )
+        },
+        onClick = {
+            onDownload()
+            onDismiss()
+        }
+    )
+    Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> Material3MenuItemData(
+        title = { Text(stringResource(R.string.downloading)) },
+        icon = {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                strokeWidth = 2.dp
+            )
+        },
+        onClick = {
+            onDownload()
+            onDismiss()
+        }
+    )
+    else -> Material3MenuItemData(
+        title = { Text(stringResource(R.string.action_download)) },
+        icon = {
+            Icon(
+                painter = painterResource(R.drawable.download),
+                contentDescription = null
+            )
+        },
+        onClick = {
+            onDownload()
+            onDismiss()
+        }
+    )
+}
 
 /**
  * Menu for Local Playlist Screen
@@ -41,226 +101,189 @@ fun LocalPlaylistMenu(
 ) {
     val listenTogetherManager = LocalListenTogetherManager.current
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
-
-    val downloadMenuItem = when (downloadState) {
-        Download.STATE_COMPLETED -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.remove_download)) },
-            description = { Text(stringResource(R.string.remove_download_playlist_desc)) },
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.offline),
-                    contentDescription = null
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
-        )
-        Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.downloading)) },
-            description = { Text(stringResource(R.string.download_in_progress_desc)) },
-            icon = {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    strokeWidth = 2.dp
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
-        )
-        else -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.action_download)) },
-            description = { Text(stringResource(R.string.download_playlist_desc)) },
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.download),
-                    contentDescription = null
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
-        )
-    }
-
     val isYouTubePlaylist = playlist.playlist.browseId != null
+    val browseId = playlist.playlist.browseId
+    val canShareYt = isYouTubePlaylist && browseId != null && com.nanzbeatles.nanas.utils.ShareLinks.canSharePlaylist(browseId)
+    val thumbUrl = playlist.thumbnails.firstOrNull() ?: songs.firstOrNull()?.song?.song?.thumbnailUrl
 
-    val menuItems = buildList {
-        add(
-            Material3MenuItemData(
-                title = { Text(stringResource(R.string.edit)) },
-                description = { Text(stringResource(R.string.edit_playlist)) },
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.edit),
-                        contentDescription = null
-                    )
-                },
-                onClick = {
-                    onEdit()
-                    onDismiss()
-                }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(
+                bottom = 12.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
             )
+    ) {
+        MinimalGlassHeader(
+            title = playlist.playlist.name,
+            subtitle = pluralStringResource(R.plurals.n_song, songs.size, songs.size),
+            thumbnailUrl = thumbUrl,
+            badgeText = AppLocaleManager.localized("Playlist", "Daftar Putar"),
         )
 
-        // Show sync button only for YouTube playlists
-        if (isYouTubePlaylist) {
-            add(
-                Material3MenuItemData(
-                    title = { Text(stringResource(R.string.action_sync)) },
-                    description = { Text(stringResource(R.string.sync_playlist_desc)) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.sync),
-                            contentDescription = null
-                        )
-                    },
-                    onClick = {
-                        onSync()
-                        onDismiss()
-                    }
-                )
-            )
-        }
+        MinimalGlassDivider()
 
-        if (!isGuest) {
-            add(
-                Material3MenuItemData(
-                    title = { Text(stringResource(R.string.add_to_queue)) },
-                    description = { Text(stringResource(R.string.add_to_queue_desc)) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.queue_music),
-                            contentDescription = null
-                        )
-                    },
-                    onClick = {
-                        onQueue()
-                        onDismiss()
-                    }
-                )
-            )
-        }
-
-        add(
-            Material3MenuItemData(
-                title = { Text("Buat Poster") },
-                description = { Text("Buat poster musik dari daftar putar ini") },
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.insert_photo),
-                        contentDescription = null
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    com.nanzbeatles.nanas.poster.PosterSession.openFromPlaylist(
-                        name = playlist.playlist.name,
-                        songs = songs.map {
-                            com.nanzbeatles.nanas.poster.PosterSong(
-                                id = it.song.song.id,
-                                title = it.song.song.title,
-                                artist = it.song.artists.joinToString(", ") { a -> a.name }.ifBlank { "Artis tidak diketahui" },
-                                durationSec = it.song.song.duration.takeIf { d -> d > 0 } ?: 200,
-                                thumbnailUrl = it.song.song.thumbnailUrl,
+        Material3MenuGroup(
+            items = buildList {
+                add(
+                    Material3MenuItemData(
+                        title = { Text(stringResource(R.string.edit)) },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.edit),
+                                contentDescription = null
                             )
                         },
-                        playlistId = playlist.id,
-                        browseId = playlist.playlist.browseId,
-                    )
-                }
-            )
-        )
-
-        add(downloadMenuItem)
-
-        val browseId = playlist.playlist.browseId
-        val canShareYt = isYouTubePlaylist && browseId != null && com.nanzbeatles.nanas.utils.ShareLinks.canSharePlaylist(browseId)
-
-        add(
-            Material3MenuItemData(
-                title = { Text(stringResource(R.string.share)) },
-                description = { Text(stringResource(R.string.share_playlist_desc)) },
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.share),
-                        contentDescription = null
-                    )
-                },
-                onClick = {
-                    onDismiss()
-                    if (canShareYt) {
-                        val shareText = com.nanzbeatles.nanas.utils.ShareLinks.playlistShareText(
-                            playlist.playlist.name,
-                            browseId!!
-                        )
-                        com.nanzbeatles.nanas.utils.ShareLinks.shareText(context, shareText)
-                    } else {
-                        val shareText = songs.joinToString("\n") { it.song.song.title }
-                        val sendIntent = Intent().apply {
-                            action = Intent.ACTION_SEND
-                            putExtra(Intent.EXTRA_TEXT, shareText)
-                            type = "text/plain"
+                        onClick = {
+                            onEdit()
+                            onDismiss()
                         }
-                        context.startActivity(Intent.createChooser(sendIntent, null))
-                    }
+                    )
+                )
+                if (isYouTubePlaylist) {
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(stringResource(R.string.action_sync)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.sync),
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                onSync()
+                                onDismiss()
+                            }
+                        )
+                    )
                 }
-            )
+                if (!isGuest) {
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(stringResource(R.string.add_to_queue)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.queue_music),
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                onQueue()
+                                onDismiss()
+                            }
+                        )
+                    )
+                }
+                add(
+                    Material3MenuItemData(
+                        title = { Text("Buat Poster") },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.insert_photo),
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            onDismiss()
+                            com.nanzbeatles.nanas.poster.PosterSession.openFromPlaylist(
+                                name = playlist.playlist.name,
+                                songs = songs.map {
+                                    com.nanzbeatles.nanas.poster.PosterSong(
+                                        id = it.song.song.id,
+                                        title = it.song.song.title,
+                                        artist = it.song.artists.joinToString(", ") { a -> a.name }.ifBlank { "Artis tidak diketahui" },
+                                        durationSec = it.song.song.duration.takeIf { d -> d > 0 } ?: 200,
+                                        thumbnailUrl = it.song.song.thumbnailUrl,
+                                    )
+                                },
+                                playlistId = playlist.id,
+                                browseId = playlist.playlist.browseId,
+                            )
+                        }
+                    )
+                )
+            }
         )
 
-        if (canShareYt && browseId != null) {
-            add(
-                Material3MenuItemData(
-                    title = { Text(stringResource(R.string.copy_link)) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.link),
-                            contentDescription = null,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = {
-                        onDismiss()
-                        com.nanzbeatles.nanas.utils.ShareLinks.copyText(
-                            context,
-                            "Tautan Playlist",
-                            com.nanzbeatles.nanas.utils.ShareLinks.playlistUrl(browseId)
-                        )
-                    }
-                )
-            )
-        }
+        Spacer(modifier = Modifier.height(10.dp))
 
-        add(
-            Material3MenuItemData(
-                title = { Text(stringResource(R.string.delete)) },
-                description = { Text(stringResource(R.string.delete_playlist_desc)) },
-                icon = {
-                    Icon(
-                        painter = painterResource(R.drawable.delete),
-                        contentDescription = null
+        Material3MenuGroup(
+            items = buildList {
+                add(buildPlaylistDownloadMenuItem(downloadState, onDownload, onDismiss))
+                add(
+                    Material3MenuItemData(
+                        title = { Text(stringResource(R.string.share)) },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.share),
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            onDismiss()
+                            if (canShareYt) {
+                                val shareText = com.nanzbeatles.nanas.utils.ShareLinks.playlistShareText(
+                                    playlist.playlist.name,
+                                    browseId!!
+                                )
+                                com.nanzbeatles.nanas.utils.ShareLinks.shareText(context, shareText)
+                            } else {
+                                val shareText = songs.joinToString("\n") { it.song.song.title }
+                                val sendIntent = Intent().apply {
+                                    action = Intent.ACTION_SEND
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                    type = "text/plain"
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, null))
+                            }
+                        }
                     )
-                },
-                onClick = {
-                    onDelete()
-                    onDismiss()
+                )
+                if (canShareYt && browseId != null) {
+                    add(
+                        Material3MenuItemData(
+                            title = { Text(stringResource(R.string.copy_link)) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.link),
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                com.nanzbeatles.nanas.utils.ShareLinks.copyText(
+                                    context,
+                                    "Tautan Playlist",
+                                    com.nanzbeatles.nanas.utils.ShareLinks.playlistUrl(browseId)
+                                )
+                            }
+                        )
+                    )
                 }
-            )
+                add(
+                    Material3MenuItemData(
+                        title = { Text(stringResource(R.string.delete)) },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.delete),
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            onDelete()
+                            onDismiss()
+                        }
+                    )
+                )
+            }
         )
     }
-
-    Material3MenuGroup(items = menuItems)
 }
 
-/**
- * Menu for Auto Playlist Screen (Liked Songs, Downloaded Songs, etc.)
- */
 @Composable
-fun AutoPlaylistMenu(
+private fun SimpleCollectionMenuContent(
+    headerTitle: String,
+    headerBadge: String,
     downloadState: Int,
     onQueue: () -> Unit,
     onDownload: () -> Unit,
@@ -270,89 +293,78 @@ fun AutoPlaylistMenu(
     val listenTogetherManager = LocalListenTogetherManager.current
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
 
-    val downloadMenuItem = when (downloadState) {
-        Download.STATE_COMPLETED -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.remove_download)) },
-            description = { Text(stringResource(R.string.remove_download_playlist_desc)) },
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.offline),
-                    contentDescription = null
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(
+                bottom = 12.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+            )
+    ) {
+        MinimalGlassHeader(
+            title = headerTitle,
+            badgeText = headerBadge,
         )
-        Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.downloading)) },
-            description = { Text(stringResource(R.string.download_in_progress_desc)) },
-            icon = {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    strokeWidth = 2.dp
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
-        )
-        else -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.action_download)) },
-            description = { Text(stringResource(R.string.download_playlist_desc)) },
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.download),
-                    contentDescription = null
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
+
+        MinimalGlassDivider()
+
+        Material3MenuGroup(
+            items = listOfNotNull(
+                if (!isGuest) {
+                    Material3MenuItemData(
+                        title = { Text(stringResource(R.string.add_to_queue)) },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.queue_music),
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            onQueue()
+                            onDismiss()
+                        }
+                    )
+                } else null,
+                if (onCreatePoster != null) {
+                    Material3MenuItemData(
+                        title = { Text("Buat Poster") },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.insert_photo),
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            onDismiss()
+                            onCreatePoster()
+                        }
+                    )
+                } else null,
+                buildPlaylistDownloadMenuItem(downloadState, onDownload, onDismiss)
+            )
         )
     }
-
-    Material3MenuGroup(
-        items = listOfNotNull(
-            if (!isGuest) {
-                Material3MenuItemData(
-                    title = { Text(stringResource(R.string.add_to_queue)) },
-                    description = { Text(stringResource(R.string.add_to_queue_desc)) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.queue_music),
-                            contentDescription = null
-                        )
-                    },
-                    onClick = {
-                        onQueue()
-                        onDismiss()
-                    }
-                )
-            } else null,
-            if (onCreatePoster != null) {
-                Material3MenuItemData(
-                    title = { Text("Buat Poster") },
-                    description = { Text("Buat poster musik dari daftar putar ini") },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.insert_photo),
-                            contentDescription = null
-                        )
-                    },
-                    onClick = {
-                        onDismiss()
-                        onCreatePoster()
-                    }
-                )
-            } else null,
-            downloadMenuItem
-        )
-    )
 }
+
+/**
+ * Menu for Auto Playlist Screen (Liked / Downloaded)
+ */
+@Composable
+fun AutoPlaylistMenu(
+    downloadState: Int,
+    onQueue: () -> Unit,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit,
+    onCreatePoster: (() -> Unit)? = null,
+) = SimpleCollectionMenuContent(
+    headerTitle = AppLocaleManager.localized("Auto Playlist", "Playlist Otomatis"),
+    headerBadge = AppLocaleManager.localized("Collection", "Koleksi"),
+    downloadState = downloadState,
+    onQueue = onQueue,
+    onDownload = onDownload,
+    onDismiss = onDismiss,
+    onCreatePoster = onCreatePoster,
+)
 
 /**
  * Menu for Top Playlist Screen
@@ -364,93 +376,15 @@ fun TopPlaylistMenu(
     onDownload: () -> Unit,
     onDismiss: () -> Unit,
     onCreatePoster: (() -> Unit)? = null,
-) {
-    val listenTogetherManager = LocalListenTogetherManager.current
-    val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
-
-    val downloadMenuItem = when (downloadState) {
-        Download.STATE_COMPLETED -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.remove_download)) },
-            description = { Text(stringResource(R.string.remove_download_playlist_desc)) },
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.offline),
-                    contentDescription = null
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
-        )
-        Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.downloading)) },
-            description = { Text(stringResource(R.string.download_in_progress_desc)) },
-            icon = {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    strokeWidth = 2.dp
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
-        )
-        else -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.action_download)) },
-            description = { Text(stringResource(R.string.download_playlist_desc)) },
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.download),
-                    contentDescription = null
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
-        )
-    }
-
-    Material3MenuGroup(
-        items = listOfNotNull(
-            if (!isGuest) {
-                Material3MenuItemData(
-                    title = { Text(stringResource(R.string.add_to_queue)) },
-                    description = { Text(stringResource(R.string.add_to_queue_desc)) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.queue_music),
-                            contentDescription = null
-                        )
-                    },
-                    onClick = {
-                        onQueue()
-                        onDismiss()
-                    }
-                )
-            } else null,
-            if (onCreatePoster != null) {
-                Material3MenuItemData(
-                    title = { Text("Buat Poster") },
-                    description = { Text("Buat poster musik dari daftar putar ini") },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.insert_photo),
-                            contentDescription = null
-                        )
-                    },
-                    onClick = {
-                        onDismiss()
-                        onCreatePoster()
-                    }
-                )
-            } else null,
-            downloadMenuItem
-        )
-    )
-}
+) = SimpleCollectionMenuContent(
+    headerTitle = AppLocaleManager.localized("Top Tracks", "Lagu Teratas"),
+    headerBadge = AppLocaleManager.localized("My Top", "Teratas"),
+    downloadState = downloadState,
+    onQueue = onQueue,
+    onDownload = onDownload,
+    onDismiss = onDismiss,
+    onCreatePoster = onCreatePoster,
+)
 
 /**
  * Menu for Cache Playlist Screen
@@ -462,90 +396,12 @@ fun CachePlaylistMenu(
     onDownload: () -> Unit,
     onDismiss: () -> Unit,
     onCreatePoster: (() -> Unit)? = null,
-) {
-    val listenTogetherManager = LocalListenTogetherManager.current
-    val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
-
-    val downloadMenuItem = when (downloadState) {
-        Download.STATE_COMPLETED -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.remove_download)) },
-            description = { Text(stringResource(R.string.remove_download_playlist_desc)) },
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.offline),
-                    contentDescription = null
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
-        )
-        Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.downloading)) },
-            description = { Text(stringResource(R.string.download_in_progress_desc)) },
-            icon = {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    strokeWidth = 2.dp
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
-        )
-        else -> Material3MenuItemData(
-            title = { Text(stringResource(R.string.action_download)) },
-            description = { Text(stringResource(R.string.download_playlist_desc)) },
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.download),
-                    contentDescription = null
-                )
-            },
-            onClick = {
-                onDownload()
-                onDismiss()
-            }
-        )
-    }
-
-    Material3MenuGroup(
-        items = listOfNotNull(
-            if (!isGuest) {
-                Material3MenuItemData(
-                    title = { Text(stringResource(R.string.add_to_queue)) },
-                    description = { Text(stringResource(R.string.add_to_queue_desc)) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.queue_music),
-                            contentDescription = null
-                        )
-                    },
-                    onClick = {
-                        onQueue()
-                        onDismiss()
-                    }
-                )
-            } else null,
-            if (onCreatePoster != null) {
-                Material3MenuItemData(
-                    title = { Text("Buat Poster") },
-                    description = { Text("Buat poster musik dari daftar putar ini") },
-                    icon = {
-                        Icon(
-                            painter = painterResource(R.drawable.insert_photo),
-                            contentDescription = null
-                        )
-                    },
-                    onClick = {
-                        onDismiss()
-                        onCreatePoster()
-                    }
-                )
-            } else null,
-            downloadMenuItem
-        )
-    )
-}
+) = SimpleCollectionMenuContent(
+    headerTitle = stringResource(R.string.cached_playlist),
+    headerBadge = AppLocaleManager.localized("Cache", "Singgahan"),
+    downloadState = downloadState,
+    onQueue = onQueue,
+    onDownload = onDownload,
+    onDismiss = onDismiss,
+    onCreatePoster = onCreatePoster,
+)

@@ -127,25 +127,9 @@ fun BottomSheetMenu(
     val focusManager = LocalFocusManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val accent = MaterialTheme.colorScheme.primary
-    val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
-    val sheetGlassColor = if (isDark) Color(0xFF0C111B).copy(alpha = 0.90f) else Color(0xFFF4F7FC).copy(alpha = 0.92f)
-    val borderBrush = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(
-                Color.White.copy(alpha = 0.56f),
-                Color(0xFF1E90FF).copy(alpha = 0.36f),
-                Color(0xFF00E5FF).copy(alpha = 0.18f),
-                Color.Transparent
-            )
-        } else {
-            listOf(
-                Color.White.copy(alpha = 0.96f),
-                Color(0xFF1E90FF).copy(alpha = 0.28f),
-                Color.Transparent
-            )
-        }
-    )
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val sheetGlassColor = com.nanzbeatles.nanas.ui.utils.liquidGlassSheetColor(isDark)
+    val borderBrush = com.nanzbeatles.nanas.ui.utils.liquidGlassSheetBorderBrush(isDark)
 
     AnimatedBottomSheet(
         isVisible = state.isVisible,
@@ -160,15 +144,15 @@ fun BottomSheetMenu(
         dragHandle = {
             Box(
                 modifier = Modifier
-                    .padding(vertical = 12.dp)
-                    .size(width = 44.dp, height = 4.5.dp)
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .size(width = 36.dp, height = 3.5.dp)
                     .clip(RoundedCornerShape(50))
                     .background(
                         Brush.horizontalGradient(
                             listOf(
-                                if (isDark) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.15f),
-                                if (isDark) Color.White.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.35f),
-                                if (isDark) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.15f)
+                                if (isDark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.14f),
+                                if (isDark) Color.White.copy(alpha = 0.50f) else Color.Black.copy(alpha = 0.32f),
+                                if (isDark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.14f)
                             )
                         )
                     )
@@ -176,12 +160,13 @@ fun BottomSheetMenu(
         },
         modifier = modifier
             .fillMaxHeight()
-            .border(width = 1.2.dp, brush = borderBrush, shape = sheetShape)
+            .border(width = 1.dp, brush = borderBrush, shape = sheetShape)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
+                .then(com.nanzbeatles.nanas.ui.utils.liquidGlassSheetBackdropOverlayModifier(shape = sheetShape))
+                .padding(horizontal = 16.dp)
         ) {
             state.content(this)
         }

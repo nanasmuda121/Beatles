@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nanzbeatles.nanas.constants.LiquidGlassCornerRadiusKey
@@ -630,5 +632,290 @@ fun ReactBitsGlassSurface(
     ) {
         content()
     }
+}
+
+/**
+ * Resolves the translucent base fill color for bottom sheets (3-dot menus & modal glass panels).
+ * Adapts to the active styled/dynamic theme without hardcoded hue overrides.
+ */
+@Composable
+fun liquidGlassSheetColor(
+    isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
+): Color {
+    val scheme = MaterialTheme.colorScheme
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    if (LocalAppVisualStyle.current == "EDITORIAL") {
+        return scheme.surfaceContainer
+    }
+    return if (isDark) {
+        lerp(extendedColors.glassTint, scheme.surface, 0.24f).copy(alpha = 0.68f)
+    } else {
+        lerp(extendedColors.glassTint, Color.White, 0.30f).copy(alpha = 0.84f)
+    }
+}
+
+/**
+ * Resolves the 150-degree specular perimeter rim brush for bottom sheets.
+ */
+@Composable
+fun liquidGlassSheetBorderBrush(
+    isDark: Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
+): Brush {
+    val scheme = MaterialTheme.colorScheme
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    if (LocalAppVisualStyle.current == "EDITORIAL") {
+        val edge = scheme.outlineVariant.copy(alpha = 0.35f)
+        return Brush.verticalGradient(listOf(edge, edge))
+    }
+    val accent = extendedColors.glassAccent
+    return if (isDark) {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = 0.56f),
+                0.28f to accent.copy(alpha = 0.32f),
+                0.68f to Color.White.copy(alpha = 0.10f),
+                1.00f to Color.Transparent
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = 0.98f),
+                0.34f to accent.copy(alpha = 0.28f),
+                0.72f to Color.White.copy(alpha = 0.55f),
+                1.00f to Color.Transparent
+            )
+        )
+    }
+}
+
+@Composable
+fun liquidGlassSheetBackdropOverlayModifier(
+    shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+): Modifier = Modifier.liquidGlassSheetBackdropOverlay(shape = shape)
+
+@Composable
+fun liquidGlassGroupSurfaceModifier(
+    shape: Shape = RoundedCornerShape(22.dp),
+): Modifier = Modifier.liquidGlassGroupSurface(shape = shape)
+
+@Composable
+fun liquidGlassIconButtonModifier(
+    shape: Shape = CircleShape,
+    accentColor: Color? = null,
+): Modifier = Modifier.liquidGlassIconButton(shape = shape, accentColor = accentColor)
+
+/**
+ * Adds a delicate liquid specular top refraction sheen inside a sheet surface.
+ */
+@Composable
+fun Modifier.liquidGlassSheetBackdropOverlay(
+    shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+): Modifier {
+    if (LocalAppVisualStyle.current == "EDITORIAL") return this
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val accent = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.glassAccent
+    return this
+        .clip(shape)
+        .drawBehind {
+            val sheen = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.00f to Color.White.copy(alpha = if (isDark) 0.14f else 0.52f),
+                    0.16f to accent.copy(alpha = if (isDark) 0.055f else 0.07f),
+                    0.42f to Color.Transparent,
+                    1.00f to Color.Transparent
+                ),
+                startY = 0f,
+                endY = size.height.coerceAtLeast(1f)
+            )
+            drawRect(brush = sheen)
+            // Soft top meniscus highlight line inside sheet lip
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = if (isDark) 0.28f else 0.80f),
+                        Color.Transparent
+                    )
+                ),
+                start = Offset(size.width * 0.12f, 1.5.dp.toPx()),
+                end = Offset(size.width * 0.88f, 1.5.dp.toPx()),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+}
+
+/**
+ * Unified Minimalist Liquid Glass panel for grouped menu rows (single glass capsule instead of per-row cards).
+ */
+@Composable
+fun Modifier.liquidGlassGroupSurface(
+    shape: Shape = RoundedCornerShape(22.dp),
+): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    val isDark = scheme.surface.isDarkSurfaceFast()
+    if (LocalAppVisualStyle.current == "EDITORIAL") {
+        val editorialShape = EditorialCardShape
+        return this
+            .clip(editorialShape)
+            .background(scheme.surfaceContainerHigh.copy(alpha = 0.65f), editorialShape)
+            .border(0.8.dp, scheme.outlineVariant.copy(alpha = 0.35f), editorialShape)
+    }
+    val accent = extendedColors.glassAccent
+    val fillBrush = remember(isDark, extendedColors.glassTint) {
+        Brush.verticalGradient(
+            colors = if (isDark) {
+                listOf(
+                    lerp(extendedColors.glassTint, Color.White, 0.07f).copy(alpha = 0.56f),
+                    extendedColors.glassTint.copy(alpha = 0.42f)
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.68f),
+                    extendedColors.glassTint.copy(alpha = 0.50f)
+                )
+            }
+        )
+    }
+    val rimBrush = remember(isDark, accent) {
+        Brush.linearGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color.White.copy(alpha = 0.24f),
+                    accent.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = 0.06f)
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    accent.copy(alpha = 0.16f),
+                    Color.Black.copy(alpha = 0.06f)
+                )
+            }
+        )
+    }
+    return this
+        .clip(shape)
+        .background(fillBrush, shape)
+        .border(width = 0.8.dp, brush = rimBrush, shape = shape)
+}
+
+/**
+ * Sleek Liquid Glass interactive tile for quick actions inside 3-dot menus (diagonal specular catch + crisp rim).
+ */
+@Composable
+fun Modifier.liquidGlassTile(
+    shape: Shape = RoundedCornerShape(18.dp),
+    isHighlighted: Boolean = false,
+): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    val isDark = scheme.surface.isDarkSurfaceFast()
+    if (LocalAppVisualStyle.current == "EDITORIAL") {
+        val editorialShape = EditorialCardShape
+        val bg = if (isHighlighted) scheme.primaryContainer else scheme.surfaceContainerHigh
+        val border = if (isHighlighted) scheme.primary.copy(alpha = 0.55f) else scheme.outlineVariant.copy(alpha = 0.35f)
+        return this
+            .clip(editorialShape)
+            .background(bg, editorialShape)
+            .border(width = 0.8.dp, color = border, shape = editorialShape)
+    }
+    val accent = extendedColors.glassAccent
+    val fillBrush = remember(isDark, isHighlighted, extendedColors.glassTint, accent) {
+        Brush.linearGradient(
+            colorStops = if (isDark) {
+                arrayOf(
+                    0.00f to (if (isHighlighted) accent.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.12f)),
+                    0.50f to extendedColors.glassTint.copy(alpha = 0.54f),
+                    1.00f to Color.White.copy(alpha = 0.04f)
+                )
+            } else {
+                arrayOf(
+                    0.00f to (if (isHighlighted) accent.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.82f)),
+                    0.55f to extendedColors.glassTint.copy(alpha = 0.58f),
+                    1.00f to Color.White.copy(alpha = 0.52f)
+                )
+            }
+        )
+    }
+    val rimBrush = remember(isDark, isHighlighted, accent) {
+        Brush.linearGradient(
+            colorStops = if (isDark) {
+                arrayOf(
+                    0.00f to (if (isHighlighted) accent.copy(alpha = 0.58f) else Color.White.copy(alpha = 0.34f)),
+                    0.50f to accent.copy(alpha = if (isHighlighted) 0.36f else 0.16f),
+                    1.00f to Color.White.copy(alpha = 0.09f)
+                )
+            } else {
+                arrayOf(
+                    0.00f to Color.White.copy(alpha = 0.96f),
+                    0.50f to accent.copy(alpha = if (isHighlighted) 0.40f else 0.18f),
+                    1.00f to Color.Black.copy(alpha = 0.07f)
+                )
+            }
+        )
+    }
+    return this
+        .clip(shape)
+        .background(fillBrush, shape)
+        .border(width = if (isHighlighted) 1.dp else 0.85.dp, brush = rimBrush, shape = shape)
+}
+
+/**
+ * Compact circular/pill Liquid Glass lens button for 3-dot ("more") triggers on toolbars & headers.
+ */
+@Composable
+fun Modifier.liquidGlassIconButton(
+    shape: Shape = CircleShape,
+    accentColor: Color? = null,
+): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val extendedColors = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current
+    val isDark = scheme.surface.isDarkSurfaceFast()
+    if (LocalAppVisualStyle.current == "EDITORIAL") {
+        val editorialShape = EditorialPillShape
+        return this
+            .clip(editorialShape)
+            .background(scheme.surfaceContainerHigh, editorialShape)
+            .border(width = 0.8.dp, color = scheme.outlineVariant.copy(alpha = 0.40f), shape = editorialShape)
+    }
+    val accent = accentColor ?: extendedColors.glassAccent
+    val fillBrush = remember(isDark, extendedColors.glassTint) {
+        Brush.linearGradient(
+            colors = if (isDark) {
+                listOf(
+                    lerp(extendedColors.glassTint, Color.White, 0.12f).copy(alpha = 0.56f),
+                    extendedColors.glassTint.copy(alpha = 0.44f)
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.78f),
+                    extendedColors.glassTint.copy(alpha = 0.62f)
+                )
+            }
+        )
+    }
+    val rimBrush = remember(isDark, accent) {
+        Brush.linearGradient(
+            colors = if (isDark) {
+                listOf(
+                    Color.White.copy(alpha = 0.44f),
+                    accent.copy(alpha = 0.24f),
+                    Color.White.copy(alpha = 0.10f)
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.96f),
+                    accent.copy(alpha = 0.22f),
+                    Color.Black.copy(alpha = 0.08f)
+                )
+            }
+        )
+    }
+    return this
+        .clip(shape)
+        .background(fillBrush, shape)
+        .border(width = 0.9.dp, brush = rimBrush, shape = shape)
 }
 

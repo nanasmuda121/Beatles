@@ -93,9 +93,12 @@ import com.nanzbeatles.nanas.ui.component.BottomSheetState
 import com.nanzbeatles.nanas.ui.component.ListDialog
 import com.nanzbeatles.nanas.ui.component.Material3MenuGroup
 import com.nanzbeatles.nanas.ui.component.Material3MenuItemData
+import com.nanzbeatles.nanas.ui.component.MinimalGlassDivider
+import com.nanzbeatles.nanas.ui.component.MinimalGlassPillBadge
 import com.nanzbeatles.nanas.ui.component.NewAction
 import com.nanzbeatles.nanas.ui.component.NewActionGrid
 import com.nanzbeatles.nanas.ui.component.VolumeSlider
+import com.nanzbeatles.nanas.ui.utils.liquidGlassGroupSurfaceModifier
 import com.nanzbeatles.nanas.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -276,56 +279,54 @@ fun PlayerMenu(
     }
 
     if (isQueueTrigger != true) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(top = 24.dp, bottom = 6.dp),
+                .padding(top = 8.dp)
+                .then(liquidGlassGroupSurfaceModifier(shape = RoundedCornerShape(22.dp)))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
-            // Show Cast indicator when casting
-            if (isCasting && castDeviceName != null) {
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.cast),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = stringResource(R.string.casting_to, castDeviceName ?: ""),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            
-            VolumeSlider(
-                value = if (isCasting) castVolume else playerVolume.value,
-                onValueChange = { volume ->
-                    if (isCasting) {
-                        castHandler?.setVolume(volume)
-                    } else {
-                        playerConnection.service.playerVolume.value = volume
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Show Cast indicator when casting
+                if (isCasting && castDeviceName != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.cast),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.casting_to, castDeviceName ?: ""),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                accentColor = MaterialTheme.colorScheme.primary
-            )
+                }
+
+                VolumeSlider(
+                    value = if (isCasting) castVolume else playerVolume.value,
+                    onValueChange = { volume ->
+                        if (isCasting) {
+                            castHandler?.setVolume(volume)
+                        } else {
+                            playerConnection.service.playerVolume.value = volume
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    accentColor = MaterialTheme.colorScheme.primary
+                )
+            }
         }
+        Spacer(modifier = Modifier.height(6.dp))
     }
-
-    Spacer(modifier = Modifier.height(20.dp))
-
-    HorizontalDivider()
-
-    Spacer(modifier = Modifier.height(12.dp))
 
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -335,7 +336,7 @@ fun PlayerMenu(
             start = 0.dp,
             top = 0.dp,
             end = 0.dp,
-            bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
+            bottom = 12.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
         ),
     ) {
         item {
@@ -348,7 +349,7 @@ fun PlayerMenu(
                                 Icon(
                                     painter = painterResource(R.drawable.radio),
                                     contentDescription = null,
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(22.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
@@ -365,7 +366,7 @@ fun PlayerMenu(
                             Icon(
                                 painter = painterResource(R.drawable.playlist_add),
                                 contentDescription = null,
-                                modifier = Modifier.size(32.dp),
+                                modifier = Modifier.size(22.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -378,7 +379,7 @@ fun PlayerMenu(
                                 Icon(
                                     painter = painterResource(R.drawable.share),
                                     contentDescription = null,
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(22.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
@@ -394,7 +395,7 @@ fun PlayerMenu(
                                 Icon(
                                     painter = painterResource(R.drawable.link),
                                     contentDescription = null,
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(22.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
@@ -411,7 +412,7 @@ fun PlayerMenu(
                     }
                 ),
                 columns = if (isListenTogetherGuest) 2 else 3,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp)
+                modifier = Modifier.padding(horizontal = 0.dp, vertical = 10.dp)
             )
         }
 
@@ -426,47 +427,15 @@ fun PlayerMenu(
                 }
                 Material3MenuGroup(
                     items = buildList {
-                        add(
-                            Material3MenuItemData(
-                                title = { Text(text = "Spotify Dynamic Island") },
-                                description = {
-                                    Text(
-                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Enable Compact / Medium Mode & Color Customization",
-                                            "Aktifkan Mode Kecil / Sedang & Kostumisasi Warna"
-                                        )
-                                    )
-                                },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.equalizer),
-                                        contentDescription = null,
-                                        tint = androidx.compose.ui.graphics.Color(0xFF1DB954),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showDynamicIslandDialog = true
-                                }
-                            )
-                        )
                         if (onOpenQueue != null) {
                             add(
                                 Material3MenuItemData(
                                     title = { Text(text = stringResource(R.string.queue)) },
-                                    description = {
-                                        Text(
-                                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                                "View and manage the song queue",
-                                                "Lihat dan atur daftar antrean lagu"
-                                            )
-                                        )
-                                    },
                                     icon = {
                                         Icon(
                                             painter = painterResource(R.drawable.queue_music),
                                             contentDescription = null,
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     },
                                     onClick = {
@@ -483,39 +452,44 @@ fun PlayerMenu(
                             add(
                                 Material3MenuItemData(
                                     title = { Text(text = stringResource(R.string.sleep_timer)) },
-                                    description = {
-                                        Text(
-                                            text = when {
-                                                isFadingOut -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                                    "Gradually fading out volume...",
-                                                    "Sedang memudarkan volume perlahan..."
-                                                )
-                                                sleepTimerEnabled && fadeEnabled -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                                    "Timer active • Smooth fade-out (${fadeSec}s)",
-                                                    "Timer aktif • Pudar volume halus (${fadeSec}d)"
-                                                )
-                                                sleepTimerEnabled -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                                    "Sleep timer is active",
-                                                    "Timer tidur sedang aktif"
-                                                )
-                                                else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                                    "Set automatic stop timer with smooth volume fade-out",
-                                                    "Atur waktu berhenti otomatis dengan pudar volume halus"
-                                                )
-                                            }
-                                        )
-                                    },
                                     icon = {
                                         Icon(
                                             painter = painterResource(R.drawable.bedtime),
                                             contentDescription = null,
                                             tint = if (sleepTimerEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     },
                                     onClick = {
                                         onDismiss()
                                         onShowSleepTimer()
+                                    },
+                                    trailingContent = when {
+                                        isFadingOut -> {
+                                            {
+                                                MinimalGlassPillBadge(
+                                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Fading", "Memudar"),
+                                                    highlighted = true
+                                                )
+                                            }
+                                        }
+                                        sleepTimerEnabled && fadeEnabled -> {
+                                            {
+                                                MinimalGlassPillBadge(
+                                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("On • ${fadeSec}s", "Aktif • ${fadeSec}d"),
+                                                    highlighted = true
+                                                )
+                                            }
+                                        }
+                                        sleepTimerEnabled -> {
+                                            {
+                                                MinimalGlassPillBadge(
+                                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active", "Aktif"),
+                                                    highlighted = true
+                                                )
+                                            }
+                                        }
+                                        else -> null
                                     }
                                 )
                             )
@@ -535,7 +509,7 @@ fun PlayerMenu(
                                         painter = painterResource(R.drawable.slow_motion_video),
                                         contentDescription = null,
                                         tint = if (videoModeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 },
                                 onClick = {
@@ -551,7 +525,7 @@ fun PlayerMenu(
                                     Icon(
                                         painter = painterResource(R.drawable.alarm),
                                         contentDescription = null,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 },
                                 onClick = {
@@ -569,7 +543,7 @@ fun PlayerMenu(
                                         Icon(
                                             painter = painterResource(R.drawable.link),
                                             contentDescription = null,
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     },
                                     onClick = {
@@ -586,7 +560,7 @@ fun PlayerMenu(
                     }
                 )
             }
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item { Spacer(modifier = Modifier.height(10.dp)) }
         }
 
         item {
@@ -781,7 +755,7 @@ fun PlayerMenu(
             )
         }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        item { Spacer(modifier = Modifier.height(10.dp)) }
 
         item {
             Material3MenuGroup(
@@ -795,7 +769,7 @@ fun PlayerMenu(
                                     Icon(
                                         painter = painterResource(R.drawable.group),
                                         contentDescription = null,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                     if (pendingSuggestions.isNotEmpty()) {
                                         Surface(
@@ -826,7 +800,7 @@ fun PlayerMenu(
                                     Icon(
                                         painter = painterResource(R.drawable.replay),
                                         contentDescription = null,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 },
                                 onClick = {
@@ -840,7 +814,7 @@ fun PlayerMenu(
             )
         }
 
-        item { Spacer(modifier = Modifier.height(12.dp)) }
+        item { Spacer(modifier = Modifier.height(10.dp)) }
 
         item {
             Material3MenuGroup(
@@ -848,12 +822,11 @@ fun PlayerMenu(
                     add(
                         Material3MenuItemData(
                             title = { Text(text = stringResource(R.string.details)) },
-                            description = { Text(text = stringResource(R.string.details_desc)) },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.info),
                                     contentDescription = null,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             },
                             onClick = {
@@ -867,12 +840,11 @@ fun PlayerMenu(
                         add(
                             Material3MenuItemData(
                                 title = { Text(text = stringResource(R.string.equalizer)) },
-                                description = { Text(text = stringResource(R.string.equalizer_desc)) },
                                 icon = {
                                     Icon(
                                         painter = painterResource(R.drawable.equalizer),
                                         contentDescription = null,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 },
                                 onClick = {
@@ -884,51 +856,32 @@ fun PlayerMenu(
                         add(
                             Material3MenuItemData(
                                 title = { Text(text = stringResource(R.string.crossfade)) },
-                                description = {
-                                    Text(
-                                        text = if (crossfadeEnabled) {
-                                            val prefix = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                                "Active (${crossfadeDuration.toInt()}s)",
-                                                "Aktif (${crossfadeDuration.toInt()} detik)"
-                                            )
-                                            "$prefix • ${stringResource(R.string.crossfade_desc)}"
-                                        } else {
-                                            stringResource(R.string.crossfade_desc)
-                                        }
-                                    )
-                                },
                                 icon = {
                                     Icon(
                                         painter = painterResource(R.drawable.linear_scale),
                                         contentDescription = null,
                                         tint = if (crossfadeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 },
                                 onClick = {
                                     showCrossfadeDialog = true
-                                }
+                                },
+                                trailingContent = if (crossfadeEnabled) {
+                                    {
+                                        MinimalGlassPillBadge(
+                                            text = "${crossfadeDuration.toInt()}s",
+                                            highlighted = true
+                                        )
+                                    }
+                                } else null
                             )
                         )
+                        val currentStyle by playerConnection.audioStyleMode.collectAsState()
                         add(
                             Material3MenuItemData(
                                 title = { Text(text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Audio Style", "Gaya suara")) },
-                                description = {
-                                    val currentStyle by playerConnection.audioStyleMode.collectAsState()
-                                    val stylesDesc = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                        "Sped up, slowed + reverb, super slowed, lo-fi, 8D, and more",
-                                        "Sped up, slowed + reverb, super slowed, lo-fi, 8D, dan lainnya"
-                                    )
-                                    Text(
-                                        text = if (currentStyle == com.nanzbeatles.nanas.constants.AudioStyleMode.NORMAL) {
-                                            stylesDesc
-                                        } else {
-                                            "${currentStyle.label} • $stylesDesc"
-                                        }
-                                    )
-                                },
                                 icon = {
-                                    val currentStyle by playerConnection.audioStyleMode.collectAsState()
                                     Icon(
                                         painter = painterResource(R.drawable.speed),
                                         contentDescription = null,
@@ -937,30 +890,30 @@ fun PlayerMenu(
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 },
                                 onClick = {
                                     showAudioStyleDialog = true
-                                }
+                                },
+                                trailingContent = if (currentStyle != com.nanzbeatles.nanas.constants.AudioStyleMode.NORMAL) {
+                                    {
+                                        MinimalGlassPillBadge(
+                                            text = currentStyle.label,
+                                            highlighted = true
+                                        )
+                                    }
+                                } else null
                             )
                         )
                         add(
                             Material3MenuItemData(
-                                title = { Text(text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Advanced", "Lanjutan")) },
-                                description = {
-                                    Text(
-                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Adjust song tempo and pitch",
-                                            "Sesuaikan tempo dan nada lagu"
-                                        )
-                                    )
-                                },
+                                title = { Text(text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Tempo & Pitch", "Tempo & Nada")) },
                                 icon = {
                                     Icon(
                                         painter = painterResource(R.drawable.tune),
                                         contentDescription = null,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 },
                                 onClick = {
@@ -971,23 +924,20 @@ fun PlayerMenu(
                         add(
                             Material3MenuItemData(
                                 title = { Text(text = "Dynamic Island") },
-                                description = {
-                                    Text(
-                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Enable Compact / Medium Mode & Color Customization",
-                                            "Aktifkan Mode Kecil / Sedang & Kostumisasi Warna"
-                                        )
-                                    )
-                                },
                                 icon = {
                                     Icon(
                                         painter = painterResource(R.drawable.palette),
                                         contentDescription = null,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 },
                                 onClick = {
                                     showDynamicIslandDialog = true
+                                },
+                                trailingContent = {
+                                    MinimalGlassPillBadge(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Compact", "Mode")
+                                    )
                                 }
                             )
                         )

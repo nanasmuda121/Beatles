@@ -68,6 +68,8 @@ import com.nanzbeatles.nanas.ui.component.DefaultDialog
 import com.nanzbeatles.nanas.ui.component.ListDialog
 import com.nanzbeatles.nanas.ui.component.Material3MenuGroup
 import com.nanzbeatles.nanas.ui.component.Material3MenuItemData
+import com.nanzbeatles.nanas.ui.component.MinimalGlassHeader
+import com.nanzbeatles.nanas.ui.component.MinimalGlassPillBadge
 import com.nanzbeatles.nanas.ui.component.NewAction
 import com.nanzbeatles.nanas.ui.component.NewActionGrid
 import com.nanzbeatles.nanas.ui.component.TextFieldDialog
@@ -425,14 +427,55 @@ fun LyricsMenu(
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
+    val playerConnection = LocalPlayerConnection.current
+    val (preferredLyricsProvider, _) = rememberEnumPreference(
+        key = com.nanzbeatles.nanas.constants.PreferredLyricsProviderKey,
+        defaultValue = com.nanzbeatles.nanas.constants.PreferredLyricsProvider.SIMPMUSIC
+    )
+    var showProviderSwitcherDialog by rememberSaveable { mutableStateOf(false) }
+
+    if (showProviderSwitcherDialog) {
+        com.nanzbeatles.nanas.ui.component.LyricsProviderSwitcherDialog(
+            currentPreferred = preferredLyricsProvider,
+            activeLoadedProviderName = lyricsProvider()?.provider,
+            onSelectProvider = { newProvider ->
+                showProviderSwitcherDialog = false
+                onDismiss()
+                com.nanzbeatles.nanas.ui.component.LyricsProviderSwitchState.switchProviderAsync(
+                    context = context,
+                    database = database,
+                    playerConnection = playerConnection,
+                    mediaMetadata = mediaMetadataProvider(),
+                    newProvider = newProvider,
+                    showToast = true
+                )
+            },
+            onDismiss = { showProviderSwitcherDialog = false }
+        )
+    }
+
+    val currentMetadata = mediaMetadataProvider()
+    val activeLoadedProvider = lyricsProvider()?.provider?.takeIf { it != "Unknown" }
+    val preferredProviderName = com.nanzbeatles.nanas.lyrics.LyricsHelper.displayNameOf(preferredLyricsProvider)
+
     LazyColumn(
         contentPadding = PaddingValues(
             start = 0.dp,
             top = 0.dp,
             end = 0.dp,
-            bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
+            bottom = 12.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
         ),
     ) {
+        item {
+            MinimalGlassHeader(
+                title = currentMetadata.title,
+                subtitle = currentMetadata.artists.joinToString { it.name },
+                thumbnailUrl = currentMetadata.thumbnailUrl,
+                badgeText = activeLoadedProvider ?: preferredProviderName,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
         item {
             NewActionGrid(
                 actions = listOf(
@@ -441,7 +484,7 @@ fun LyricsMenu(
                             Icon(
                                 painter = painterResource(R.drawable.edit),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(22.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -455,7 +498,7 @@ fun LyricsMenu(
                             Icon(
                                 painter = painterResource(R.drawable.cached),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(22.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -470,7 +513,7 @@ fun LyricsMenu(
                             Icon(
                                 painter = painterResource(R.drawable.search),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(22.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         },
@@ -480,60 +523,16 @@ fun LyricsMenu(
                         }
                     )
                 ),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp)
+                modifier = Modifier.padding(horizontal = 0.dp, vertical = 10.dp)
             )
         }
 
         item {
-            val playerConnection = LocalPlayerConnection.current
-            val (preferredLyricsProvider, _) = rememberEnumPreference(
-                key = com.nanzbeatles.nanas.constants.PreferredLyricsProviderKey,
-                defaultValue = com.nanzbeatles.nanas.constants.PreferredLyricsProvider.SIMPMUSIC
-            )
-            var showProviderSwitcherDialog by rememberSaveable { mutableStateOf(false) }
-
-            if (showProviderSwitcherDialog) {
-                com.nanzbeatles.nanas.ui.component.LyricsProviderSwitcherDialog(
-                    currentPreferred = preferredLyricsProvider,
-                    activeLoadedProviderName = lyricsProvider()?.provider,
-                    onSelectProvider = { newProvider ->
-                        showProviderSwitcherDialog = false
-                        onDismiss()
-                        com.nanzbeatles.nanas.ui.component.LyricsProviderSwitchState.switchProviderAsync(
-                            context = context,
-                            database = database,
-                            playerConnection = playerConnection,
-                            mediaMetadata = mediaMetadataProvider(),
-                            newProvider = newProvider,
-                            showToast = true
-                        )
-                    },
-                    onDismiss = { showProviderSwitcherDialog = false }
-                )
-            }
-
             Material3MenuGroup(
                 items = buildList {
                     add(
                         Material3MenuItemData(
-                            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Switch Lyrics Provider", "Ganti Penyedia Lirik")) },
-                            description = {
-                                val activeLoaded = lyricsProvider()?.provider?.takeIf { it != "Unknown" }
-                                val prefName = com.nanzbeatles.nanas.lyrics.LyricsHelper.displayNameOf(preferredLyricsProvider)
-                                Text(
-                                    if (activeLoaded != null) {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Primary: $prefName • Active: $activeLoaded",
-                                            "Utama: $prefName • Aktif: $activeLoaded"
-                                        )
-                                    } else {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Primary: $prefName (Without clearing cache)",
-                                            "Utama: $prefName (Tanpa hapus cache)"
-                                        )
-                                    }
-                                )
-                            },
+                            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Lyrics Provider", "Penyedia Lirik")) },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.lyrics),
@@ -542,6 +541,12 @@ fun LyricsMenu(
                             },
                             onClick = {
                                 showProviderSwitcherDialog = true
+                            },
+                            trailingContent = {
+                                MinimalGlassPillBadge(
+                                    text = activeLoadedProvider ?: preferredProviderName,
+                                    highlighted = activeLoadedProvider != null
+                                )
                             }
                         )
                     )
@@ -563,14 +568,6 @@ fun LyricsMenu(
                     add(
                         Material3MenuItemData(
                             title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Learn Chords", "Pelajari Chords")) },
-                            description = {
-                                Text(
-                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                        "View synced guitar & piano chords with lyrics",
-                                        "Lihat chord gitar & piano tersinkron lirik",
-                                    )
-                                )
-                            },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.music_note),
@@ -580,25 +577,26 @@ fun LyricsMenu(
                             onClick = {
                                 onDismiss()
                                 onOpenLearnChords()
+                            },
+                            trailingContent = {
+                                MinimalGlassPillBadge(
+                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Guitar & Piano", "Gitar & Piano")
+                                )
                             }
                         )
                     )
+                }
+            )
+        }
 
+        item { Spacer(modifier = Modifier.height(10.dp)) }
+
+        item {
+            Material3MenuGroup(
+                items = buildList {
                     add(
                         Material3MenuItemData(
                             title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Auto-Translate Lyrics", "Terjemahan Lirik Otomatis")) },
-                            description = {
-                                Text(
-                                    if (openRouterApiKey.isNotBlank()) {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Using Custom AI API Key", "Menggunakan API Key AI Kustom")
-                                    } else {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Provider: $lyricsTranslationProvider",
-                                            "Penyedia: $lyricsTranslationProvider"
-                                        )
-                                    }
-                                )
-                            },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.translate),
@@ -620,24 +618,6 @@ fun LyricsMenu(
                     add(
                         Material3MenuItemData(
                             title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Translation Provider", "Penyedia Terjemahan")) },
-                            description = {
-                                Text(
-                                    when (lyricsTranslationProvider) {
-                                        "Auto" -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Automatic (Multi-Provider Fallback)",
-                                            "Otomatis (Multi-Provider Fallback)"
-                                        )
-                                        "Google" -> "Google Translate"
-                                        "Google (Clients5)" -> "Google Translate (Mirror clients5)"
-                                        "MyMemory" -> "MyMemory Translate API"
-                                        "AI Kustom" -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Custom AI Model (${if (openRouterApiKey.isNotBlank()) "Active" else "Empty Key"})",
-                                            "Model AI Kustom (${if (openRouterApiKey.isNotBlank()) "Aktif" else "Kunci Kosong"})"
-                                        )
-                                        else -> lyricsTranslationProvider
-                                    }
-                                )
-                            },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.language),
@@ -646,6 +626,17 @@ fun LyricsMenu(
                             },
                             onClick = {
                                 showTranslationProviderDialog = true
+                            },
+                            trailingContent = {
+                                val badgeLabel = if (lyricsTranslationProvider == "AI Kustom") {
+                                    if (openRouterApiKey.isNotBlank()) "AI Aktif" else "AI Kustom"
+                                } else {
+                                    lyricsTranslationProvider
+                                }
+                                MinimalGlassPillBadge(
+                                    text = badgeLabel,
+                                    highlighted = openRouterApiKey.isNotBlank() && lyricsTranslationProvider == "AI Kustom"
+                                )
                             }
                         )
                     )
@@ -653,9 +644,6 @@ fun LyricsMenu(
                     add(
                         Material3MenuItemData(
                             title = { Text(stringResource(R.string.ai_lyrics_translation)) },
-                            description = {
-                                Text("Terjemahkan ulang dengan $lyricsTranslationProvider")
-                            },
                             icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.translate),
@@ -685,10 +673,9 @@ fun LyricsMenu(
                                 onShowOffsetDialog()
                             },
                             trailingContent = {
-                                Text(
+                                MinimalGlassPillBadge(
                                     text = "${if (lyricsOffset >= 0) "+" else ""}${lyricsOffset}ms",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    highlighted = lyricsOffset != 0
                                 )
                             }
                         )
