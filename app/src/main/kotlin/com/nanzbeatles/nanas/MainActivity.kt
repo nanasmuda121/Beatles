@@ -76,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -173,6 +174,9 @@ import com.nanzbeatles.nanas.playback.queues.YouTubeQueue
 import com.nanzbeatles.nanas.ui.component.AccountSettingsDialog
 import com.nanzbeatles.nanas.ui.component.AppNavigationBar
 import com.nanzbeatles.nanas.ui.component.AppNavigationRail
+import com.nanzbeatles.nanas.ui.component.LocalNavBarHazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.nanzbeatles.nanas.ui.component.BottomSheetMenu
 import com.nanzbeatles.nanas.ui.component.BottomSheetPage
 import com.nanzbeatles.nanas.ui.component.LocalBottomSheetPageState
@@ -673,9 +677,6 @@ class MainActivity : ComponentActivity() {
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
             ) {
-                com.nanzbeatles.nanas.ui.utils.GlassmorphicAmbientBackdrop(
-                    isDark = useDarkTheme
-                )
                 val focusManager = LocalFocusManager.current
                 val density = LocalDensity.current
                 val configuration = LocalWindowInfo.current
@@ -861,6 +862,7 @@ class MainActivity : ComponentActivity() {
 
                 val showRail = (isLandscape || isTabletWidth) && !inSearchScreen
                 val navDragTransitionState = com.nanzbeatles.nanas.ui.component.rememberNavDragTransitionState()
+                val navBarHazeState = rememberHazeState(blurEnabled = true)
 
                 val navPadding = if (shouldShowNavigationBar && !showRail) {
                     if (slimNav) SlimNavBarHeight else NavigationBarHeight
@@ -1153,6 +1155,23 @@ class MainActivity : ComponentActivity() {
                 val isPlayerExpandedForEffects by remember(playerBottomSheetState) {
                     derivedStateOf { playerBottomSheetState.progress > 0.08f || playerBottomSheetState.isExpanded }
                 }
+                val isNavHazeActive = shouldShowNavigationBar &&
+                    !showRail &&
+                    !isPlayerExpandedForEffects &&
+                    appVisualStyle != com.nanzbeatles.nanas.constants.AppVisualStyle.EDITORIAL
+                SideEffect {
+                    navBarHazeState.blurEnabled = isNavHazeActive
+                }
+
+                // Ambient background + styled theme particles captured as Haze z=0..0.5 layers behind the Liquid Glass navbar
+                com.nanzbeatles.nanas.ui.utils.GlassmorphicAmbientBackdrop(
+                    isDark = useDarkTheme,
+                    modifier = if (isNavHazeActive) {
+                        Modifier.hazeSource(state = navBarHazeState, zIndex = 0f)
+                    } else {
+                        Modifier
+                    }
+                )
 
                 // Centralized Styled Theme Particle Engine behind Scaffold/NavHost (ZERO execution unless enabled + whitelisted!)
                 com.nanzbeatles.nanas.ui.theme.styled.ThemeEffectHost(
@@ -1180,7 +1199,9 @@ class MainActivity : ComponentActivity() {
                         val beatFrac = ((posMs % 500L).toFloat() / 500f)
                         (1f - beatFrac).coerceIn(0f, 1f) * 0.45f
                     },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (isNavHazeActive) Modifier.hazeSource(state = navBarHazeState, zIndex = 0.5f) else Modifier)
                 )
 
                 CompositionLocalProvider(
@@ -1198,6 +1219,7 @@ class MainActivity : ComponentActivity() {
                     com.nanzbeatles.nanas.ui.screens.story.LocalAppExperienceMode provides activeExperienceMode,
                     com.nanzbeatles.nanas.ui.screens.story.LocalOpenModeMenu provides { showModeSwitcherPopup = true },
                     com.nanzbeatles.nanas.ui.screens.story.LocalExpandMusicPlayer provides { playerBottomSheetState.expandSoft() },
+                    LocalNavBarHazeState provides navBarHazeState,
                 ) {
 
                     Scaffold(
@@ -1452,6 +1474,7 @@ class MainActivity : ComponentActivity() {
                                         pureBlack = pureBlack,
                                         slimNav = slimNav,
                                         dragTransitionState = navDragTransitionState,
+                                        hazeState = navBarHazeState,
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
                                             .height(bottomInset + navPadding)
@@ -1575,6 +1598,7 @@ class MainActivity : ComponentActivity() {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .then(if (isNavHazeActive) Modifier.hazeSource(state = navBarHazeState, zIndex = 1f) else Modifier)
                                     .graphicsLayer {
                                         val offsetFraction = animatedFingerSubSlotOffset
                                         if (kotlin.math.abs(offsetFraction) > 0.001f) {
