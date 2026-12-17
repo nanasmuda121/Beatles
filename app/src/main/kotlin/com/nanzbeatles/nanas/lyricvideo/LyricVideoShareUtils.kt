@@ -53,6 +53,7 @@ import com.nanzbeatles.nanas.lyrics.LyricsEntry
 import com.nanzbeatles.nanas.models.MediaMetadata
 import com.nanzbeatles.nanas.playback.audio.ReverbAudioProcessor
 import androidx.media3.common.audio.AudioProcessor
+import com.nanzbeatles.nanas.api.OpenRouterService
 import com.nanzbeatles.nanas.utils.ShareUtils
 import com.nanzbeatles.nanas.utils.YTPlayerUtils
 import com.nanzbeatles.nanas.utils.dataStore
@@ -64,6 +65,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -79,12 +81,61 @@ import android.provider.MediaStore
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 object LyricVideoShareUtils {
 
     private const val TAG = "LyricVideoShareUtils"
     private val clipMutex = Mutex()
+    private val cachedIndoTranslations = ConcurrentHashMap<String, List<String>>()
+
+    /**
+     * Populates Indonesian `translatedTextFlow` entries on cloned lyrics (used by Google Translate 3D).
+     * Reuses existing or cached translations and falls back seamlessly to the free built-in translator.
+     */
+    suspend fun ensureIndonesianTranslations(
+        lyrics: List<LyricsEntry>?
+    ): List<LyricsEntry>? {
+        if (lyrics.isNullOrEmpty()) return lyrics
+        val clones = lyrics.map { entry ->
+            val primary = entry.text.lineSequence().firstOrNull()?.trim() ?: entry.text
+            entry.copy(
+                text = primary,
+                translatedTextFlow = kotlinx.coroutines.flow.MutableStateFlow(entry.translatedTextFlow.value),
+                romanizedTextFlow = kotlinx.coroutines.flow.MutableStateFlow(entry.romanizedTextFlow.value)
+            )
+        }
+        val missingIndices = clones.indices.filter { idx ->
+            val t = clones[idx].text.trim()
+            t.isNotBlank() &&
+                !t.startsWith("[") &&
+                clones[idx].translatedTextFlow.value.isNullOrBlank()
+        }
+        if (missingIndices.isEmpty()) return clones
+
+        val linesToTranslate = missingIndices.map { clones[it].text.trim() }
+        val cacheKey = linesToTranslate.joinToString("\n")
+        val resolvedLines = cachedIndoTranslations[cacheKey] ?: withTimeoutOrNull(12_000L) {
+            OpenRouterService.translateWithGoogleApi(
+                text = cacheKey,
+                targetLanguageCode = "id"
+            ).getOrNull()
+        }?.also { result ->
+            if (result.size == missingIndices.size) {
+                cachedIndoTranslations[cacheKey] = result
+            }
+        }
+        if (resolvedLines != null && resolvedLines.size == missingIndices.size) {
+            missingIndices.forEachIndexed { pos, entryIdx ->
+                val tr = resolvedLines[pos].trim()
+                if (tr.isNotBlank()) {
+                    clones[entryIdx].translatedTextFlow.value = tr
+                }
+            }
+        }
+        return clones
+    }
 
     private fun extractDurationSecFromFile(file: File): Int {
         if (!file.exists() || file.length() < 1024L) return 0
@@ -918,8 +969,16 @@ object LyricVideoShareUtils {
             var caseBitmap: Bitmap? = null
             var appLogoBitmap: Bitmap? = null
             var rainFlowerBitmap: Bitmap? = null
+            var fontBundle = LyricVideoFontBundle.fallback()
+            var effectiveLyrics = lyrics
 
             coroutineScope {
+                val fontBundleDeferred = async(Dispatchers.IO) {
+                    LyricVideoFontBundle.load(context)
+                }
+                val bilingualDeferred = if (effectiveCardStyle == VideoLyricsCardStyle.GOOGLE_TRANSLATE) {
+                    async(Dispatchers.IO) { ensureIndonesianTranslations(lyrics) }
+                } else null
                 val coverDeferred = async(Dispatchers.IO) {
                     loadCoverBitmap(context, mediaMetadata.thumbnailUrl)
                 }
@@ -974,6 +1033,8 @@ object LyricVideoShareUtils {
                 caseBitmap = caseDeferred.await()
                 rainFlowerBitmap = rainFlowerDeferred?.await()
                 appLogoBitmap = appLogoDeferred.await()
+                fontBundle = fontBundleDeferred.await()
+                effectiveLyrics = bilingualDeferred?.await() ?: lyrics
             }
 
             val outputDir = File(context.cacheDir, "lyric_videos").apply { mkdirs() }
@@ -997,15 +1058,18 @@ object LyricVideoShareUtils {
             val effectiveWaveAmp = waveAmplitudeScale ?: ((prefs[VideoLyricsWaveAmplitudePercentKey] ?: 100) / 100f)
             val effectiveWaveSpeed = waveSpeedScale ?: ((prefs[VideoLyricsWaveSpeedPercentKey] ?: 100) / 100f)
             val effectiveBratDarkBg = bratDarkBackground ?: (prefs[VideoLyricsBratDarkBgKey] ?: false)
-            val isSquareBrat = effectiveCardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE
-            val outWidth = if (isSquareBrat) 960 else 1280
-            val outHeight = if (isSquareBrat) 960 else 720
+            val (outWidth, outHeight) = when (effectiveCardStyle) {
+                VideoLyricsCardStyle.MINIMALIST_WHITE -> 960 to 960
+                VideoLyricsCardStyle.GOOGLE_TRANSLATE -> 720 to 1280
+                VideoLyricsCardStyle.MULTI_APP_KINETIC -> 832 to 576
+                else -> 1280 to 720
+            }
 
             val config = LyricVideoEncoder.EncodeConfig(
                 audioFile = audioFile,
                 outputFile = outputFile,
                 coverBitmap = coverBitmap,
-                lyrics = lyrics,
+                lyrics = effectiveLyrics,
                 songTitle = mediaMetadata.title,
                 songArtist = mediaMetadata.artists.joinToString { it.name },
                 startTimeMs = startTimeMs,
@@ -1037,6 +1101,7 @@ object LyricVideoShareUtils {
                 outputHeight = outHeight,
                 rainFlowerBitmap = rainFlowerBitmap,
                 bratDarkBackground = effectiveBratDarkBg,
+                fontBundle = fontBundle,
             )
 
             try {

@@ -633,12 +633,14 @@ val VideoLyricsOffsetKey = intPreferencesKey("videoLyricsOffset")
 val VideoLyricsEnabledKey = booleanPreferencesKey("videoLyricsEnabled")
 
 enum class VideoLyricsCardStyle {
-    NORMAL,           // Tanpa CD, hanya gambar album dan nama musik serta artis di bawahnya
-    KASET,            // CD / Kaset jewel case dengan disc berputar
-    LYRICS_CODE,      // LyricsCode Style: Editor kode JS gelap, syntax highlight, kursor merah & visual vektor neon
-    CYBER_ORBIT,      // Cyber Orbit HUD Style: 3D Tron grid, radar HUD rings, circular orbiting text + floating glass player card, RGB chromatic glitch & neon kinetic words
-    LIQUID_RAIN,      // Rain & Glass Wave: Cover art vignette reaktif audio, lirik glow blur-to-sharp, wave mesh, aliran air kaca & hujan
-    MINIMALIST_WHITE; // Minimalist White: Latar putih bersih minimalis, kartu intro judul-artis & crossfade lirik sans-serif
+    NORMAL,            // Tanpa CD, hanya gambar album dan nama musik serta artis di bawahnya
+    KASET,             // CD / Kaset jewel case dengan disc berputar
+    LYRICS_CODE,       // LyricsCode Style: Editor kode JS gelap, syntax highlight, kursor merah & visual vektor neon
+    CYBER_ORBIT,       // Cyber Orbit HUD Style: 3D Tron grid, radar HUD rings, circular orbiting text + floating glass player card, RGB chromatic glitch & neon kinetic words
+    LIQUID_RAIN,       // Rain & Glass Wave: Cover art vignette reaktif audio, lirik glow blur-to-sharp, wave mesh, aliran air kaca & hujan
+    MINIMALIST_WHITE,  // Minimalist White: Latar putih bersih minimalis, kartu intro judul-artis & crossfade lirik sans-serif
+    GOOGLE_TRANSLATE,  // Google Translate 3D (9:16): Jendela browser 3D melayang dengan efek ketik highlight biru, terjemahan sinkron & equalizer biru
+    MULTI_APP_KINETIC; // Multi-App Kinetic 35s: Transisi dinamis Notes, Google Search, Messages notif, iMessage, Apple Music, Notebook 3D, YouTube Sky & Outro Mirror
 }
 
 enum class VideoLyricsEffectStyle {

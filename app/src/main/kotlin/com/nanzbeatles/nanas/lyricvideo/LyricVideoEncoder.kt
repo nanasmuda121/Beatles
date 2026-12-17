@@ -80,7 +80,8 @@ object LyricVideoEncoder {
         val outputWidth: Int = VIDEO_WIDTH,
         val outputHeight: Int = VIDEO_HEIGHT,
         val rainFlowerBitmap: Bitmap? = null,
-        val bratDarkBackground: Boolean = false
+        val bratDarkBackground: Boolean = false,
+        val fontBundle: LyricVideoFontBundle = LyricVideoFontBundle.fallback()
     )
 
     /**
@@ -163,7 +164,9 @@ object LyricVideoEncoder {
             waveAmplitudeScale = config.waveAmplitudeScale,
             waveSpeedScale = config.waveSpeedScale,
             rainFlowerBitmap = config.rainFlowerBitmap,
-            bratDarkBackground = config.bratDarkBackground
+            bratDarkBackground = config.bratDarkBackground,
+            clipDurationMs = config.durationMs,
+            fontBundle = config.fontBundle
         ).apply {
             setCoverBitmap(config.coverBitmap)
         }

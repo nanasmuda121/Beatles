@@ -113,6 +113,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.nanzbeatles.nanas.eq.data.EQProfileRepository
 import com.nanzbeatles.nanas.lyricvideo.AudioAmplitudeAnalyzer
 import com.nanzbeatles.nanas.lyricvideo.CyberOrbitStyleRenderer
+import com.nanzbeatles.nanas.lyricvideo.LyricVideoFontBundle
 import com.nanzbeatles.nanas.lyricvideo.LyricVideoRenderer
 import com.nanzbeatles.nanas.lyricvideo.LyricVideoShareUtils
 import com.nanzbeatles.nanas.lyricvideo.QrBarcodeGenerator
@@ -169,26 +170,12 @@ fun LyricVideoCreationDialog(
     val activeEqTag = remember { EQProfileRepository.buildActiveEqCacheTag(context) }
     val songLyricsOffsetMs = (currentSongEntity?.song?.lyricsOffset ?: 0).toLong()
 
-    // Strictly exclude any translations or secondary lines from VideoLyrics, and apply song's lyricsOffset
+    // Strictly exclude translations for standard styles, while retaining base lines for Google Translate 3D
     val videoLyricsOnly = remember(lyrics, songLyricsOffsetMs) {
-        lyrics?.map { entry ->
-            val primaryLine = entry.text.lineSequence().firstOrNull()?.trim() ?: entry.text
-            val shiftedTime = (entry.time - songLyricsOffsetMs).coerceAtLeast(0L)
-            val offsetSec = songLyricsOffsetMs / 1000.0
-            val shiftedWords = entry.words?.map { w ->
-                w.copy(
-                    startTime = (w.startTime - offsetSec).coerceAtLeast(0.0),
-                    endTime = (w.endTime - offsetSec).coerceAtLeast(0.05)
-                )
-            }
-            entry.copy(
-                time = shiftedTime,
-                text = primaryLine,
-                words = shiftedWords,
-                translatedTextFlow = kotlinx.coroutines.flow.MutableStateFlow(null),
-                romanizedTextFlow = kotlinx.coroutines.flow.MutableStateFlow(null)
-            )
-        }
+        shiftVideoLyrics(lyrics, songLyricsOffsetMs, keepTranslations = false)
+    }
+    val videoLyricsBaseBilingual = remember(lyrics, songLyricsOffsetMs) {
+        shiftVideoLyrics(lyrics, songLyricsOffsetMs, keepTranslations = true)
     }
 
     var livePlayerDurationSec by remember(mediaMetadata.id) {
@@ -295,6 +282,25 @@ fun LyricVideoCreationDialog(
     var waveSpeedPercent by rememberPreference(VideoLyricsWaveSpeedPercentKey, defaultValue = 100)
     var bratDarkBackground by rememberPreference(VideoLyricsBratDarkBgKey, defaultValue = false)
 
+    var bilingualLyrics by remember(videoLyricsBaseBilingual) {
+        mutableStateOf(videoLyricsBaseBilingual)
+    }
+    LaunchedEffect(cardStyle, videoLyricsBaseBilingual) {
+        if (cardStyle == VideoLyricsCardStyle.GOOGLE_TRANSLATE && !videoLyricsBaseBilingual.isNullOrEmpty()) {
+            val translated = withContext(Dispatchers.IO) {
+                LyricVideoShareUtils.ensureIndonesianTranslations(videoLyricsBaseBilingual)
+            }
+            if (translated != null) {
+                bilingualLyrics = translated
+            }
+        }
+    }
+    val activeLyricsForStyle = if (cardStyle == VideoLyricsCardStyle.GOOGLE_TRANSLATE) {
+        bilingualLyrics
+    } else {
+        videoLyricsOnly
+    }
+
     // Live canvas preview state (16:9 HD or 1:1 Square for BratLyrics)
     var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val caseBitmap = remember {
@@ -333,9 +339,9 @@ fun LyricVideoCreationDialog(
         coverBitmap = LyricVideoShareUtils.loadCoverBitmap(context, mediaMetadata.thumbnailUrl)
     }
 
-    val previewWidth = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) 960 else 1280
-    val previewHeight = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) 960 else 720
-    val previewRenderer = remember(caseBitmap, rainFlowerBitmap, appLogoBitmap, artistNames, previewWidth, previewHeight) {
+    val fontBundle = remember(context) { LyricVideoFontBundle.load(context) }
+    val (previewWidth, previewHeight) = videoStyleDimensions(cardStyle)
+    val previewRenderer = remember(caseBitmap, rainFlowerBitmap, appLogoBitmap, fontBundle, artistNames, previewWidth, previewHeight) {
         val handle = if (artistNames.startsWith("@")) artistNames else "@$artistNames"
         LyricVideoRenderer(
             width = previewWidth,
@@ -345,7 +351,11 @@ fun LyricVideoCreationDialog(
             brandText = "@BeatlesMusic",
             artistHandle = handle,
             rainFlowerBitmap = rainFlowerBitmap,
+            fontBundle = fontBundle,
         )
+    }
+    DisposableEffect(previewRenderer) {
+        onDispose { previewRenderer.release() }
     }
 
     LaunchedEffect(previewRenderer, coverBitmap) {
@@ -381,6 +391,7 @@ fun LyricVideoCreationDialog(
         val startMs = effectiveClipStartMs
         val durMs = effectiveClipDurationMs
         previewRenderer.clipStartTimeMs = startMs
+        previewRenderer.clipDurationMs = durMs
         // Debounce slider drag slightly before analyzing audio segment
         delay(220L)
         withContext(Dispatchers.Default) {
@@ -643,8 +654,12 @@ fun LyricVideoCreationDialog(
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(4.dp))
-                            val resEn = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) "1:1 Square HD" else "720p HD Resolution"
-                            val resId = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) "Resolusi 1:1 Persegi" else "Resolusi 720p HD"
+                            val (resEn, resId) = when (cardStyle) {
+                                VideoLyricsCardStyle.MINIMALIST_WHITE -> "1:1 Square HD" to "Resolusi 1:1 Persegi"
+                                VideoLyricsCardStyle.GOOGLE_TRANSLATE -> "9:16 Portrait HD" to "Resolusi 9:16 Potret"
+                                VideoLyricsCardStyle.MULTI_APP_KINETIC -> "Multi-Scene Kinetic" to "Resolusi Multi-Scene (832×576)"
+                                else -> "720p HD Resolution" to "Resolusi 720p HD"
+                            }
                             Text(
                                 text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
                                     "$resEn • ${(effectiveClipDurationMs / 1000f).roundToInt().coerceAtLeast(1)} sec",
@@ -1049,10 +1064,17 @@ fun LyricVideoCreationDialog(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             // Lightweight preview card (avoids concurrent canvas drawing while encoder runs)
+                            val (genW, genH) = videoStyleDimensions(cardStyle)
+                            val genAspect = genW.toFloat() / genH.toFloat()
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) 1f else 16f / 9f)
+                                    .then(
+                                        if (genAspect < 1f) {
+                                            Modifier.height(310.dp).aspectRatio(genAspect)
+                                        } else {
+                                            Modifier.fillMaxWidth().aspectRatio(genAspect)
+                                        }
+                                    )
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(Color(0xFF0B0E17))
                                     .border(
@@ -1125,12 +1147,16 @@ fun LyricVideoCreationDialog(
                                         VideoLyricsCardStyle.CYBER_ORBIT -> "Cyber Orbit HUD"
                                         VideoLyricsCardStyle.LIQUID_RAIN -> "Rain & Glass Wave"
                                         VideoLyricsCardStyle.MINIMALIST_WHITE -> "BratLyrics"
+                                        VideoLyricsCardStyle.GOOGLE_TRANSLATE -> "Google Translate 3D"
+                                        VideoLyricsCardStyle.MULTI_APP_KINETIC -> "Multi-App Kinetic"
                                     }
                                     val renderStyleSummary = when (cardStyle) {
                                         VideoLyricsCardStyle.LYRICS_CODE -> "LyricsCode Style • Dark IDE Neon"
                                         VideoLyricsCardStyle.CYBER_ORBIT -> "Cyber Orbit HUD • 3D Grid & RGB Glitch"
                                         VideoLyricsCardStyle.LIQUID_RAIN -> "Rain & Glass Wave • Foto Bunga & Efek Air"
                                         VideoLyricsCardStyle.MINIMALIST_WHITE -> "BratLyrics 1:1 • ${if (bratDarkBackground) "Latar Hitam" else "Latar Putih"}"
+                                        VideoLyricsCardStyle.GOOGLE_TRANSLATE -> "Google Translate 3D • 9:16 Terjemahan"
+                                        VideoLyricsCardStyle.MULTI_APP_KINETIC -> "Multi-App Kinetic • 6 Adegan OS"
                                         else -> "$effectLabel • $cardLabel"
                                     }
                                     Text(
@@ -1187,10 +1213,15 @@ fun LyricVideoCreationDialog(
                             Spacer(Modifier.height(12.dp))
 
                             Text(
-                                text = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) {
-                                    "Merender video BratLyrics 1:1 (960×960) secara lokal di perangkat Anda. Mohon tunggu sebentar..."
-                                } else {
-                                    "Merender video 720p HD secara lokal di perangkat Anda. Mohon tunggu sebentar..."
+                                text = when (cardStyle) {
+                                    VideoLyricsCardStyle.MINIMALIST_WHITE ->
+                                        "Merender video BratLyrics 1:1 (960×960) secara lokal di perangkat Anda. Mohon tunggu sebentar..."
+                                    VideoLyricsCardStyle.GOOGLE_TRANSLATE ->
+                                        "Merender video Google Translate 3D 9:16 (720×1280) secara lokal di perangkat Anda. Mohon tunggu sebentar..."
+                                    VideoLyricsCardStyle.MULTI_APP_KINETIC ->
+                                        "Merender video Multi-App Kinetic 6 adegan (832×576) secara lokal di perangkat Anda. Mohon tunggu sebentar..."
+                                    else ->
+                                        "Merender video 720p HD secara lokal di perangkat Anda. Mohon tunggu sebentar..."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1207,7 +1238,7 @@ fun LyricVideoCreationDialog(
                                 .padding(horizontal = 18.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            // 1. Live Interactive Canvas Preview (16:9 HD or 1:1 BratLyrics)
+                            // 1. Live Interactive Canvas Preview (16:9 HD, 1:1 Brat, 9:16 Translate, or Multi-App)
                             LyricVideoLivePreview(
                                 renderer = previewRenderer,
                                 cardStyle = cardStyle,
@@ -1220,10 +1251,11 @@ fun LyricVideoCreationDialog(
                                 waveAmplitudeScale = waveAmplitudePercent / 100f,
                                 waveSpeedScale = waveSpeedPercent / 100f,
                                 clipStartMs = effectiveClipStartMs,
+                                clipDurationMs = effectiveClipDurationMs,
                                 previewTimeMs = previewClockMs,
                                 previewAmplitudes = previewAmplitudes,
                                 isPlaying = isAudioPreviewPlaying,
-                                lyrics = videoLyricsOnly,
+                                lyrics = activeLyricsForStyle,
                                 songTitle = mediaMetadata.title,
                                 songArtist = artistNames,
                                 onTogglePlay = {
@@ -1865,6 +1897,246 @@ fun LyricVideoCreationDialog(
                                     }
                                 }
 
+                                // Pilihan Style Baru 3 (Kit): Google Translate 3D (9:16 Portrait)
+                                val isGoogleTranslateSelected = cardStyle == VideoLyricsCardStyle.GOOGLE_TRANSLATE
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .testTag("style_google_translate_card")
+                                        .clickable {
+                                            cardStyle = VideoLyricsCardStyle.GOOGLE_TRANSLATE
+                                            scope.launch {
+                                                context.dataStore.edit {
+                                                    it[VideoLyricsCardStyleKey] = VideoLyricsCardStyle.GOOGLE_TRANSLATE.name
+                                                }
+                                            }
+                                        },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isGoogleTranslateSelected) {
+                                        Color(0xFF0A1432)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isGoogleTranslateSelected) 1.6.dp else 1.dp,
+                                        color = if (isGoogleTranslateSelected) {
+                                            Color(0xFF4285F4)
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        }
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (isGoogleTranslateSelected) {
+                                                        Color(0xFF1A73E8)
+                                                    } else {
+                                                        Color(0xFF132248)
+                                                    }
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.translate),
+                                                contentDescription = "Google Translate 3D",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Google Translate 3D",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isGoogleTranslateSelected) {
+                                                        Color.White
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = Color(0xFF4285F4).copy(alpha = 0.25f)
+                                                ) {
+                                                    Text(
+                                                        text = "NEW",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFF93C5FD),
+                                                        fontSize = 9.sp,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "Kartu Browser 3D • Sorot Ketik • Terjemahan Otomatis",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isGoogleTranslateSelected) {
+                                                    Color(0xFFBFDBFE)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFF060E24),
+                                            border = BorderStroke(
+                                                0.8.dp,
+                                                Color(0xFF4285F4).copy(alpha = 0.55f)
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "9:16",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF93C5FD),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Pilihan Style Baru 4 (Kit 35s): Multi-App Kinetic 6-Scene
+                                val isMultiAppSelected = cardStyle == VideoLyricsCardStyle.MULTI_APP_KINETIC
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .testTag("style_multi_app_card")
+                                        .clickable {
+                                            cardStyle = VideoLyricsCardStyle.MULTI_APP_KINETIC
+                                            scope.launch {
+                                                context.dataStore.edit {
+                                                    it[VideoLyricsCardStyleKey] = VideoLyricsCardStyle.MULTI_APP_KINETIC.name
+                                                }
+                                            }
+                                        },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isMultiAppSelected) {
+                                        Color(0xFF1F0910)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isMultiAppSelected) 1.6.dp else 1.dp,
+                                        color = if (isMultiAppSelected) {
+                                            Color(0xFFFB7185)
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                        }
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (isMultiAppSelected) {
+                                                        Color(0xFFE11D48)
+                                                    } else {
+                                                        Color(0xFF2B1219)
+                                                    }
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.movie),
+                                                contentDescription = "Multi-App Kinetic",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Multi-App Kinetic",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isMultiAppSelected) {
+                                                        Color.White
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = Color(0xFFFB7185).copy(alpha = 0.24f)
+                                                ) {
+                                                    Text(
+                                                        text = "NEW",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color(0xFFFDA4AF),
+                                                        fontSize = 9.sp,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "Notes • Chat • Apple Music • Notebook • YouTube • Outro",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isMultiAppSelected) {
+                                                    Color(0xFFFECDD3)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFF14060B),
+                                            border = BorderStroke(
+                                                0.8.dp,
+                                                Color(0xFFFB7185).copy(alpha = 0.50f)
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "6 SCENE",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFFDA4AF),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
                                 Spacer(Modifier.height(2.dp))
 
                                 if (cardStyle == VideoLyricsCardStyle.NORMAL ||
@@ -2055,7 +2327,9 @@ fun LyricVideoCreationDialog(
                                 }
 
                                 if (cardStyle != VideoLyricsCardStyle.MINIMALIST_WHITE &&
-                                    cardStyle != VideoLyricsCardStyle.LIQUID_RAIN
+                                    cardStyle != VideoLyricsCardStyle.LIQUID_RAIN &&
+                                    cardStyle != VideoLyricsCardStyle.GOOGLE_TRANSLATE &&
+                                    cardStyle != VideoLyricsCardStyle.MULTI_APP_KINETIC
                                 ) {
                                 // Tombol Tuas 2: Efek Salju / Tanpa Salju
                                 Surface(
@@ -2533,6 +2807,11 @@ fun LyricVideoCreationDialog(
                                     val currentWaveSpeedPercent = waveSpeedPercent
                                     val currentBratDarkBg = bratDarkBackground
                                     val currentAudioStyle = activeAudioStyle
+                                    val lyricsForExport = if (currentCardStyle == VideoLyricsCardStyle.GOOGLE_TRANSLATE) {
+                                        bilingualLyrics
+                                    } else {
+                                        videoLyricsOnly
+                                    }
                                     scope.launch {
                                         try {
                                             context.dataStore.edit { prefs ->
@@ -2551,7 +2830,7 @@ fun LyricVideoCreationDialog(
                                                 LyricVideoShareUtils.generateLyricVideo(
                                                     context = context,
                                                     mediaMetadata = mediaMetadata,
-                                                    lyrics = videoLyricsOnly,
+                                                    lyrics = lyricsForExport,
                                                     startTimeMs = startPosMs,
                                                     durationMs = durationMs,
                                                     cardStyle = currentCardStyle,
@@ -2621,6 +2900,42 @@ fun LyricVideoCreationDialog(
     }
 }
 
+private fun shiftVideoLyrics(
+    lyrics: List<LyricsEntry>?,
+    offsetMs: Long,
+    keepTranslations: Boolean,
+): List<LyricsEntry>? {
+    return lyrics?.map { entry ->
+        val primaryLine = entry.text.lineSequence().firstOrNull()?.trim() ?: entry.text
+        val shiftedTime = (entry.time - offsetMs).coerceAtLeast(0L)
+        val offsetSec = offsetMs / 1000.0
+        val shiftedWords = entry.words?.map { w ->
+            w.copy(
+                startTime = (w.startTime - offsetSec).coerceAtLeast(0.0),
+                endTime = (w.endTime - offsetSec).coerceAtLeast(0.05)
+            )
+        }
+        entry.copy(
+            time = shiftedTime,
+            text = primaryLine,
+            words = shiftedWords,
+            translatedTextFlow = kotlinx.coroutines.flow.MutableStateFlow(
+                if (keepTranslations) entry.translatedTextFlow.value else null
+            ),
+            romanizedTextFlow = kotlinx.coroutines.flow.MutableStateFlow(
+                if (keepTranslations) entry.romanizedTextFlow.value else null
+            )
+        )
+    }
+}
+
+private fun videoStyleDimensions(style: VideoLyricsCardStyle): Pair<Int, Int> = when (style) {
+    VideoLyricsCardStyle.MINIMALIST_WHITE -> 960 to 960
+    VideoLyricsCardStyle.GOOGLE_TRANSLATE -> 720 to 1280
+    VideoLyricsCardStyle.MULTI_APP_KINETIC -> 832 to 576
+    else -> 1280 to 720
+}
+
 @Composable
 private fun LyricVideoLivePreview(
     renderer: LyricVideoRenderer,
@@ -2634,6 +2949,7 @@ private fun LyricVideoLivePreview(
     waveAmplitudeScale: Float,
     waveSpeedScale: Float,
     clipStartMs: Long,
+    clipDurationMs: Long,
     previewTimeMs: Long,
     previewAmplitudes: FloatArray?,
     isPlaying: Boolean,
@@ -2642,30 +2958,45 @@ private fun LyricVideoLivePreview(
     songArtist: String,
     onTogglePlay: (() -> Unit)?
 ) {
+    val (dimW, dimH) = videoStyleDimensions(cardStyle)
+    val previewAspect = dimW.toFloat() / dimH.toFloat()
+    val isPortrait = previewAspect < 1f
+    val previewStageBg = when (cardStyle) {
+        VideoLyricsCardStyle.MINIMALIST_WHITE -> if (bratDarkBackground) Color.Black else Color.White
+        VideoLyricsCardStyle.GOOGLE_TRANSLATE -> Color(0xFF070C1E)
+        else -> Color.Black
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) 1f else 16f / 9f)
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) {
-                    if (bratDarkBackground) Color.Black else Color.White
-                } else {
-                    Color.Black
-                }
+            .then(
+                if (isPortrait) Modifier.height(330.dp) else Modifier.aspectRatio(previewAspect)
             )
+            .clip(RoundedCornerShape(16.dp))
+            .background(previewStageBg)
             .border(
                 width = 1.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                 shape = RoundedCornerShape(16.dp)
-            )
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(
+            modifier = if (isPortrait) {
+                Modifier
+                    .height(330.dp)
+                    .aspectRatio(previewAspect)
+            } else {
+                Modifier.fillMaxSize()
+            }
+        ) {
             renderer.cardStyle = cardStyle
             renderer.bratDarkBackground = bratDarkBackground
             renderer.effectStyle = effectStyle
             renderer.floatAnimation = floatAnimation
             renderer.clipStartTimeMs = clipStartMs
+            renderer.clipDurationMs = clipDurationMs
             renderer.hideInactiveLyrics = hideInactiveLyrics
             renderer.showUpcomingLyrics = !hideInactiveLyrics
             renderer.jedagJedugEnabled = jedagJedugEnabled
@@ -2733,7 +3064,12 @@ private fun LyricVideoLivePreview(
                         .background(if (isPlaying) Color(0xFF22C55E) else MaterialTheme.colorScheme.primary)
                 )
                 Spacer(Modifier.width(6.dp))
-                val badgeAspect = if (cardStyle == VideoLyricsCardStyle.MINIMALIST_WHITE) "1:1" else "16:9 HD"
+                val badgeAspect = when (cardStyle) {
+                    VideoLyricsCardStyle.MINIMALIST_WHITE -> "1:1"
+                    VideoLyricsCardStyle.GOOGLE_TRANSLATE -> "9:16"
+                    VideoLyricsCardStyle.MULTI_APP_KINETIC -> "MULTI"
+                    else -> "16:9 HD"
+                }
                 Text(
                     text = if (isPlaying) "PRATINJAU AKTIF" else "PRATINJAU $badgeAspect",
                     color = Color.White,

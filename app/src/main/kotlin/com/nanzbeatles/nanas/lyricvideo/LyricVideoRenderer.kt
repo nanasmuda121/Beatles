@@ -71,7 +71,9 @@ class LyricVideoRenderer(
     var waveAmplitudeScale: Float = 1.0f,
     var waveSpeedScale: Float = 1.0f,
     private val rainFlowerBitmap: Bitmap? = null,
-    var bratDarkBackground: Boolean = false
+    var bratDarkBackground: Boolean = false,
+    var clipDurationMs: Long = 30_000L,
+    private val fontBundle: LyricVideoFontBundle = LyricVideoFontBundle.fallback()
 ) {
 
     var lyricsScale: Float = lyricsScale
@@ -98,6 +100,8 @@ class LyricVideoRenderer(
     private val cyberOrbitRenderer by lazy { CyberOrbitStyleRenderer(width, height, appLogoBitmap) }
     private var liquidRainRenderer: LiquidRainStyleRenderer? = null
     private var minimalistWhiteRenderer: MinimalistWhiteStyleRenderer? = null
+    private var googleTranslateRenderer: GoogleTranslateStyleRenderer? = null
+    private var multiAppRenderer: MultiAppStyleRenderer? = null
 
     // Paints
     private val bgPaint = Paint().apply {
@@ -518,6 +522,14 @@ class LyricVideoRenderer(
             liquidRainRenderer = null
         } catch (_: Exception) {}
         minimalistWhiteRenderer = null
+        try {
+            googleTranslateRenderer?.release()
+            googleTranslateRenderer = null
+        } catch (_: Exception) {}
+        try {
+            multiAppRenderer?.release()
+            multiAppRenderer = null
+        } catch (_: Exception) {}
     }
 
     private data class FloatDepthOrb(
@@ -1120,6 +1132,56 @@ class LyricVideoRenderer(
                 songTitle = songTitle,
                 songArtist = songArtist,
                 isDarkBackground = bratDarkBackground,
+            )
+            canvas.restoreToCount(frameSaveCount)
+            return
+        }
+
+        // Dedicated full-frame renderer for Google Translate 3D (9:16 kit with interactive card & FFT bars)
+        if (cardStyle == VideoLyricsCardStyle.GOOGLE_TRANSLATE) {
+            val effectiveClipStartMs = if (clipStartTimeMs >= 0L) clipStartTimeMs else detectedFirstFrameMs.coerceAtLeast(0L)
+            val renderer = googleTranslateRenderer ?: GoogleTranslateStyleRenderer(
+                width = width,
+                height = height,
+                appLogoBitmap = appLogoBitmap,
+                fonts = fontBundle,
+            ).also { googleTranslateRenderer = it }
+            renderer.renderFrame(
+                canvas = canvas,
+                currentTimeMs = currentTimeMs,
+                clipStartTimeMs = effectiveClipStartMs,
+                clipDurationMs = clipDurationMs.coerceAtLeast(1000L),
+                amplitude = amplitude,
+                coverBitmap = cachedSourceCover,
+                lyrics = lyrics,
+                songTitle = songTitle,
+                songArtist = songArtist,
+                jedagJedugEnabled = jedagJedugEnabled,
+            )
+            canvas.restoreToCount(frameSaveCount)
+            return
+        }
+
+        // Dedicated full-frame renderer for Multi-App Kinetic (6-scene storyboard ported to native Canvas)
+        if (cardStyle == VideoLyricsCardStyle.MULTI_APP_KINETIC) {
+            val effectiveClipStartMs = if (clipStartTimeMs >= 0L) clipStartTimeMs else detectedFirstFrameMs.coerceAtLeast(0L)
+            val renderer = multiAppRenderer ?: MultiAppStyleRenderer(
+                width = width,
+                height = height,
+                appLogoBitmap = appLogoBitmap,
+                fonts = fontBundle,
+            ).also { multiAppRenderer = it }
+            renderer.renderFrame(
+                canvas = canvas,
+                currentTimeMs = currentTimeMs,
+                clipStartTimeMs = effectiveClipStartMs,
+                clipDurationMs = clipDurationMs.coerceAtLeast(1000L),
+                amplitude = amplitude,
+                coverBitmap = cachedSourceCover,
+                lyrics = lyrics,
+                songTitle = songTitle,
+                songArtist = songArtist,
+                jedagJedugEnabled = jedagJedugEnabled,
             )
             canvas.restoreToCount(frameSaveCount)
             return
