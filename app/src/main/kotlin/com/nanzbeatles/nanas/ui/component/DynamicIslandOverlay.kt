@@ -78,6 +78,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -1615,6 +1616,41 @@ fun DynamicIslandWaveform(
  * - Live interactive preview of the Dynamic Island
  * - Accent Color & Background Color customization + Dynamic Album Art color sync + Border Glow
  */
+@Immutable
+private data class DynamicIslandSettingsUiState(
+    val enabled: Boolean,
+    val onEnabledChange: (Boolean) -> Unit,
+    val autoEnableOnStart: Boolean,
+    val onAutoEnableOnStartChange: (Boolean) -> Unit,
+    val isDismissed: Boolean,
+    val onDismissedChange: (Boolean) -> Unit,
+    val mode: DynamicIslandMode,
+    val onModeChange: (DynamicIslandMode) -> Unit,
+    val islandTheme: DynamicIslandTheme,
+    val onIslandThemeChange: (DynamicIslandTheme) -> Unit,
+    val accentColorInt: Int,
+    val onAccentColorChange: (Int) -> Unit,
+    val useDynamicAccent: Boolean,
+    val onUseDynamicAccentChange: (Boolean) -> Unit,
+    val bgColorInt: Int,
+    val onBgColorChange: (Int) -> Unit,
+    val useDynamicBg: Boolean,
+    val onUseDynamicBgChange: (Boolean) -> Unit,
+    val borderGlow: Boolean,
+    val onBorderGlowChange: (Boolean) -> Unit,
+    val blurRadius: Int,
+    val onBlurRadiusChange: (Int) -> Unit,
+    val permissionConfirmed: Boolean,
+    val onPermissionConfirmedChange: (Boolean) -> Unit,
+    val canDrawOverlays: Boolean,
+    val hasNotificationPermission: Boolean,
+    val isMusicPlayingNow: Boolean,
+    val previewAccent: Color,
+    val previewBg: Color,
+    val launchOverlaySettings: () -> Unit,
+    val launchNotifPermission: () -> Unit,
+)
+
 @Composable
 fun DynamicIslandSettingsDialog(
     onDismiss: () -> Unit,
@@ -1787,1179 +1823,272 @@ fun DynamicIslandSettingsDialog(
     val previewAccent = Color(accentColorInt)
     val previewBg = Color(bgColorInt)
 
-    if (showPermissionPromptDialog) {
-        Dialog(
-            onDismissRequest = { showPermissionPromptDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            val permDialogShape = RoundedCornerShape(28.dp)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .widthIn(max = 400.dp)
-                    .clip(permDialogShape)
-                    .frostedGlassSurface(
-                        shape = permDialogShape,
-                        isHighlighted = true,
-                        baseTint = Color(0xFF0A1120).copy(alpha = 0.44f)
-                    )
-            ) {
-                // Translucent Liquid Glass backdrop (smooth gradient needs no expensive GPU blur pass)
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clip(permDialogShape)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.22f),
-                                    previewAccent.copy(alpha = 0.16f),
-                                    Color(0xFF38BDF8).copy(alpha = 0.12f),
-                                    Color.White.copy(alpha = 0.08f)
-                                )
-                            )
-                        )
-                )
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                previewAccent.copy(alpha = 0.34f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.18f, size.height * 0.15f),
-                            radius = size.width * 0.62f
-                        ),
-                        center = Offset(size.width * 0.18f, size.height * 0.15f),
-                        radius = size.width * 0.62f
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFF38BDF8).copy(alpha = 0.26f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.85f, size.height * 0.82f),
-                            radius = size.width * 0.56f
-                        ),
-                        center = Offset(size.width * 0.85f, size.height * 0.82f),
-                        radius = size.width * 0.56f
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(22.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .liquidGlassPill(
-                                    shape = CircleShape,
-                                    isSelected = true,
-                                    accentColor = Color(0xFF1DB954)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.notification),
-                                contentDescription = null,
-                                tint = Color(0xFF1DB954),
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Permissions", "Izin Dynamic Island"),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Appears inside & outside the app", "Muncul di dalam & di luar aplikasi"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.72f)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                            "To let Dynamic Island display smoothly both inside and outside the app, please check these permissions:",
-                            "Agar Dynamic Island dapat tampil dengan optimal baik di dalam maupun di luar aplikasi, periksa izin berikut:"
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.9f)
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // 1. Overlay Permission Card (Outside App)
-                    val permCardShape = RoundedCornerShape(16.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(permCardShape)
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .frostedGlassSurface(
-                                shape = permCardShape,
-                                isHighlighted = canDrawOverlays,
-                                baseTint = if (canDrawOverlays) Color(0xFF1DB954).copy(alpha = 0.12f) else Color(0xFFF59E0B).copy(alpha = 0.12f)
-                            )
-                            .padding(12.dp)
-                    ) {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    painter = painterResource(if (canDrawOverlays) R.drawable.check else R.drawable.info),
-                                    contentDescription = null,
-                                    tint = if (canDrawOverlays) Color(0xFF1DB954) else Color(0xFFF59E0B),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Display Over Other Apps", "Tampilkan di Atas Aplikasi Lain"),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Required so the Dynamic Island capsule stays floating when you go to Home or open other apps.",
-                                    "Diperlukan agar kapsul Dynamic Island tetap melayang di layar saat kamu membuka Home atau aplikasi lain."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.72f)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // 2. Notification & Media Session Card
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(permCardShape)
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .frostedGlassSurface(
-                                shape = permCardShape,
-                                isHighlighted = true,
-                                baseTint = Color(0xFF1DB954).copy(alpha = 0.1f)
-                            )
-                            .padding(12.dp)
-                    ) {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    painter = painterResource(R.drawable.check),
-                                    contentDescription = null,
-                                    tint = Color(0xFF1DB954),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active Notification & Media Session", "Notifikasi & Sesi Media Aktif"),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Keeps music playback, album art, and track duration synced in real time.",
-                                    "Menjaga sinkronisasi pemutaran musik, sampul album, dan durasi lagu secara real-time."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.72f)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                showPermissionPromptDialog = false
-                                onPermissionConfirmedChange(true)
-                                onDismissedChange(false)
-                                if (pendingManualActivation || isMusicPlayingNow) {
-                                    onEnabledChange(true)
-                                }
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
-                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else if (!canDrawOverlays) {
-                                    launchOverlaySettings()
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .frostedGlassSurface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    isHighlighted = true,
-                                    baseTint = Color(0xFF1DB954).copy(alpha = 0.35f)
-                                ),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF1DB954).copy(alpha = 0.85f),
-                                contentColor = Color.Black
-                            )
-                        ) {
-                            Text(
-                                text = if (!canDrawOverlays) {
-                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Grant Overlay Permission", "Berikan Izin Overlay")
-                                } else {
-                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Allow & Enable", "Izinkan & Aktifkan")
-                                },
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        TextButton(
-                            onClick = {
-                                showPermissionPromptDialog = false
-                                onPermissionConfirmedChange(true)
-                                onDismissedChange(false)
-                                if (pendingManualActivation || isMusicPlayingNow) {
-                                    onEnabledChange(true)
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                                .liquidGlassPill(
-                                    shape = RoundedCornerShape(14.dp),
-                                    isSelected = false
-                                ),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Enable Inside App Only", "Aktifkan di Dalam Aplikasi Saja"),
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.9f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+    val settingsState = DynamicIslandSettingsUiState(
+        enabled = enabled,
+        onEnabledChange = onEnabledChange,
+        autoEnableOnStart = autoEnableOnStart,
+        onAutoEnableOnStartChange = onAutoEnableOnStartChange,
+        isDismissed = isDismissed,
+        onDismissedChange = onDismissedChange,
+        mode = mode,
+        onModeChange = onModeChange,
+        islandTheme = islandTheme,
+        onIslandThemeChange = onIslandThemeChange,
+        accentColorInt = accentColorInt,
+        onAccentColorChange = onAccentColorChange,
+        useDynamicAccent = useDynamicAccent,
+        onUseDynamicAccentChange = onUseDynamicAccentChange,
+        bgColorInt = bgColorInt,
+        onBgColorChange = onBgColorChange,
+        useDynamicBg = useDynamicBg,
+        onUseDynamicBgChange = onUseDynamicBgChange,
+        borderGlow = borderGlow,
+        onBorderGlowChange = onBorderGlowChange,
+        blurRadius = blurRadius,
+        onBlurRadiusChange = onBlurRadiusChange,
+        permissionConfirmed = permissionConfirmed,
+        onPermissionConfirmedChange = onPermissionConfirmedChange,
+        canDrawOverlays = canDrawOverlays,
+        hasNotificationPermission = hasNotificationPermission,
+        isMusicPlayingNow = isMusicPlayingNow,
+        previewAccent = previewAccent,
+        previewBg = previewBg,
+        launchOverlaySettings = launchOverlaySettings,
+        launchNotifPermission = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-        }
+        },
+    )
+
+    if (showPermissionPromptDialog) {
+        DynamicIslandPermissionPromptDialog(
+            state = settingsState,
+            pendingManualActivation = pendingManualActivation,
+            onDismiss = { showPermissionPromptDialog = false },
+        )
     }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        val mainDialogShape = RoundedCornerShape(30.dp)
+        DynamicIslandSettingsMainSheet(
+            state = settingsState,
+            onDismiss = onDismiss,
+            onOpenPermissionPrompt = { manual ->
+                if (manual != null) {
+                    pendingManualActivation = manual
+                }
+                showPermissionPromptDialog = true
+            },
+        )
+    }
+}
+
+@Composable
+private fun DynamicIslandPermissionPromptDialog(
+    state: DynamicIslandSettingsUiState,
+    pendingManualActivation: Boolean,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        val permDialogShape = RoundedCornerShape(28.dp)
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 440.dp)
-                .padding(vertical = 18.dp)
-                .clip(mainDialogShape)
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 400.dp)
+                .clip(permDialogShape)
                 .frostedGlassSurface(
-                    shape = mainDialogShape,
+                    shape = permDialogShape,
                     isHighlighted = true,
-                    baseTint = Color(0xFF0A1222).copy(alpha = 0.38f)
+                    baseTint = Color(0xFF0A1120).copy(alpha = 0.44f)
                 )
         ) {
-            // Frosted 3D Liquid Glass translucent backdrop layer (smooth gradient, zero RenderEffect blur pass)
+            // Translucent Liquid Glass backdrop (smooth gradient needs no expensive GPU blur pass)
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(mainDialogShape)
+                    .clip(permDialogShape)
                     .background(
                         Brush.linearGradient(
                             colors = listOf(
                                 Color.White.copy(alpha = 0.22f),
-                                previewAccent.copy(alpha = 0.16f),
+                                state.previewAccent.copy(alpha = 0.16f),
                                 Color(0xFF38BDF8).copy(alpha = 0.12f),
                                 Color.White.copy(alpha = 0.08f)
                             )
                         )
                     )
             )
-
-            // Refractive Liquid Glass ambient glow orbs behind the dialog content
             Canvas(modifier = Modifier.matchParentSize()) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            previewAccent.copy(alpha = 0.34f),
+                            state.previewAccent.copy(alpha = 0.34f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.15f, size.height * 0.1f),
-                        radius = size.width * 0.7f
+                        center = Offset(size.width * 0.18f, size.height * 0.15f),
+                        radius = size.width * 0.62f
                     ),
-                    center = Offset(size.width * 0.15f, size.height * 0.1f),
-                    radius = size.width * 0.7f
+                    center = Offset(size.width * 0.18f, size.height * 0.15f),
+                    radius = size.width * 0.62f
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFF38BDF8).copy(alpha = 0.24f),
-                            Color(0xFF6366F1).copy(alpha = 0.14f),
+                            Color(0xFF38BDF8).copy(alpha = 0.26f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.88f, size.height * 0.45f),
-                        radius = size.width * 0.65f
+                        center = Offset(size.width * 0.85f, size.height * 0.82f),
+                        radius = size.width * 0.56f
                     ),
-                    center = Offset(size.width * 0.88f, size.height * 0.45f),
-                    radius = size.width * 0.65f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            previewAccent.copy(alpha = 0.24f),
-                            Color.White.copy(alpha = 0.08f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.25f, size.height * 0.88f),
-                        radius = size.width * 0.6f
-                    ),
-                    center = Offset(size.width * 0.25f, size.height * 0.88f),
-                    radius = size.width * 0.6f
+                    center = Offset(size.width * 0.85f, size.height * 0.82f),
+                    radius = size.width * 0.56f
                 )
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
+                    .padding(22.dp)
             ) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Settings", "Pengaturan Dynamic Island"),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Interactive music capsule • Liquid Glass 3D", "Kapsul musik interaktif • Liquid Glass 3D"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.82f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
+                            .size(44.dp)
                             .liquidGlassPill(
                                 shape = CircleShape,
                                 isSelected = true,
-                                accentColor = previewAccent
-                            )
-                            .clickable(onClick = onDismiss),
+                                accentColor = Color(0xFF1DB954)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.close),
-                            contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"),
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                            painter = painterResource(R.drawable.notification),
+                            contentDescription = null,
+                            tint = Color(0xFF1DB954),
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Live Interactive Preview Box (Liquid Glass stage)
-                val previewStageShape = RoundedCornerShape(22.dp)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(previewStageShape)
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.16f),
-                                    previewAccent.copy(alpha = 0.18f),
-                                    Color(0xFF38BDF8).copy(alpha = 0.12f)
-                                )
-                            )
-                        )
-                        .frostedGlassSurface(
-                            shape = previewStageShape,
-                            isHighlighted = true,
-                            baseTint = Color.White.copy(alpha = 0.10f)
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 18.dp, horizontal = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        val previewModeLabel = when (mode) {
-                            DynamicIslandMode.BOLA -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("ORB MODE", "MODE BOLA")
-                            DynamicIslandMode.KECIL -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("COMPACT MODE", "MODE KECIL")
-                            DynamicIslandMode.SEDANG -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("MEDIUM MODE", "MODE SEDANG")
-                        }
-                        val previewThemeLabel = when (islandTheme) {
-                            DynamicIslandTheme.NORMAL -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("NORMAL THEME", "TEMA NORMAL")
-                            DynamicIslandTheme.LIQUID_GLASS -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("LIQUID GLASS THEME", "TEMA LIQUID GLASS")
-                        }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "LIVE PREVIEW • $previewModeLabel • $previewThemeLabel",
-                                "PRATINJAU LANGSUNG • $previewModeLabel • $previewThemeLabel"
-                            ),
-                            fontSize = 10.sp,
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Permissions", "Izin Dynamic Island"),
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White.copy(alpha = 0.8f),
-                            letterSpacing = 0.8.sp,
+                            color = Color.White,
                             maxLines = 1,
-                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Render the selected mode & theme inside the preview container
-                        val previewShape = RoundedCornerShape(
-                            if (mode == DynamicIslandMode.SEDANG) 26.dp else 50.dp
+                        Text(
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Appears inside & outside the app", "Muncul di dalam & di luar aplikasi"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.72f)
                         )
-                        val isPreviewGlass = islandTheme == DynamicIslandTheme.LIQUID_GLASS
-                        Surface(
-                            shape = previewShape,
-                            color = if (isPreviewGlass) previewBg.copy(alpha = 0.45f) else previewBg,
-                            shadowElevation = 10.dp,
-                            modifier = Modifier
-                                .pointerInput(mode) {
-                                    var dragSum = 0f
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { dragSum = 0f },
-                                        onHorizontalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            dragSum += dragAmount
-                                        },
-                                        onDragEnd = {
-                                            if (dragSum < -30f && mode != DynamicIslandMode.BOLA) {
-                                                onModeChange(DynamicIslandMode.BOLA)
-                                            } else if (dragSum > 30f && mode == DynamicIslandMode.BOLA) {
-                                                onModeChange(DynamicIslandMode.KECIL)
-                                            }
-                                        }
-                                    )
-                                }
-                                .then(
-                                    if (isPreviewGlass) {
-                                        Modifier
-                                            .background(
-                                                Brush.linearGradient(
-                                                    colors = listOf(
-                                                        Color.White.copy(alpha = 0.25f),
-                                                        previewAccent.copy(alpha = 0.22f),
-                                                        Color.White.copy(alpha = 0.08f)
-                                                    )
-                                                ),
-                                                shape = previewShape
-                                            )
-                                            .border(
-                                                width = 1.5.dp,
-                                                brush = Brush.linearGradient(
-                                                    colors = listOf(
-                                                        Color.White.copy(alpha = 0.85f),
-                                                        previewAccent.copy(alpha = 0.75f),
-                                                        Color.White.copy(alpha = 0.25f)
-                                                    )
-                                                ),
-                                                shape = previewShape
-                                            )
-                                    } else if (borderGlow) {
-                                        Modifier.border(
-                                            1.2.dp,
-                                            previewAccent.copy(alpha = 0.72f),
-                                            previewShape
-                                        )
-                                    } else {
-                                        Modifier.border(
-                                            0.85.dp,
-                                            Color.White.copy(alpha = 0.22f),
-                                            previewShape
-                                        )
-                                    }
-                                )
-                        ) {
-                            if (mode == DynamicIslandMode.BOLA) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onModeChange(DynamicIslandMode.KECIL) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val strokePx = 2.6.dp.toPx()
-                                        val inset = strokePx / 2f + 1.dp.toPx()
-                                        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-                                        drawArc(
-                                            color = Color.White.copy(alpha = 0.22f),
-                                            startAngle = 0f,
-                                            sweepAngle = 360f,
-                                            useCenter = false,
-                                            topLeft = Offset(inset, inset),
-                                            size = arcSize,
-                                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                                        )
-                                        drawArc(
-                                            color = previewAccent,
-                                            startAngle = -90f,
-                                            sweepAngle = 210f,
-                                            useCenter = false,
-                                            topLeft = Offset(inset, inset),
-                                            size = arcSize,
-                                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(5.5.dp)
-                                            .clip(CircleShape)
-                                            .background(previewAccent.copy(alpha = 0.28f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        DynamicIslandWaveform(
-                                            isPlaying = true,
-                                            accentColor = previewAccent,
-                                            barCount = 3,
-                                            modifier = Modifier.size(width = 15.dp, height = 13.dp)
-                                        )
-                                    }
-                                }
-                            } else if (mode == DynamicIslandMode.KECIL) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(230.dp)
-                                        .height(44.dp)
-                                        .clickable { onModeChange(DynamicIslandMode.SEDANG) }
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(start = 10.dp, end = 7.dp, top = 4.dp, bottom = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(previewAccent.copy(alpha = 0.28f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.music_note),
-                                                contentDescription = null,
-                                                tint = previewAccent,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                        Text(
-                                            text = "Passionfruit • Drake",
-                                            color = Color(0xFFFFFFFF),
-                                            style = TextStyle(
-                                                fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFFFFFFFF)
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            DynamicIslandWaveform(
-                                                isPlaying = true,
-                                                accentColor = previewAccent,
-                                                barCount = 5,
-                                                modifier = Modifier.size(width = 18.dp, height = 15.dp)
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(20.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color.White.copy(alpha = 0.22f)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.close),
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(11.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    // Bottom progress line (garis progres musik)
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 3.dp)
-                                            .height(2.8.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(Color.White.copy(alpha = 0.24f))
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(0.56f)
-                                                .fillMaxHeight()
-                                                .clip(RoundedCornerShape(50))
-                                                .background(previewAccent)
-                                        )
-                                    }
-                                }
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onModeChange(DynamicIslandMode.KECIL) }
-                                        .padding(14.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(previewAccent.copy(alpha = 0.28f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.music_note),
-                                                contentDescription = null,
-                                                tint = previewAccent,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Passionfruit",
-                                                color = Color(0xFFFFFFFF),
-                                                style = TextStyle(
-                                                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
-                                                    fontSize = 15.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFFFFFFFF)
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "Drake",
-                                                color = Color(0xFFF2F2F7),
-                                                style = TextStyle(
-                                                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = Color(0xFFF2F2F7)
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        DynamicIslandWaveform(
-                                            isPlaying = true,
-                                            accentColor = previewAccent,
-                                            barCount = 5,
-                                            modifier = Modifier.size(width = 20.dp, height = 16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.16f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.palette),
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.22f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.close),
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(10.dp))
-
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = "1:10",
-                                            color = Color(0xFFF2F2F7),
-                                            style = TextStyle(
-                                                fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color(0xFFF2F2F7)
-                                            )
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(4.5.dp)
-                                                .clip(RoundedCornerShape(50))
-                                                .background(Color.White.copy(alpha = 0.28f))
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth(0.38f)
-                                                    .fillMaxHeight()
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(previewAccent)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "-2:10",
-                                            color = Color(0xFFF2F2F7),
-                                            style = TextStyle(
-                                                fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color(0xFFF2F2F7)
-                                            )
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(10.dp))
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.shuffle),
-                                            contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.85f),
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                        Icon(
-                                            painter = painterResource(R.drawable.replay),
-                                            contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.85f),
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                        Icon(
-                                            painter = painterResource(R.drawable.skip_previous),
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.pause),
-                                                contentDescription = null,
-                                                tint = Color.Black,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        Icon(
-                                            painter = painterResource(R.drawable.skip_next),
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Icon(
-                                            painter = painterResource(R.drawable.repeat_on),
-                                            contentDescription = null,
-                                            tint = previewAccent,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                        Icon(
-                                            painter = painterResource(R.drawable.favorite),
-                                            contentDescription = null,
-                                            tint = previewAccent,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // If Dynamic Island was hidden via the X button while enabled, offer a 1-tap restore banner
-                if (enabled && isDismissed) {
-                    val restoreShape = RoundedCornerShape(16.dp)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp)
-                            .clip(restoreShape)
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .frostedGlassSurface(
-                                shape = restoreShape,
-                                isHighlighted = true,
-                                baseTint = previewAccent.copy(alpha = 0.2f)
-                            )
-                            .clickable { onDismissedChange(false) }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Hidden", "Dynamic Island Disembunyikan"),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Tap to show the capsule on screen again", "Ketuk untuk menampilkan kembali kapsul di atas layar"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.72f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Box(
-                                modifier = Modifier
-                                    .liquidGlassPill(
-                                        shape = RoundedCornerShape(50),
-                                        isSelected = true,
-                                        accentColor = previewAccent
-                                    )
-                                    .clickable { onDismissedChange(false) }
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Show", "Munculkan"),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "To let Dynamic Island display smoothly both inside and outside the app, please check these permissions:",
+                        "Agar Dynamic Island dapat tampil dengan optimal baik di dalam maupun di luar aplikasi, periksa izin berikut:"
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.9f)
+                )
 
-                // 1. Enable / Disable Toggle (Manual vs Otomatis Saat Musik Diputar) — Liquid Glass Card
-                val toggleCardShape = RoundedCornerShape(18.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 1. Overlay Permission Card (Outside App)
+                val permCardShape = RoundedCornerShape(16.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(toggleCardShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .frostedGlassSurface(
-                            shape = toggleCardShape,
-                            isHighlighted = true,
-                            baseTint = if (enabled || autoEnableOnStart) {
-                                previewAccent.copy(alpha = 0.16f)
-                            } else {
-                                Color.White.copy(alpha = 0.08f)
-                            }
-                        )
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (!enabled) {
-                                        pendingManualActivation = true
-                                        onDismissedChange(false)
-                                        if (!canDrawOverlays || !permissionConfirmed || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission)) {
-                                            showPermissionPromptDialog = true
-                                        } else {
-                                            onEnabledChange(true)
-                                        }
-                                    } else {
-                                        onEnabledChange(false)
-                                    }
-                                }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Enable Manually", "Aktifkan Manual"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = if (enabled) {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Active • Stays visible while paused & hides when leaving the app",
-                                            "Aktif • Tetap tampil saat musik di-pause & otomatis hilang saat keluar aplikasi"
-                                        )
-                                    } else {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Off • Turn on manually or use Auto mode below",
-                                            "Nonaktif • Nyalakan manual atau gunakan fitur Otomatis di bawah"
-                                        )
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.72f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = enabled,
-                                onCheckedChange = { wantEnable ->
-                                    if (wantEnable) {
-                                        pendingManualActivation = true
-                                        onDismissedChange(false)
-                                        if (!canDrawOverlays || !permissionConfirmed || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission)) {
-                                            showPermissionPromptDialog = true
-                                        } else {
-                                            onEnabledChange(true)
-                                        }
-                                    } else {
-                                        onEnabledChange(false)
-                                    }
-                                }
-                            )
-                        }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = Color.White.copy(alpha = 0.14f)
-                        )
-
-                        // Auto-Trigger on Music Playback toggle
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val nextAuto = !autoEnableOnStart
-                                    onAutoEnableOnStartChange(nextAuto)
-                                    if (nextAuto) {
-                                        pendingManualActivation = false
-                                        onDismissedChange(false)
-                                        if (!canDrawOverlays || !permissionConfirmed || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission)) {
-                                            showPermissionPromptDialog = true
-                                        } else {
-                                            onEnabledChange(isMusicPlayingNow)
-                                        }
-                                    } else {
-                                        onEnabledChange(false)
-                                    }
-                                }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Auto-Show When Playing Music", "Otomatis Saat Memutar Musik"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = if (autoEnableOnStart) {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Active • Appears automatically during playback & hides on exit",
-                                            "Aktif • Muncul otomatis saat musik diputar & hilang saat keluar aplikasi"
-                                        )
-                                    } else {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Off • Dynamic Island only appears when enabled manually",
-                                            "Nonaktif • Dynamic Island hanya muncul jika diaktifkan manual"
-                                        )
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.72f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = autoEnableOnStart,
-                                onCheckedChange = { nextAuto ->
-                                    onAutoEnableOnStartChange(nextAuto)
-                                    if (nextAuto) {
-                                        pendingManualActivation = false
-                                        onDismissedChange(false)
-                                        if (!canDrawOverlays || !permissionConfirmed || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission)) {
-                                            showPermissionPromptDialog = true
-                                        } else {
-                                            onEnabledChange(isMusicPlayingNow)
-                                        }
-                                    } else {
-                                        onEnabledChange(false)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Overlay Permission status card (For Outside-App display) — Liquid Glass & zero squished text
-                val overlayPermShape = RoundedCornerShape(16.dp)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(overlayPermShape)
+                        .clip(permCardShape)
                         .background(Color.White.copy(alpha = 0.06f))
                         .frostedGlassSurface(
-                            shape = overlayPermShape,
-                            isHighlighted = true,
-                            baseTint = if (canDrawOverlays) {
-                                Color(0xFF1DB954).copy(alpha = 0.12f)
-                            } else {
-                                Color(0xFFF59E0B).copy(alpha = 0.16f)
-                            }
+                            shape = permCardShape,
+                            isHighlighted = state.canDrawOverlays,
+                            baseTint = if (state.canDrawOverlays) Color(0xFF1DB954).copy(alpha = 0.12f) else Color(0xFFF59E0B).copy(alpha = 0.12f)
                         )
-                        .clickable {
-                            if (!canDrawOverlays) {
-                                launchOverlaySettings()
-                            } else {
-                                showPermissionPromptDialog = true
-                            }
-                        }
+                        .padding(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                painter = painterResource(
-                                    if (canDrawOverlays) R.drawable.check else R.drawable.info
-                                ),
+                                painter = painterResource(if (state.canDrawOverlays) R.drawable.check else R.drawable.info),
                                 contentDescription = null,
-                                tint = if (canDrawOverlays) Color(0xFF1DB954) else Color(0xFFF59E0B),
+                                tint = if (state.canDrawOverlays) Color(0xFF1DB954) else Color(0xFFF59E0B),
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (canDrawOverlays) {
-                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Outside-App Overlay Permission", "Izin Overlay Luar Aplikasi")
-                                } else {
-                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Display Over Apps Permission", "Izin Tampil di Atas Aplikasi")
-                                },
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Display Over Other Apps", "Tampilkan di Atas Aplikasi Lain"),
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Required so the Dynamic Island capsule stays floating when you go to Home or open other apps.",
+                                "Diperlukan agar kapsul Dynamic Island tetap melayang di layar saat kamu membuka Home atau aplikasi lain."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 2. Notification & Media Session Card
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(permCardShape)
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .frostedGlassSurface(
+                            shape = permCardShape,
+                            isHighlighted = true,
+                            baseTint = Color(0xFF1DB954).copy(alpha = 0.1f)
+                        )
+                        .padding(12.dp)
+                ) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                painter = painterResource(R.drawable.check),
+                                contentDescription = null,
+                                tint = Color(0xFF1DB954),
+                                modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .liquidGlassPill(
-                                        shape = RoundedCornerShape(50),
-                                        isSelected = true,
-                                        accentColor = if (canDrawOverlays) Color(0xFF1DB954) else Color(0xFFF59E0B)
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (canDrawOverlays) {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active", "Aktif")
-                                    } else {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Grant Permission", "Berikan Izin")
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (canDrawOverlays) Color(0xFF4ADE80) else Color(0xFFFDE68A),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            Text(
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active Notification & Media Session", "Notifikasi & Sesi Media Aktif"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (canDrawOverlays) {
-                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "The capsule can stay floating while you use the home screen or other apps.",
-                                    "Kapsul dapat tetap melayang saat kamu membuka layar utama atau aplikasi lain."
-                                )
-                            } else {
-                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Currently shown inside the app only. Tap here to grant overlay permission.",
-                                    "Saat ini hanya tampil di dalam aplikasi. Ketuk di sini untuk memberikan izin overlay."
-                                )
-                            },
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Keeps music playback, album art, and track duration synced in real time.",
+                                "Menjaga sinkronisasi pemutaran musik, sampul album, dan durasi lagu secara real-time."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.72f)
                         )
@@ -2968,719 +2097,1795 @@ fun DynamicIslandSettingsDialog(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // 2. Mode Selection (Bola vs Kecil vs Sedang) — Liquid Glass Cards
-                Text(
-                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Size & Mode", "Ukuran & Mode Dynamic Island"),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = previewAccent
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                        "Swipe the capsule left to turn into an Orb • Tap the Orb to expand back",
-                        "Geser kapsul ke kiri untuk jadi Bola • Ketuk Bola untuk kembali normal"
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f)
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val modeCardShape = RoundedCornerShape(16.dp)
-                    val isBall = mode == DynamicIslandMode.BOLA
-                    Box(
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            state.onPermissionConfirmedChange(true)
+                            state.onDismissedChange(false)
+                            if (pendingManualActivation || state.isMusicPlayingNow) {
+                                state.onEnabledChange(true)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.hasNotificationPermission) {
+                                state.launchNotifPermission()
+                            } else if (!state.canDrawOverlays) {
+                                state.launchOverlaySettings()
+                            }
+                        },
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(modeCardShape)
-                            .background(Color.White.copy(alpha = if (isBall) 0.1f else 0.05f))
+                            .fillMaxWidth()
+                            .height(46.dp)
                             .frostedGlassSurface(
-                                shape = modeCardShape,
-                                isHighlighted = isBall,
-                                baseTint = if (isBall) previewAccent.copy(alpha = 0.22f) else null
-                            )
-                            .clickable {
-                                onDismissedChange(false)
-                                onModeChange(DynamicIslandMode.BOLA)
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp, horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Canvas(modifier = Modifier.fillMaxSize()) {
-                                    val strokePx = 1.8.dp.toPx()
-                                    val inset = strokePx / 2f + 0.5.dp.toPx()
-                                    val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-                                    drawArc(
-                                        color = Color.White.copy(alpha = 0.25f),
-                                        startAngle = 0f,
-                                        sweepAngle = 360f,
-                                        useCenter = false,
-                                        topLeft = Offset(inset, inset),
-                                        size = arcSize,
-                                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                                    )
-                                    drawArc(
-                                        color = previewAccent,
-                                        startAngle = -90f,
-                                        sweepAngle = 220f,
-                                        useCenter = false,
-                                        topLeft = Offset(inset, inset),
-                                        size = arcSize,
-                                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(previewAccent)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Orb", "Bola"),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Progress ring", "Ring progres"),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    val isSmall = mode == DynamicIslandMode.KECIL
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(modeCardShape)
-                            .background(Color.White.copy(alpha = if (isSmall) 0.1f else 0.05f))
-                            .frostedGlassSurface(
-                                shape = modeCardShape,
-                                isHighlighted = isSmall,
-                                baseTint = if (isSmall) previewAccent.copy(alpha = 0.22f) else null
-                            )
-                            .clickable {
-                                onDismissedChange(false)
-                                onModeChange(DynamicIslandMode.KECIL)
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp, horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(52.dp)
-                                    .height(22.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.Black)
-                                    .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(50))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 5.dp, end = 5.dp, top = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(previewAccent)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .width(10.dp)
-                                            .height(4.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(previewAccent)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 7.dp, vertical = 2.5.dp)
-                                        .height(2.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.White.copy(alpha = 0.25f))
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(0.6f)
-                                            .fillMaxHeight()
-                                            .clip(RoundedCornerShape(50))
-                                            .background(previewAccent)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Compact", "Kecil"),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Progress bar", "Garis progres"),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    val isMedium = mode == DynamicIslandMode.SEDANG
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(modeCardShape)
-                            .background(Color.White.copy(alpha = if (isMedium) 0.1f else 0.05f))
-                            .frostedGlassSurface(
-                                shape = modeCardShape,
-                                isHighlighted = isMedium,
-                                baseTint = if (isMedium) previewAccent.copy(alpha = 0.22f) else null
-                            )
-                            .clickable {
-                                onDismissedChange(false)
-                                onModeChange(DynamicIslandMode.SEDANG)
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp, horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(64.dp)
-                                    .height(22.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color.Black)
-                                    .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(8.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(44.dp)
-                                        .height(3.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(previewAccent)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Medium", "Sedang"),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Full controls", "Kontrol penuh"),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // 3. Tema Dynamic Island (Normal vs Liquid Glass)
-                Text(
-                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Theme", "Tema Dynamic Island"),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = previewAccent
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                        "Choose capsule visual style: Normal (solid dark) or Liquid Glass (translucent frosted glass)",
-                        "Pilih gaya visual kapsul antara Normal (hitam pekat) atau Liquid Glass (kaca buram transparan)"
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f)
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val themeCardShape = RoundedCornerShape(16.dp)
-                    val isNormalTheme = islandTheme == DynamicIslandTheme.NORMAL
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(themeCardShape)
-                            .background(Color.White.copy(alpha = if (isNormalTheme) 0.1f else 0.05f))
-                            .frostedGlassSurface(
-                                shape = themeCardShape,
-                                isHighlighted = isNormalTheme,
-                                baseTint = if (isNormalTheme) previewAccent.copy(alpha = 0.22f) else null
-                            )
-                            .clickable {
-                                onIslandThemeChange(DynamicIslandTheme.NORMAL)
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp, horizontal = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(56.dp)
-                                    .height(22.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Color.Black)
-                                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(24.dp)
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(previewAccent)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Normal",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Solid dark capsule", "Kapsul gelap solid"),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    val isGlassTheme = islandTheme == DynamicIslandTheme.LIQUID_GLASS
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(themeCardShape)
-                            .background(Color.White.copy(alpha = if (isGlassTheme) 0.1f else 0.05f))
-                            .frostedGlassSurface(
-                                shape = themeCardShape,
-                                isHighlighted = isGlassTheme,
-                                baseTint = if (isGlassTheme) previewAccent.copy(alpha = 0.22f) else null
-                            )
-                            .clickable {
-                                onIslandThemeChange(DynamicIslandTheme.LIQUID_GLASS)
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp, horizontal = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(56.dp)
-                                    .height(22.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        Brush.linearGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = 0.38f),
-                                                previewAccent.copy(alpha = 0.35f),
-                                                Color.White.copy(alpha = 0.16f)
-                                            )
-                                        )
-                                    )
-                                    .border(
-                                        1.2.dp,
-                                        Brush.linearGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = 0.85f),
-                                                previewAccent.copy(alpha = 0.7f)
-                                            )
-                                        ),
-                                        RoundedCornerShape(50)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(24.dp)
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.White)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Liquid Glass",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("3D translucent glass", "Kaca transparan 3D"),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = islandTheme == DynamicIslandTheme.LIQUID_GLASS) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        val blurOptions = listOf(
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Soft", "Halus") to 12,
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Medium", "Sedang") to 22,
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Strong", "Kuat") to 34
+                                shape = RoundedCornerShape(14.dp),
+                                isHighlighted = true,
+                                baseTint = Color(0xFF1DB954).copy(alpha = 0.35f)
+                            ),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF1DB954).copy(alpha = 0.85f),
+                            contentColor = Color.Black
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            blurOptions.forEach { (label, radiusVal) ->
-                                val selected = abs(blurRadius - radiusVal) <= 4
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .liquidGlassPill(
-                                            shape = RoundedCornerShape(12.dp),
-                                            isSelected = selected,
-                                            accentColor = previewAccent
-                                        )
-                                        .clickable { onBlurRadiusChange(radiusVal) }
-                                        .padding(vertical = 10.dp, horizontal = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Blur $label",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                    ) {
+                        Text(
+                            text = if (!state.canDrawOverlays) {
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Grant Overlay Permission", "Berikan Izin Overlay")
+                            } else {
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Allow & Enable", "Izinkan & Aktifkan")
+                            },
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            state.onPermissionConfirmedChange(true)
+                            state.onDismissedChange(false)
+                            if (pendingManualActivation || state.isMusicPlayingNow) {
+                                state.onEnabledChange(true)
                             }
-                        }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .liquidGlassPill(
+                                shape = RoundedCornerShape(14.dp),
+                                isSelected = false
+                            ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Enable Inside App Only", "Aktifkan di Dalam Aplikasi Saja"),
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.9f),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
+            }
+        }
+    }
+}
 
-                Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
-                Spacer(modifier = Modifier.height(14.dp))
+@Composable
+private fun DynamicIslandSettingsMainSheet(
+    state: DynamicIslandSettingsUiState,
+    onDismiss: () -> Unit,
+    onOpenPermissionPrompt: (Boolean?) -> Unit,
+) {
+    val mainDialogShape = RoundedCornerShape(30.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth(0.94f)
+            .widthIn(max = 440.dp)
+            .padding(vertical = 18.dp)
+            .clip(mainDialogShape)
+            .frostedGlassSurface(
+                shape = mainDialogShape,
+                isHighlighted = true,
+                baseTint = Color(0xFF0A1222).copy(alpha = 0.38f)
+            )
+    ) {
+        // Frosted 3D Liquid Glass translucent backdrop layer (smooth gradient, zero RenderEffect blur pass)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(mainDialogShape)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.22f),
+                            state.previewAccent.copy(alpha = 0.16f),
+                            Color(0xFF38BDF8).copy(alpha = 0.12f),
+                            Color.White.copy(alpha = 0.08f)
+                        )
+                    )
+                )
+        )
 
-                // 4, 5, 6. Color Customization & Border Glow inside a unified Liquid Glass panel
-                val colorPanelShape = RoundedCornerShape(18.dp)
+        // Refractive Liquid Glass ambient glow orbs behind the dialog content
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        state.previewAccent.copy(alpha = 0.34f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.15f, size.height * 0.1f),
+                    radius = size.width * 0.7f
+                ),
+                center = Offset(size.width * 0.15f, size.height * 0.1f),
+                radius = size.width * 0.7f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF38BDF8).copy(alpha = 0.24f),
+                        Color(0xFF6366F1).copy(alpha = 0.14f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.88f, size.height * 0.45f),
+                    radius = size.width * 0.65f
+                ),
+                center = Offset(size.width * 0.88f, size.height * 0.45f),
+                radius = size.width * 0.65f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        state.previewAccent.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.25f, size.height * 0.88f),
+                    radius = size.width * 0.6f
+                ),
+                center = Offset(size.width * 0.25f, size.height * 0.88f),
+                radius = size.width * 0.6f
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Settings", "Pengaturan Dynamic Island"),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Interactive music capsule • Liquid Glass 3D", "Kapsul musik interaktif • Liquid Glass 3D"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .liquidGlassPill(
+                            shape = CircleShape,
+                            isSelected = true,
+                            accentColor = state.previewAccent
+                        )
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.close),
+                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"),
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            DynamicIslandSettingsLivePreviewCard(
+                mode = state.mode,
+                onModeChange = state.onModeChange,
+                islandTheme = state.islandTheme,
+                borderGlow = state.borderGlow,
+                previewAccent = state.previewAccent,
+                previewBg = state.previewBg,
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // If Dynamic Island was hidden via the X button while enabled, offer a 1-tap restore banner
+            if (state.enabled && state.isDismissed) {
+                val restoreShape = RoundedCornerShape(16.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(colorPanelShape)
-                        .background(Color.White.copy(alpha = 0.10f))
+                        .padding(bottom = 12.dp)
+                        .clip(restoreShape)
+                        .background(Color.White.copy(alpha = 0.06f))
                         .frostedGlassSurface(
-                            shape = colorPanelShape,
+                            shape = restoreShape,
                             isHighlighted = true,
-                            baseTint = previewAccent.copy(alpha = 0.12f)
+                            baseTint = state.previewAccent.copy(alpha = 0.2f)
                         )
-                        .padding(14.dp)
+                        .clickable { state.onDismissedChange(false) }
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        // 4. Accent Color
-                        Text(
-                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Accent Color (Waveform & Progress)", "Warna Aksen (Waveform & Progress)"),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = previewAccent
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Row(
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Hidden", "Dynamic Island Disembunyikan"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Tap to show the capsule on screen again", "Ketuk untuk menampilkan kembali kapsul di atas layar"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onUseDynamicAccentChange(!useDynamicAccent) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .liquidGlassPill(
+                                    shape = RoundedCornerShape(50),
+                                    isSelected = true,
+                                    accentColor = state.previewAccent
+                                )
+                                .clickable { state.onDismissedChange(false) }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Automatically match album cover color", "Otomatis ikuti warna sampul album"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.9f),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = useDynamicAccent,
-                                onCheckedChange = onUseDynamicAccentChange
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            DynamicIslandAccentPresets.forEach { preset ->
-                                val isSelected = !useDynamicAccent && accentColorInt == preset.colorInt
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clickable {
-                                        onUseDynamicAccentChange(false)
-                                        onAccentColorChange(preset.colorInt)
-                                    }
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(preset.colorInt))
-                                            .border(
-                                                width = if (isSelected) 3.dp else 1.dp,
-                                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f),
-                                                shape = CircleShape
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isSelected) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.check),
-                                                contentDescription = null,
-                                                tint = Color.Black,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = preset.name.substringBefore(" "),
-                                        fontSize = 10.sp,
-                                        color = Color.White.copy(alpha = 0.72f),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // 5. Island Background Color
-                        Text(
-                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Capsule Background Color", "Warna Latar Kapsul"),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = previewAccent
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onUseDynamicBgChange(!useDynamicBg) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Automatic dark album cover tint", "Nuansa gelap sampul album otomatis"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.9f),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = useDynamicBg,
-                                onCheckedChange = onUseDynamicBgChange
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            DynamicIslandBgPresets.forEach { preset ->
-                                val isSelected = !useDynamicBg && bgColorInt == preset.colorInt
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clickable {
-                                        onUseDynamicBgChange(false)
-                                        onBgColorChange(preset.colorInt)
-                                    }
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(preset.colorInt))
-                                            .border(
-                                                width = if (isSelected) 2.5.dp else 1.dp,
-                                                color = if (isSelected) previewAccent else Color.White.copy(alpha = 0.25f),
-                                                shape = CircleShape
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isSelected) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.check),
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = preset.name.substringAfter(" "),
-                                        fontSize = 10.sp,
-                                        color = Color.White.copy(alpha = 0.72f),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // 6. Border Glow Toggle
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onBorderGlowChange(!borderGlow) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Border Glow", "Garis Tepi Berkilau (Border Glow)"),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                        "Show a subtle glowing border around Dynamic Island",
-                                        "Tampilkan aksen garis tepi halus di sekeliling Dynamic Island"
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.72f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = borderGlow,
-                                onCheckedChange = onBorderGlowChange
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Show", "Munculkan"),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(18.dp))
+            DynamicIslandSettingsActivationSection(
+                enabled = state.enabled,
+                onEnabledChange = state.onEnabledChange,
+                autoEnableOnStart = state.autoEnableOnStart,
+                onAutoEnableOnStartChange = state.onAutoEnableOnStartChange,
+                onDismissedChange = state.onDismissedChange,
+                permissionConfirmed = state.permissionConfirmed,
+                canDrawOverlays = state.canDrawOverlays,
+                hasNotificationPermission = state.hasNotificationPermission,
+                isMusicPlayingNow = state.isMusicPlayingNow,
+                previewAccent = state.previewAccent,
+                onLaunchOverlaySettings = state.launchOverlaySettings,
+                onRequestPermissionPrompt = { manual -> onOpenPermissionPrompt(manual) },
+                onOpenPermissionInfo = { onOpenPermissionPrompt(null) },
+            )
 
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .frostedGlassSurface(
-                            shape = RoundedCornerShape(16.dp),
-                            isHighlighted = true,
-                            baseTint = previewAccent.copy(alpha = 0.35f)
-                        ),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = previewAccent.copy(alpha = 0.88f),
-                        contentColor = Color.Black
+            Spacer(modifier = Modifier.height(18.dp))
+
+            DynamicIslandSettingsModeAndThemeSection(
+                mode = state.mode,
+                onModeChange = state.onModeChange,
+                onDismissedChange = state.onDismissedChange,
+                islandTheme = state.islandTheme,
+                onIslandThemeChange = state.onIslandThemeChange,
+                blurRadius = state.blurRadius,
+                onBlurRadiusChange = state.onBlurRadiusChange,
+                previewAccent = state.previewAccent,
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            DynamicIslandSettingsColorAndGlowSection(
+                accentColorInt = state.accentColorInt,
+                onAccentColorChange = state.onAccentColorChange,
+                useDynamicAccent = state.useDynamicAccent,
+                onUseDynamicAccentChange = state.onUseDynamicAccentChange,
+                bgColorInt = state.bgColorInt,
+                onBgColorChange = state.onBgColorChange,
+                useDynamicBg = state.useDynamicBg,
+                onUseDynamicBgChange = state.onUseDynamicBgChange,
+                borderGlow = state.borderGlow,
+                onBorderGlowChange = state.onBorderGlowChange,
+                previewAccent = state.previewAccent,
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .frostedGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        isHighlighted = true,
+                        baseTint = state.previewAccent.copy(alpha = 0.35f)
+                    ),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = state.previewAccent.copy(alpha = 0.88f),
+                    contentColor = Color.Black
+                )
+            ) {
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Done", "Selesai"),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DynamicIslandSettingsLivePreviewCard(
+    mode: DynamicIslandMode,
+    onModeChange: (DynamicIslandMode) -> Unit,
+    islandTheme: DynamicIslandTheme,
+    borderGlow: Boolean,
+    previewAccent: Color,
+    previewBg: Color,
+) {
+    // Live Interactive Preview Box (Liquid Glass stage)
+    val previewStageShape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(previewStageShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        previewAccent.copy(alpha = 0.18f),
+                        Color(0xFF38BDF8).copy(alpha = 0.12f)
                     )
+                )
+            )
+            .frostedGlassSurface(
+                shape = previewStageShape,
+                isHighlighted = true,
+                baseTint = Color.White.copy(alpha = 0.10f)
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 18.dp, horizontal = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val previewModeLabel = when (mode) {
+                DynamicIslandMode.BOLA -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("ORB MODE", "MODE BOLA")
+                DynamicIslandMode.KECIL -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("COMPACT MODE", "MODE KECIL")
+                DynamicIslandMode.SEDANG -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("MEDIUM MODE", "MODE SEDANG")
+            }
+            val previewThemeLabel = when (islandTheme) {
+                DynamicIslandTheme.NORMAL -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("NORMAL THEME", "TEMA NORMAL")
+                DynamicIslandTheme.LIQUID_GLASS -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("LIQUID GLASS THEME", "TEMA LIQUID GLASS")
+            }
+            Text(
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "LIVE PREVIEW • $previewModeLabel • $previewThemeLabel",
+                    "PRATINJAU LANGSUNG • $previewModeLabel • $previewThemeLabel"
+                ),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.8f),
+                letterSpacing = 0.8.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Render the selected mode & theme inside the preview container
+            val previewShape = RoundedCornerShape(
+                if (mode == DynamicIslandMode.SEDANG) 26.dp else 50.dp
+            )
+            val isPreviewGlass = islandTheme == DynamicIslandTheme.LIQUID_GLASS
+            Surface(
+                shape = previewShape,
+                color = if (isPreviewGlass) previewBg.copy(alpha = 0.45f) else previewBg,
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .pointerInput(mode) {
+                        var dragSum = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragSum = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragSum += dragAmount
+                            },
+                            onDragEnd = {
+                                if (dragSum < -30f && mode != DynamicIslandMode.BOLA) {
+                                    onModeChange(DynamicIslandMode.BOLA)
+                                } else if (dragSum > 30f && mode == DynamicIslandMode.BOLA) {
+                                    onModeChange(DynamicIslandMode.KECIL)
+                                }
+                            }
+                        )
+                    }
+                    .then(
+                        if (isPreviewGlass) {
+                            Modifier
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = 0.25f),
+                                            previewAccent.copy(alpha = 0.22f),
+                                            Color.White.copy(alpha = 0.08f)
+                                        )
+                                    ),
+                                    shape = previewShape
+                                )
+                                .border(
+                                    width = 1.5.dp,
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = 0.85f),
+                                            previewAccent.copy(alpha = 0.75f),
+                                            Color.White.copy(alpha = 0.25f)
+                                        )
+                                    ),
+                                    shape = previewShape
+                                )
+                        } else if (borderGlow) {
+                            Modifier.border(
+                                1.2.dp,
+                                previewAccent.copy(alpha = 0.72f),
+                                previewShape
+                            )
+                        } else {
+                            Modifier.border(
+                                0.85.dp,
+                                Color.White.copy(alpha = 0.22f),
+                                previewShape
+                            )
+                        }
+                    )
+            ) {
+                if (mode == DynamicIslandMode.BOLA) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .clickable { onModeChange(DynamicIslandMode.KECIL) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokePx = 2.6.dp.toPx()
+                            val inset = strokePx / 2f + 1.dp.toPx()
+                            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.22f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = previewAccent,
+                                startAngle = -90f,
+                                sweepAngle = 210f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(5.5.dp)
+                                .clip(CircleShape)
+                                .background(previewAccent.copy(alpha = 0.28f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DynamicIslandWaveform(
+                                isPlaying = true,
+                                accentColor = previewAccent,
+                                barCount = 3,
+                                modifier = Modifier.size(width = 15.dp, height = 13.dp)
+                            )
+                        }
+                    }
+                } else if (mode == DynamicIslandMode.KECIL) {
+                    Box(
+                        modifier = Modifier
+                            .width(230.dp)
+                            .height(44.dp)
+                            .clickable { onModeChange(DynamicIslandMode.SEDANG) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 10.dp, end = 7.dp, top = 4.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(previewAccent.copy(alpha = 0.28f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.music_note),
+                                    contentDescription = null,
+                                    tint = previewAccent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = "Passionfruit • Drake",
+                                color = Color(0xFFFFFFFF),
+                                style = TextStyle(
+                                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFFFFF)
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                DynamicIslandWaveform(
+                                    isPlaying = true,
+                                    accentColor = previewAccent,
+                                    barCount = 5,
+                                    modifier = Modifier.size(width = 18.dp, height = 15.dp)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.22f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.close),
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                            }
+                        }
+                        // Bottom progress line (garis progres musik)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 3.dp)
+                                .height(2.8.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.24f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.56f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(previewAccent)
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onModeChange(DynamicIslandMode.KECIL) }
+                            .padding(14.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(previewAccent.copy(alpha = 0.28f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.music_note),
+                                    contentDescription = null,
+                                    tint = previewAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Passionfruit",
+                                    color = Color(0xFFFFFFFF),
+                                    style = TextStyle(
+                                        fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFFFFFFF)
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Drake",
+                                    color = Color(0xFFF2F2F7),
+                                    style = TextStyle(
+                                        fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFFF2F2F7)
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            DynamicIslandWaveform(
+                                isPlaying = true,
+                                accentColor = previewAccent,
+                                barCount = 5,
+                                modifier = Modifier.size(width = 20.dp, height = 16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.palette),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.close),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "1:10",
+                                color = Color(0xFFF2F2F7),
+                                style = TextStyle(
+                                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFF2F2F7)
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(4.5.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.28f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.38f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(50))
+                                        .background(previewAccent)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "-2:10",
+                                color = Color(0xFFF2F2F7),
+                                style = TextStyle(
+                                    fontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.ui.fontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFF2F2F7)
+                                )
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.shuffle),
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Icon(
+                                painter = painterResource(R.drawable.replay),
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Icon(
+                                painter = painterResource(R.drawable.skip_previous),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.pause),
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Icon(
+                                painter = painterResource(R.drawable.skip_next),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Icon(
+                                painter = painterResource(R.drawable.repeat_on),
+                                contentDescription = null,
+                                tint = previewAccent,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Icon(
+                                painter = painterResource(R.drawable.favorite),
+                                contentDescription = null,
+                                tint = previewAccent,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DynamicIslandSettingsActivationSection(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    autoEnableOnStart: Boolean,
+    onAutoEnableOnStartChange: (Boolean) -> Unit,
+    onDismissedChange: (Boolean) -> Unit,
+    permissionConfirmed: Boolean,
+    canDrawOverlays: Boolean,
+    hasNotificationPermission: Boolean,
+    isMusicPlayingNow: Boolean,
+    previewAccent: Color,
+    onLaunchOverlaySettings: () -> Unit,
+    onRequestPermissionPrompt: (Boolean) -> Unit,
+    onOpenPermissionInfo: () -> Unit,
+) {
+    // 1. Enable / Disable Toggle (Manual vs Otomatis Saat Musik Diputar) — Liquid Glass Card
+    val toggleCardShape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(toggleCardShape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .frostedGlassSurface(
+                shape = toggleCardShape,
+                isHighlighted = true,
+                baseTint = if (enabled || autoEnableOnStart) {
+                    previewAccent.copy(alpha = 0.16f)
+                } else {
+                    Color.White.copy(alpha = 0.08f)
+                }
+            )
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (!enabled) {
+                            onDismissedChange(false)
+                            if (!canDrawOverlays || !permissionConfirmed || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission)) {
+                                onRequestPermissionPrompt(true)
+                            } else {
+                                onEnabledChange(true)
+                            }
+                        } else {
+                            onEnabledChange(false)
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Enable Manually", "Aktifkan Manual"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (enabled) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Active • Stays visible while paused & hides when leaving the app",
+                                "Aktif • Tetap tampil saat musik di-pause & otomatis hilang saat keluar aplikasi"
+                            )
+                        } else {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Off • Turn on manually or use Auto mode below",
+                                "Nonaktif • Nyalakan manual atau gunakan fitur Otomatis di bawah"
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = { wantEnable ->
+                        if (wantEnable) {
+                            onDismissedChange(false)
+                            if (!canDrawOverlays || !permissionConfirmed || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission)) {
+                                onRequestPermissionPrompt(true)
+                            } else {
+                                onEnabledChange(true)
+                            }
+                        } else {
+                            onEnabledChange(false)
+                        }
+                    }
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = Color.White.copy(alpha = 0.14f)
+            )
+
+            // Auto-Trigger on Music Playback toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val nextAuto = !autoEnableOnStart
+                        onAutoEnableOnStartChange(nextAuto)
+                        if (nextAuto) {
+                            onDismissedChange(false)
+                            if (!canDrawOverlays || !permissionConfirmed || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission)) {
+                                onRequestPermissionPrompt(false)
+                            } else {
+                                onEnabledChange(isMusicPlayingNow)
+                            }
+                        } else {
+                            onEnabledChange(false)
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Auto-Show When Playing Music", "Otomatis Saat Memutar Musik"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (autoEnableOnStart) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Active • Appears automatically during playback & hides on exit",
+                                "Aktif • Muncul otomatis saat musik diputar & hilang saat keluar aplikasi"
+                            )
+                        } else {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Off • Dynamic Island only appears when enabled manually",
+                                "Nonaktif • Dynamic Island hanya muncul jika diaktifkan manual"
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = autoEnableOnStart,
+                    onCheckedChange = { nextAuto ->
+                        onAutoEnableOnStartChange(nextAuto)
+                        if (nextAuto) {
+                            onDismissedChange(false)
+                            if (!canDrawOverlays || !permissionConfirmed || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission)) {
+                                onRequestPermissionPrompt(false)
+                            } else {
+                                onEnabledChange(isMusicPlayingNow)
+                            }
+                        } else {
+                            onEnabledChange(false)
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    // Overlay Permission status card (For Outside-App display) — Liquid Glass & zero squished text
+    val overlayPermShape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(overlayPermShape)
+            .background(Color.White.copy(alpha = 0.06f))
+            .frostedGlassSurface(
+                shape = overlayPermShape,
+                isHighlighted = true,
+                baseTint = if (canDrawOverlays) {
+                    Color(0xFF1DB954).copy(alpha = 0.12f)
+                } else {
+                    Color(0xFFF59E0B).copy(alpha = 0.16f)
+                }
+            )
+            .clickable {
+                if (!canDrawOverlays) {
+                    onLaunchOverlaySettings()
+                } else {
+                    onOpenPermissionInfo()
+                }
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (canDrawOverlays) R.drawable.check else R.drawable.info
+                    ),
+                    contentDescription = null,
+                    tint = if (canDrawOverlays) Color(0xFF1DB954) else Color(0xFFF59E0B),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = if (canDrawOverlays) {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Outside-App Overlay Permission", "Izin Overlay Luar Aplikasi")
+                    } else {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Display Over Apps Permission", "Izin Tampil di Atas Aplikasi")
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .liquidGlassPill(
+                            shape = RoundedCornerShape(50),
+                            isSelected = true,
+                            accentColor = if (canDrawOverlays) Color(0xFF1DB954) else Color(0xFFF59E0B)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Done", "Selesai"),
+                        text = if (canDrawOverlays) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active", "Aktif")
+                        } else {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Grant Permission", "Berikan Izin")
+                        },
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
+                        color = if (canDrawOverlays) Color(0xFF4ADE80) else Color(0xFFFDE68A),
                         maxLines = 1,
                         softWrap = false
                     )
                 }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (canDrawOverlays) {
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "The capsule can stay floating while you use the home screen or other apps.",
+                        "Kapsul dapat tetap melayang saat kamu membuka layar utama atau aplikasi lain."
+                    )
+                } else {
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Currently shown inside the app only. Tap here to grant overlay permission.",
+                        "Saat ini hanya tampil di dalam aplikasi. Ketuk di sini untuk memberikan izin overlay."
+                    )
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.72f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DynamicIslandSettingsModeAndThemeSection(
+    mode: DynamicIslandMode,
+    onModeChange: (DynamicIslandMode) -> Unit,
+    onDismissedChange: (Boolean) -> Unit,
+    islandTheme: DynamicIslandTheme,
+    onIslandThemeChange: (DynamicIslandTheme) -> Unit,
+    blurRadius: Int,
+    onBlurRadiusChange: (Int) -> Unit,
+    previewAccent: Color,
+) {
+    // 2. Mode Selection (Bola vs Kecil vs Sedang) — Liquid Glass Cards
+    Text(
+        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Size & Mode", "Ukuran & Mode Dynamic Island"),
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = previewAccent
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+
+    Text(
+        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+            "Swipe the capsule left to turn into an Orb • Tap the Orb to expand back",
+            "Geser kapsul ke kiri untuk jadi Bola • Ketuk Bola untuk kembali normal"
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = Color.White.copy(alpha = 0.72f)
+    )
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val modeCardShape = RoundedCornerShape(16.dp)
+        val isBall = mode == DynamicIslandMode.BOLA
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(modeCardShape)
+                .background(Color.White.copy(alpha = if (isBall) 0.1f else 0.05f))
+                .frostedGlassSurface(
+                    shape = modeCardShape,
+                    isHighlighted = isBall,
+                    baseTint = if (isBall) previewAccent.copy(alpha = 0.22f) else null
+                )
+                .clickable {
+                    onDismissedChange(false)
+                    onModeChange(DynamicIslandMode.BOLA)
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokePx = 1.8.dp.toPx()
+                        val inset = strokePx / 2f + 0.5.dp.toPx()
+                        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.25f),
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = previewAccent,
+                            startAngle = -90f,
+                            sweepAngle = 220f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(previewAccent)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Orb", "Bola"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Progress ring", "Ring progres"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        val isSmall = mode == DynamicIslandMode.KECIL
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(modeCardShape)
+                .background(Color.White.copy(alpha = if (isSmall) 0.1f else 0.05f))
+                .frostedGlassSurface(
+                    shape = modeCardShape,
+                    isHighlighted = isSmall,
+                    baseTint = if (isSmall) previewAccent.copy(alpha = 0.22f) else null
+                )
+                .clickable {
+                    onDismissedChange(false)
+                    onModeChange(DynamicIslandMode.KECIL)
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(52.dp)
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black)
+                        .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(50))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 5.dp, end = 5.dp, top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(previewAccent)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(10.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(previewAccent)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.25f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.6f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(50))
+                                .background(previewAccent)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Compact", "Kecil"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Progress bar", "Garis progres"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        val isMedium = mode == DynamicIslandMode.SEDANG
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(modeCardShape)
+                .background(Color.White.copy(alpha = if (isMedium) 0.1f else 0.05f))
+                .frostedGlassSurface(
+                    shape = modeCardShape,
+                    isHighlighted = isMedium,
+                    baseTint = if (isMedium) previewAccent.copy(alpha = 0.22f) else null
+                )
+                .clickable {
+                    onDismissedChange(false)
+                    onModeChange(DynamicIslandMode.SEDANG)
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(64.dp)
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black)
+                        .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(44.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(previewAccent)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Medium", "Sedang"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Full controls", "Kontrol penuh"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(18.dp))
+    HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+    Spacer(modifier = Modifier.height(14.dp))
+
+    // 3. Tema Dynamic Island (Normal vs Liquid Glass)
+    Text(
+        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Dynamic Island Theme", "Tema Dynamic Island"),
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = previewAccent
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+
+    Text(
+        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+            "Choose capsule visual style: Normal (solid dark) or Liquid Glass (translucent frosted glass)",
+            "Pilih gaya visual kapsul antara Normal (hitam pekat) atau Liquid Glass (kaca buram transparan)"
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = Color.White.copy(alpha = 0.72f)
+    )
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        val themeCardShape = RoundedCornerShape(16.dp)
+        val isNormalTheme = islandTheme == DynamicIslandTheme.NORMAL
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(themeCardShape)
+                .background(Color.White.copy(alpha = if (isNormalTheme) 0.1f else 0.05f))
+                .frostedGlassSurface(
+                    shape = themeCardShape,
+                    isHighlighted = isNormalTheme,
+                    baseTint = if (isNormalTheme) previewAccent.copy(alpha = 0.22f) else null
+                )
+                .clickable {
+                    onIslandThemeChange(DynamicIslandTheme.NORMAL)
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp, horizontal = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(56.dp)
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black)
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(50)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(24.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(previewAccent)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Normal",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Solid dark capsule", "Kapsul gelap solid"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        val isGlassTheme = islandTheme == DynamicIslandTheme.LIQUID_GLASS
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(themeCardShape)
+                .background(Color.White.copy(alpha = if (isGlassTheme) 0.1f else 0.05f))
+                .frostedGlassSurface(
+                    shape = themeCardShape,
+                    isHighlighted = isGlassTheme,
+                    baseTint = if (isGlassTheme) previewAccent.copy(alpha = 0.22f) else null
+                )
+                .clickable {
+                    onIslandThemeChange(DynamicIslandTheme.LIQUID_GLASS)
+                }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp, horizontal = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(56.dp)
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.38f),
+                                    previewAccent.copy(alpha = 0.35f),
+                                    Color.White.copy(alpha = 0.16f)
+                                )
+                            )
+                        )
+                        .border(
+                            1.2.dp,
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.85f),
+                                    previewAccent.copy(alpha = 0.7f)
+                                )
+                            ),
+                            RoundedCornerShape(50)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(24.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Liquid Glass",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("3D translucent glass", "Kaca transparan 3D"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    AnimatedVisibility(visible = islandTheme == DynamicIslandTheme.LIQUID_GLASS) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            val blurOptions = listOf(
+                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Soft", "Halus") to 12,
+                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Medium", "Sedang") to 22,
+                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Strong", "Kuat") to 34
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                blurOptions.forEach { (label, radiusVal) ->
+                    val selected = abs(blurRadius - radiusVal) <= 4
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .liquidGlassPill(
+                                shape = RoundedCornerShape(12.dp),
+                                isSelected = selected,
+                                accentColor = previewAccent
+                            )
+                            .clickable { onBlurRadiusChange(radiusVal) }
+                            .padding(vertical = 10.dp, horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Blur $label",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DynamicIslandSettingsColorAndGlowSection(
+    accentColorInt: Int,
+    onAccentColorChange: (Int) -> Unit,
+    useDynamicAccent: Boolean,
+    onUseDynamicAccentChange: (Boolean) -> Unit,
+    bgColorInt: Int,
+    onBgColorChange: (Int) -> Unit,
+    useDynamicBg: Boolean,
+    onUseDynamicBgChange: (Boolean) -> Unit,
+    borderGlow: Boolean,
+    onBorderGlowChange: (Boolean) -> Unit,
+    previewAccent: Color,
+) {
+    // 4, 5, 6. Color Customization & Border Glow inside a unified Liquid Glass panel
+    val colorPanelShape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(colorPanelShape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .frostedGlassSurface(
+                shape = colorPanelShape,
+                isHighlighted = true,
+                baseTint = previewAccent.copy(alpha = 0.12f)
+            )
+            .padding(14.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // 4. Accent Color
+            Text(
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Accent Color (Waveform & Progress)", "Warna Aksen (Waveform & Progress)"),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = previewAccent
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onUseDynamicAccentChange(!useDynamicAccent) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Automatically match album cover color", "Otomatis ikuti warna sampul album"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = useDynamicAccent,
+                    onCheckedChange = onUseDynamicAccentChange
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                DynamicIslandAccentPresets.forEach { preset ->
+                    val isSelected = !useDynamicAccent && accentColorInt == preset.colorInt
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable {
+                            onUseDynamicAccentChange(false)
+                            onAccentColorChange(preset.colorInt)
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(preset.colorInt))
+                                .border(
+                                    width = if (isSelected) 3.dp else 1.dp,
+                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    painter = painterResource(R.drawable.check),
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = preset.name.substringBefore(" "),
+                            fontSize = 10.sp,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 5. Island Background Color
+            Text(
+                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Capsule Background Color", "Warna Latar Kapsul"),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = previewAccent
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onUseDynamicBgChange(!useDynamicBg) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Automatic dark album cover tint", "Nuansa gelap sampul album otomatis"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = useDynamicBg,
+                    onCheckedChange = onUseDynamicBgChange
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                DynamicIslandBgPresets.forEach { preset ->
+                    val isSelected = !useDynamicBg && bgColorInt == preset.colorInt
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable {
+                            onUseDynamicBgChange(false)
+                            onBgColorChange(preset.colorInt)
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(preset.colorInt))
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) previewAccent else Color.White.copy(alpha = 0.25f),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    painter = painterResource(R.drawable.check),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = preset.name.substringAfter(" "),
+                            fontSize = 10.sp,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 6. Border Glow Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onBorderGlowChange(!borderGlow) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Border Glow", "Garis Tepi Berkilau (Border Glow)"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White
+                    )
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Show a subtle glowing border around Dynamic Island",
+                            "Tampilkan aksen garis tepi halus di sekeliling Dynamic Island"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = borderGlow,
+                    onCheckedChange = onBorderGlowChange
+                )
             }
         }
     }
