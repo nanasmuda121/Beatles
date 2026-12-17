@@ -8,17 +8,13 @@
 
 # Flatten all non-kept obfuscated classes into a single package 'o'
 -repackageclasses 'o'
--allowaccessmodification
 
 # Use lookalike identifier dictionary (I/l/O/0/1) to confuse decompilers (JADX/CFR)
 -obfuscationdictionary proguard-dict.txt
 -classobfuscationdictionary proguard-dict.txt
 -packageobfuscationdictionary proguard-dict.txt
 
-# Reuse identical obfuscated names for methods with differing signatures
--overloadaggressively
-
-# R8 performs full inter-procedural optimization under android.enableR8.fullMode=true
+# R8 performs safe shrinking & optimization under android.enableR8.fullMode=false
 
 # Erase original .kt/.java source file names from DEX metadata
 -renamesourcefileattribute SourceFile
