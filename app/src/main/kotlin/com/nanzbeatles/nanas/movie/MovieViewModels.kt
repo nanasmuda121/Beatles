@@ -309,18 +309,6 @@ class MovieLibraryViewModel @Inject constructor(
 
     init {
         MovieUserStore.ensureLoaded(context)
-        viewModelScope.launch {
-            MovieUserStore.watchlist.collect {
-                val clean = _uiState.value.activeDetailPath
-                if (clean.isNotEmpty()) refreshLocalFlags(clean)
-            }
-        }
-        viewModelScope.launch {
-            MovieUserStore.history.collect {
-                val clean = _uiState.value.activeDetailPath
-                if (clean.isNotEmpty()) refreshLocalFlags(clean)
-            }
-        }
     }
 
     fun removeFromWatchlist(detailPath: String) = MovieUserStore.removeFromWatchlist(context, detailPath)
@@ -460,18 +448,6 @@ class MoviePlayerViewModel @Inject constructor(
 
     init {
         MovieUserStore.ensureLoaded(context)
-        viewModelScope.launch {
-            MovieUserStore.watchlist.collect {
-                val clean = _uiState.value.activeDetailPath
-                if (clean.isNotEmpty()) refreshLocalFlags(clean)
-            }
-        }
-        viewModelScope.launch {
-            MovieUserStore.history.collect {
-                val clean = _uiState.value.activeDetailPath
-                if (clean.isNotEmpty()) refreshLocalFlags(clean)
-            }
-        }
     }
 
     fun start(
