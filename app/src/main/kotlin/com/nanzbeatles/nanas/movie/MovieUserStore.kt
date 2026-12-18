@@ -40,6 +40,13 @@ object MovieUserStore {
     private val _preferredSubtitle = MutableStateFlow("id")
     val preferredSubtitle: StateFlow<String> = _preferredSubtitle.asStateFlow()
 
+    private val _selectedLibraryTab = MutableStateFlow(0)
+    val selectedLibraryTab: StateFlow<Int> = _selectedLibraryTab.asStateFlow()
+
+    fun selectLibraryTab(tabIndex: Int) {
+        _selectedLibraryTab.value = tabIndex.coerceIn(0, 2)
+    }
+
     fun ensureLoaded(context: Context) {
         if (loaded) return
         synchronized(this) {

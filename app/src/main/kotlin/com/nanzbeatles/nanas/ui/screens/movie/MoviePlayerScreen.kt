@@ -13,6 +13,7 @@ import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -50,17 +51,19 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VideoSettings
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,7 +78,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -98,11 +100,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -113,11 +115,14 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.navigation.NavController
 import com.nanzbeatles.nanas.LocalPlayerConnection
+import com.nanzbeatles.nanas.movie.MovieDownloadStatus
+import com.nanzbeatles.nanas.movie.MoviePipController
 import com.nanzbeatles.nanas.movie.MoviePlayerViewModel
 import com.nanzbeatles.nanas.movie.MovieRepository
 import com.nanzbeatles.nanas.movie.MovieSeason
 import com.nanzbeatles.nanas.movie.MovieStream
 import com.nanzbeatles.nanas.movie.MovieSubtitle
+import com.nanzbeatles.nanas.movie.buildMovieOfflineKey
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 import kotlinx.coroutines.delay
 
@@ -133,6 +138,8 @@ fun MoviePlayerScreen(
     viewModel: MoviePlayerViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val offlineDownloads by viewModel.offlineDownloads.collectAsState()
+    val isInPipMode by MoviePipController.isInPipMode.collectAsState()
     val context = LocalContext.current
     val view = LocalView.current
     val activity = remember(context) { context.findActivity() }
@@ -142,7 +149,6 @@ fun MoviePlayerScreen(
     var isControlsVisible by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var useZoomFill by rememberSaveable { mutableStateOf(false) }
-    var playbackSpeed by rememberSaveable { mutableFloatStateOf(1.0f) }
 
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -152,6 +158,12 @@ fun MoviePlayerScreen(
 
     var activeMediaSignature by remember { mutableStateOf("") }
     var appliedResumeKey by remember { mutableStateOf("") }
+
+    LaunchedEffect(uiState.downloadNotice) {
+        val msg = uiState.downloadNotice ?: return@LaunchedEffect
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        viewModel.clearDownloadNotice()
+    }
 
     // Pause Beatles music player cleanly so audio tracks do not clash
     LaunchedEffect(Unit) {
@@ -175,9 +187,15 @@ fun MoviePlayerScreen(
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
             .build()
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
+            .setAudioAttributes(audioAttributes, true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
     }
 
@@ -264,13 +282,31 @@ fun MoviePlayerScreen(
         playbackError = null
         isBuffering = true
         exoPlayer.setMediaItem(builder.build(), seekPos.coerceAtLeast(0L))
-        exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = shouldAutoPlay
     }
 
-    LaunchedEffect(playbackSpeed) {
-        exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+    val isShortDrama = uiState.detail?.isShortDrama == true
+
+    LaunchedEffect(activity, isPlaying, isShortDrama) {
+        MoviePipController.updatePlayerState(
+            activity = activity,
+            active = true,
+            playing = isPlaying,
+            shortDrama = isShortDrama,
+        )
+    }
+
+    DisposableEffect(activity) {
+        onDispose {
+            MoviePipController.updatePlayerState(
+                activity = activity,
+                active = false,
+                playing = false,
+                shortDrama = false,
+            )
+            MoviePipController.setInPipMode(false)
+        }
     }
 
     // Periodic progress updater + auto-save every 5 seconds
@@ -329,7 +365,6 @@ fun MoviePlayerScreen(
         isFullscreenLandscape = false
     }
 
-    val isShortDrama = uiState.detail?.isShortDrama == true
     val seasons = uiState.detail?.seasons.orEmpty()
     val prevPair = remember(seasons, uiState.currentSeason, uiState.currentEpisode) {
         resolveAdjacentEpisode(seasons, uiState.currentSeason, uiState.currentEpisode, -1)
@@ -351,9 +386,9 @@ fun MoviePlayerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isFullscreenLandscape) Color.Black else MaterialTheme.colorScheme.background),
+            .background(if (isFullscreenLandscape || isInPipMode) Color.Black else MaterialTheme.colorScheme.background),
     ) {
-        val playerContainerModifier = if (isFullscreenLandscape) {
+        val playerContainerModifier = if (isFullscreenLandscape || isInPipMode) {
             Modifier.fillMaxSize()
         } else if (isShortDrama) {
             Modifier
@@ -410,64 +445,89 @@ fun MoviePlayerScreen(
                     },
             )
 
-            val overlayModel = OverlayUiModel(
-                visible = isControlsVisible || uiState.isLoading || playbackError != null || uiState.errorMessage != null,
-                isLocked = isLocked,
-                isFullscreen = isFullscreenLandscape,
-                isLoading = uiState.isLoading || isBuffering,
-                isPlaying = isPlaying,
-                title = titleText,
-                subtitleLine = episodeText,
-                qualityLabel = selectedStream?.quality.orEmpty(),
-                positionMs = currentPositionMs,
-                durationMs = durationMs,
-                errorMessage = playbackError ?: uiState.errorMessage,
-                inWatchlist = uiState.inWatchlist,
-                hasPrevEpisode = prevPair != null && !uiState.isPlayingTrailer,
-                hasNextEpisode = nextPair != null && !uiState.isPlayingTrailer,
-            )
-            val overlayActions = OverlayActions(
-                onBack = {
-                    if (isFullscreenLandscape) isFullscreenLandscape = false else navController.popBackStack()
-                },
-                onToggleLock = {
-                    isLocked = !isLocked
-                    isControlsVisible = true
-                },
-                onToggleResize = { useZoomFill = !useZoomFill },
-                onToggleFullscreen = { isFullscreenLandscape = !isFullscreenLandscape },
-                onToggleWatchlist = viewModel::toggleWatchlist,
-                onTogglePlayPause = {
-                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                },
-                onSeekTo = { target ->
-                    exoPlayer.seekTo(target)
-                    currentPositionMs = target
-                },
-                onSeekRelative = { delta ->
-                    val target = (exoPlayer.currentPosition + delta).coerceIn(0L, durationMs.coerceAtLeast(1L))
-                    exoPlayer.seekTo(target)
-                    currentPositionMs = target
-                },
-                onPrevEpisode = { prevPair?.let { viewModel.switchEpisode(it.first, it.second) } },
-                onNextEpisode = { nextPair?.let { viewModel.switchEpisode(it.first, it.second) } },
-                onRetry = {
-                    viewModel.start(detailPath, subjectId, uiState.currentSeason, uiState.currentEpisode, playTrailerOnly)
-                },
-            )
-            PlayerControlsOverlay(model = overlayModel, actions = overlayActions)
+            if (!isInPipMode) {
+                val overlayModel = OverlayUiModel(
+                    visible = isControlsVisible || uiState.isLoading || playbackError != null || uiState.errorMessage != null,
+                    isLocked = isLocked,
+                    isFullscreen = isFullscreenLandscape,
+                    isLoading = uiState.isLoading || isBuffering,
+                    isPlaying = isPlaying,
+                    title = titleText,
+                    subtitleLine = episodeText,
+                    qualityLabel = selectedStream?.quality.orEmpty(),
+                    positionMs = currentPositionMs,
+                    durationMs = durationMs,
+                    errorMessage = playbackError ?: uiState.errorMessage,
+                    inWatchlist = uiState.inWatchlist,
+                    hasPrevEpisode = prevPair != null && !uiState.isPlayingTrailer,
+                    hasNextEpisode = nextPair != null && !uiState.isPlayingTrailer,
+                )
+                val overlayActions = OverlayActions(
+                    onBack = {
+                        if (isFullscreenLandscape) isFullscreenLandscape = false else navController.popBackStack()
+                    },
+                    onToggleLock = {
+                        isLocked = !isLocked
+                        isControlsVisible = true
+                    },
+                    onToggleResize = { useZoomFill = !useZoomFill },
+                    onEnterPip = {
+                        if (!MoviePipController.enterPip(activity)) {
+                            Toast.makeText(
+                                context,
+                                AppLocaleManager.localized("Picture-in-Picture requires Android 8.0+", "Picture-in-Picture membutuhkan Android 8.0+"),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                    onToggleFullscreen = { isFullscreenLandscape = !isFullscreenLandscape },
+                    onToggleWatchlist = viewModel::toggleWatchlist,
+                    onTogglePlayPause = {
+                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                    },
+                    onSeekTo = { target ->
+                        exoPlayer.seekTo(target)
+                        currentPositionMs = target
+                    },
+                    onSeekRelative = { delta ->
+                        val target = (exoPlayer.currentPosition + delta).coerceIn(0L, durationMs.coerceAtLeast(1L))
+                        exoPlayer.seekTo(target)
+                        currentPositionMs = target
+                    },
+                    onPrevEpisode = { prevPair?.let { viewModel.switchEpisode(it.first, it.second) } },
+                    onNextEpisode = { nextPair?.let { viewModel.switchEpisode(it.first, it.second) } },
+                    onRetry = {
+                        viewModel.start(detailPath, subjectId, uiState.currentSeason, uiState.currentEpisode, playTrailerOnly)
+                    },
+                )
+                PlayerControlsOverlay(model = overlayModel, actions = overlayActions)
+            }
         }
 
-        if (!isFullscreenLandscape) {
+        if (!isFullscreenLandscape && !isInPipMode) {
+            val activeOfflineKey = buildMovieOfflineKey(
+                uiState.detail?.detailPath ?: detailPath,
+                uiState.currentSeason,
+                uiState.currentEpisode,
+            )
+            val isDownloaded = offlineDownloads.any {
+                it.id == activeOfflineKey && it.status == MovieDownloadStatus.COMPLETED
+            }
+            val isDownloading = offlineDownloads.any {
+                it.id == activeOfflineKey &&
+                    (it.status == MovieDownloadStatus.DOWNLOADING || it.status == MovieDownloadStatus.QUEUED)
+            }
             val sheetModel = SheetUiModel(
                 title = titleText,
                 episodeLine = episodeText,
                 isTrailerFallback = selectedStream?.isTrailerFallback == true,
+                isPlayingOffline = uiState.isPlayingOffline,
+                isDownloaded = isDownloaded,
+                isDownloading = isDownloading,
                 streams = uiState.streamResult?.streams.orEmpty(),
                 selectedStream = selectedStream,
                 subtitles = uiState.streamResult?.subtitles.orEmpty(),
                 selectedSubtitle = selectedSubtitle,
-                playbackSpeed = playbackSpeed,
                 seasons = seasons,
                 currentSeason = uiState.currentSeason,
                 currentEpisode = uiState.currentEpisode,
@@ -477,7 +537,10 @@ fun MoviePlayerScreen(
             val sheetActions = SheetActions(
                 onSelectStream = viewModel::selectStream,
                 onSelectSubtitle = viewModel::selectSubtitle,
-                onSelectSpeed = { playbackSpeed = it },
+                onDownloadOffline = {
+                    val target = selectedStream ?: uiState.streamResult?.streams?.firstOrNull()
+                    if (target != null) viewModel.downloadCurrentEpisode(target)
+                },
                 onPrevEpisode = { prevPair?.let { viewModel.switchEpisode(it.first, it.second) } },
                 onNextEpisode = { nextPair?.let { viewModel.switchEpisode(it.first, it.second) } },
                 onSelectEpisode = { se, ep -> viewModel.switchEpisode(se, ep) },
@@ -514,6 +577,7 @@ private data class OverlayActions(
     val onBack: () -> Unit,
     val onToggleLock: () -> Unit,
     val onToggleResize: () -> Unit,
+    val onEnterPip: () -> Unit,
     val onToggleFullscreen: () -> Unit,
     val onToggleWatchlist: () -> Unit,
     val onTogglePlayPause: () -> Unit,
@@ -528,11 +592,13 @@ private data class SheetUiModel(
     val title: String,
     val episodeLine: String,
     val isTrailerFallback: Boolean,
+    val isPlayingOffline: Boolean,
+    val isDownloaded: Boolean,
+    val isDownloading: Boolean,
     val streams: List<MovieStream>,
     val selectedStream: MovieStream?,
     val subtitles: List<MovieSubtitle>,
     val selectedSubtitle: MovieSubtitle?,
-    val playbackSpeed: Float,
     val seasons: List<MovieSeason>,
     val currentSeason: Int,
     val currentEpisode: Int,
@@ -543,7 +609,7 @@ private data class SheetUiModel(
 private data class SheetActions(
     val onSelectStream: (MovieStream) -> Unit,
     val onSelectSubtitle: (MovieSubtitle?) -> Unit,
-    val onSelectSpeed: (Float) -> Unit,
+    val onDownloadOffline: () -> Unit,
     val onPrevEpisode: () -> Unit,
     val onNextEpisode: () -> Unit,
     val onSelectEpisode: (Int, Int) -> Unit,
@@ -634,6 +700,7 @@ private fun PlayerControlsOverlay(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OverlayIconBtn(icon = Icons.Rounded.PictureInPictureAlt, onClick = actions.onEnterPip)
                     OverlayIconBtn(
                         icon = if (model.inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                         tint = if (model.inWatchlist) CinemaPalette.AccentRed else Color.White,
@@ -812,6 +879,68 @@ private fun PlayerDetailsAndControlsSheet(
                         color = CinemaPalette.AccentRed,
                     )
                 }
+                if (model.isPlayingOffline) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF10B981).copy(alpha = 0.16f),
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DownloadDone,
+                                contentDescription = null,
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = AppLocaleManager.localized(
+                                    "Offline Mode • Playing from local storage",
+                                    "Mode Offline • Memutar dari penyimpanan lokal",
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF10B981),
+                            )
+                        }
+                    }
+                } else if (!model.isTrailerFallback && model.streams.isNotEmpty()) {
+                    val offlineColor = if (model.isDownloaded) Color(0xFF10B981) else MaterialTheme.colorScheme.onBackground
+                    Surface(
+                        onClick = { if (!model.isDownloading && !model.isDownloaded) actions.onDownloadOffline() },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (model.isDownloaded) Color(0xFF10B981).copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (model.isDownloaded) Color(0xFF10B981) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
+                        ),
+                        modifier = Modifier.padding(top = 6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (model.isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = if (model.isDownloaded) Color(0xFF10B981) else CinemaPalette.AccentRed,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Text(
+                                text = when {
+                                    model.isDownloaded -> AppLocaleManager.localized("Saved in Offline Mode", "Tersimpan di Mode Offline")
+                                    model.isDownloading -> AppLocaleManager.localized("Downloading for Offline...", "Sedang mengunduh Offline...")
+                                    else -> AppLocaleManager.localized("Save for Offline (${model.selectedStream?.quality.orEmpty()})", "Unduh Offline (${model.selectedStream?.quality.orEmpty()})")
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = offlineColor,
+                            )
+                        }
+                    }
+                }
                 if (model.isTrailerFallback) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -934,24 +1063,6 @@ private fun PlayerDetailsAndControlsSheet(
                             label = sub.languageName,
                             active = active,
                             onClick = { actions.onSelectSubtitle(sub) },
-                        )
-                    }
-                }
-            }
-        }
-
-        item(key = "speed_row") {
-            SelectorChipGroup(
-                icon = Icons.Rounded.Speed,
-                title = AppLocaleManager.localized("Playback Speed", "Kecepatan Putar"),
-            ) {
-                val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(speeds, key = { it }) { sp ->
-                        ChoicePill(
-                            label = "${sp}x",
-                            active = model.playbackSpeed == sp,
-                            onClick = { actions.onSelectSpeed(sp) },
                         )
                     }
                 }

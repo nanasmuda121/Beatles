@@ -5,6 +5,7 @@
 package com.nanzbeatles.nanas.movie
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
 data class MovieHomeUiState(
@@ -36,11 +38,13 @@ class MovieHomeViewModel @Inject constructor(
 
     val history: StateFlow<List<MovieWatchHistoryItem>> = MovieUserStore.history
     val watchlist: StateFlow<List<MovieWatchlistItem>> = MovieUserStore.watchlist
+    val offlineDownloads: StateFlow<List<MovieOfflineItem>> = MovieDownloadManager.downloads
 
     private var fetchJob: Job? = null
 
     init {
         MovieUserStore.ensureLoaded(context)
+        MovieDownloadManager.ensureLoaded(context)
         refresh(forceRefresh = false)
     }
 
@@ -306,14 +310,18 @@ class MovieLibraryViewModel @Inject constructor(
 ) : ViewModel() {
     val watchlist: StateFlow<List<MovieWatchlistItem>> = MovieUserStore.watchlist
     val history: StateFlow<List<MovieWatchHistoryItem>> = MovieUserStore.history
+    val offlineDownloads: StateFlow<List<MovieOfflineItem>> = MovieDownloadManager.downloads
 
     init {
         MovieUserStore.ensureLoaded(context)
+        MovieDownloadManager.ensureLoaded(context)
     }
 
     fun removeFromWatchlist(detailPath: String) = MovieUserStore.removeFromWatchlist(context, detailPath)
     fun removeHistoryItem(detailPath: String) = MovieUserStore.removeHistoryItem(context, detailPath)
     fun clearHistory() = MovieUserStore.clearHistory(context)
+    fun deleteOfflineDownload(id: String) = MovieDownloadManager.deleteOfflineItem(context, id)
+    fun refreshOffline() = MovieDownloadManager.ensureLoaded(context)
 }
 
 data class MovieDetailUiState(
@@ -324,6 +332,14 @@ data class MovieDetailUiState(
     val inWatchlist: Boolean = false,
     val resumeItem: MovieWatchHistoryItem? = null,
     val activeDetailPath: String = "",
+    val isOfflineFallback: Boolean = false,
+    val isLoadingDownloadOptions: Boolean = false,
+    val showDownloadPicker: Boolean = false,
+    val downloadStreams: List<MovieStream> = emptyList(),
+    val downloadSubtitle: MovieSubtitle? = null,
+    val downloadSeason: Int = 0,
+    val downloadEpisode: Int = 0,
+    val downloadNotice: String? = null,
 )
 
 @HiltViewModel
@@ -335,10 +351,13 @@ class MovieDetailViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(MovieDetailUiState())
     val uiState: StateFlow<MovieDetailUiState> = _uiState.asStateFlow()
 
+    val offlineDownloads: StateFlow<List<MovieOfflineItem>> = MovieDownloadManager.downloads
+
     private var loadJob: Job? = null
 
     init {
         MovieUserStore.ensureLoaded(context)
+        MovieDownloadManager.ensureLoaded(context)
         viewModelScope.launch {
             MovieUserStore.watchlist.collect {
                 val clean = _uiState.value.activeDetailPath
@@ -368,6 +387,7 @@ class MovieDetailViewModel @Inject constructor(
                     activeDetailPath = clean,
                     inWatchlist = MovieUserStore.isInWatchlist(clean),
                     resumeItem = MovieUserStore.getResumeItem(clean),
+                    isOfflineFallback = false,
                 )
             }
             repository.getDetail(clean, forceRefresh = forceRefresh)
@@ -386,17 +406,138 @@ class MovieDetailViewModel @Inject constructor(
                             inWatchlist = MovieUserStore.isInWatchlist(d.detailPath),
                             resumeItem = resume,
                             activeDetailPath = d.detailPath,
+                            isOfflineFallback = false,
                         )
                     }
                 }
                 .onFailure { err ->
+                    val offlineCopies = MovieDownloadManager.findAllCompletedForTitle(clean)
+                    if (offlineCopies.isNotEmpty()) {
+                        val first = offlineCopies.first()
+                        val grouped = offlineCopies.filter { it.episode > 0 }
+                            .groupBy { it.season.coerceAtLeast(1) }
+                            .map { (se, eps) ->
+                                MovieSeason(
+                                    seasonNumber = se,
+                                    maxEpisode = eps.maxOf { it.episode },
+                                    episodes = eps.map { it.episode }.distinct().sorted(),
+                                )
+                            }
+                            .sortedBy { it.seasonNumber }
+                        val synth = MovieDetail(
+                            subjectId = first.subjectId,
+                            subjectType = first.subjectType,
+                            typeLabel = first.typeLabel,
+                            totalEpisodes = grouped.sumOf { it.episodes.size },
+                            isEpisodic = first.subjectType == 2 || first.subjectType == 7 || grouped.isNotEmpty(),
+                            title = first.title,
+                            description = "Diputar dari penyimpanan Offline.",
+                            coverUrl = first.coverUrl,
+                            stillsUrl = first.stillsUrl,
+                            seasons = grouped,
+                            detailPath = first.detailPath,
+                        )
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = null,
+                                detail = synth,
+                                selectedSeason = grouped.firstOrNull()?.seasonNumber ?: 1,
+                                inWatchlist = MovieUserStore.isInWatchlist(clean),
+                                resumeItem = MovieUserStore.getResumeItem(clean),
+                                activeDetailPath = clean,
+                                isOfflineFallback = true,
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = err.message ?: "Gagal memuat detail film.",
+                            )
+                        }
+                    }
+                }
+        }
+    }
+
+    fun requestDownloadOptions(season: Int, episode: Int) {
+        val d = _uiState.value.detail ?: return
+        val se = if (d.isEpisodic) season.coerceAtLeast(1) else 0
+        val ep = if (d.isEpisodic) episode.coerceAtLeast(1) else 0
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoadingDownloadOptions = true,
+                    downloadNotice = null,
+                )
+            }
+            repository.getStream(
+                detailPath = d.detailPath,
+                subjectId = d.subjectId,
+                season = se,
+                episode = ep,
+            ).onSuccess { res ->
+                val usable = res.streams.filter { !it.isTrailerFallback && !it.isHls && it.url.isNotBlank() }
+                if (usable.isEmpty()) {
                     _uiState.update {
                         it.copy(
-                            isLoading = false,
-                            errorMessage = err.message ?: "Gagal memuat detail film.",
+                            isLoadingDownloadOptions = false,
+                            downloadNotice = "Sumber unduhan MP4 belum tersedia.",
+                        )
+                    }
+                } else {
+                    val prefSub = pickDefaultSubtitle(res.subtitles)
+                    _uiState.update {
+                        it.copy(
+                            isLoadingDownloadOptions = false,
+                            showDownloadPicker = true,
+                            downloadStreams = usable,
+                            downloadSubtitle = prefSub,
+                            downloadSeason = res.season,
+                            downloadEpisode = res.episode,
                         )
                     }
                 }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingDownloadOptions = false,
+                        downloadNotice = err.message ?: "Gagal mengambil link unduhan.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissDownloadPicker() {
+        _uiState.update { it.copy(showDownloadPicker = false) }
+    }
+
+    fun clearDownloadNotice() {
+        _uiState.update { it.copy(downloadNotice = null) }
+    }
+
+    fun startOfflineDownload(stream: MovieStream) {
+        val s = _uiState.value
+        val d = s.detail ?: return
+        val started = MovieDownloadManager.startOfflineDownload(
+            context = context,
+            detail = d,
+            stream = stream,
+            subtitle = s.downloadSubtitle,
+            season = s.downloadSeason,
+            episode = s.downloadEpisode,
+        )
+        _uiState.update {
+            it.copy(
+                showDownloadPicker = false,
+                downloadNotice = if (started != null) {
+                    "Mengunduh ${d.title} (${stream.quality}) ke Mode Offline..."
+                } else {
+                    "Gagal memulai unduhan."
+                },
+            )
         }
     }
 
@@ -418,6 +559,16 @@ class MovieDetailViewModel @Inject constructor(
         val saved = MovieUserStore.toggleWatchlist(context, d.toSummary())
         _uiState.update { it.copy(inWatchlist = saved) }
     }
+
+    private fun pickDefaultSubtitle(subs: List<MovieSubtitle>): MovieSubtitle? {
+        if (subs.isEmpty()) return null
+        return subs.firstOrNull {
+            it.languageCode.equals("id", ignoreCase = true) ||
+                it.languageCode.equals("in", ignoreCase = true) ||
+                it.languageName.contains("Indonesia", ignoreCase = true)
+        } ?: subs.firstOrNull { it.languageCode.equals("en", ignoreCase = true) }
+            ?: subs.firstOrNull()
+    }
 }
 
 data class MoviePlayerUiState(
@@ -433,6 +584,8 @@ data class MoviePlayerUiState(
     val inWatchlist: Boolean = false,
     val resumePositionMs: Long = 0L,
     val isPlayingTrailer: Boolean = false,
+    val isPlayingOffline: Boolean = false,
+    val downloadNotice: String? = null,
 )
 
 @HiltViewModel
@@ -444,10 +597,13 @@ class MoviePlayerViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(MoviePlayerUiState())
     val uiState: StateFlow<MoviePlayerUiState> = _uiState.asStateFlow()
 
+    val offlineDownloads: StateFlow<List<MovieOfflineItem>> = MovieDownloadManager.downloads
+
     private var loadJob: Job? = null
 
     init {
         MovieUserStore.ensureLoaded(context)
+        MovieDownloadManager.ensureLoaded(context)
     }
 
     fun start(
@@ -464,10 +620,48 @@ class MoviePlayerViewModel @Inject constructor(
                     isLoading = true,
                     errorMessage = null,
                     isPlayingTrailer = playTrailerOnly,
+                    isPlayingOffline = false,
                 )
             }
 
-            val detail = repository.getDetail(detailPath).getOrNull()
+            // First check immediate local offline match before network calls
+            val immediateOffline = if (!playTrailerOnly) {
+                MovieDownloadManager.findCompletedOffline(detailPath, season, episode)
+                    ?: (if (season == 0 && episode == 0) MovieDownloadManager.findAllCompletedForTitle(detailPath).firstOrNull() else null)
+            } else {
+                null
+            }
+
+            val detail = repository.getDetail(detailPath).getOrNull() ?: run {
+                val allOffline = MovieDownloadManager.findAllCompletedForTitle(detailPath)
+                if (allOffline.isNotEmpty()) {
+                    val first = allOffline.first()
+                    val grouped = allOffline.filter { it.episode > 0 }
+                        .groupBy { it.season.coerceAtLeast(1) }
+                        .map { (se, eps) ->
+                            MovieSeason(
+                                seasonNumber = se,
+                                maxEpisode = eps.maxOf { it.episode },
+                                episodes = eps.map { it.episode }.distinct().sorted(),
+                            )
+                        }
+                        .sortedBy { it.seasonNumber }
+                    MovieDetail(
+                        subjectId = first.subjectId,
+                        subjectType = first.subjectType,
+                        typeLabel = first.typeLabel,
+                        totalEpisodes = grouped.sumOf { it.episodes.size },
+                        isEpisodic = first.subjectType == 2 || first.subjectType == 7 || grouped.isNotEmpty(),
+                        title = first.title,
+                        coverUrl = first.coverUrl,
+                        stillsUrl = first.stillsUrl,
+                        seasons = grouped,
+                        detailPath = first.detailPath,
+                    )
+                } else {
+                    null
+                }
+            }
             val savedWatchlist = MovieUserStore.isInWatchlist(detailPath)
 
             if (playTrailerOnly) {
@@ -497,6 +691,7 @@ class MoviePlayerViewModel @Inject constructor(
                             selectedSubtitle = null,
                             inWatchlist = savedWatchlist,
                             isPlayingTrailer = true,
+                            isPlayingOffline = false,
                         )
                     }
                 } else {
@@ -534,6 +729,60 @@ class MoviePlayerViewModel @Inject constructor(
                 0L
             }
 
+            val offlineMatch = MovieDownloadManager.findCompletedOffline(detailPath, effectiveSeason, effectiveEpisode)
+                ?: immediateOffline
+            if (offlineMatch != null && File(offlineMatch.filePath).exists()) {
+                val localUri = Uri.fromFile(File(offlineMatch.filePath)).toString()
+                val offlineStream = MovieStream(
+                    format = "MP4",
+                    id = "offline",
+                    quality = "${offlineMatch.quality} Offline",
+                    resolution = 720,
+                    url = localUri,
+                    size = File(offlineMatch.filePath).length(),
+                    sizeFormatted = MovieDownloadManager.formatBytes(File(offlineMatch.filePath).length()),
+                )
+                val localSub = if (offlineMatch.subtitlePath.isNotBlank() && File(offlineMatch.subtitlePath).exists()) {
+                    MovieSubtitle(
+                        id = "offline_sub",
+                        languageCode = "id",
+                        languageName = "Offline Subtitle",
+                        srtUrl = Uri.fromFile(File(offlineMatch.subtitlePath)).toString(),
+                    )
+                } else {
+                    null
+                }
+                val prefSub = MovieUserStore.preferredSubtitle.value
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = null,
+                        detail = detail,
+                        streamResult = MovieStreamResult(
+                            subjectId = detail?.subjectId ?: offlineMatch.subjectId,
+                            detailPath = offlineMatch.detailPath,
+                            title = detail?.title ?: offlineMatch.title,
+                            isMovie = offlineMatch.subjectType == 1,
+                            season = offlineMatch.season,
+                            episode = offlineMatch.episode,
+                            streams = listOf(offlineStream),
+                            subtitles = listOfNotNull(localSub),
+                            hasResource = true,
+                        ),
+                        currentSeason = offlineMatch.season,
+                        currentEpisode = offlineMatch.episode,
+                        selectedStream = offlineStream,
+                        selectedSubtitle = if (prefSub == "off") null else localSub,
+                        subtitlesDisabled = prefSub == "off",
+                        inWatchlist = savedWatchlist,
+                        resumePositionMs = resumePos,
+                        isPlayingTrailer = false,
+                        isPlayingOffline = true,
+                    )
+                }
+                return@launch
+            }
+
             repository.getStream(
                 detailPath = detailPath,
                 subjectId = subjectId.ifBlank { detail?.subjectId.orEmpty() },
@@ -562,6 +811,7 @@ class MoviePlayerViewModel @Inject constructor(
                         inWatchlist = savedWatchlist,
                         resumePositionMs = resumePos,
                         isPlayingTrailer = chosenStream?.isTrailerFallback == true,
+                        isPlayingOffline = false,
                     )
                 }
             }.onFailure { err ->
@@ -574,6 +824,40 @@ class MoviePlayerViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun downloadCurrentEpisode(stream: MovieStream) {
+        val state = _uiState.value
+        val d = state.detail ?: MovieDetail(
+            subjectId = state.streamResult?.subjectId.orEmpty(),
+            subjectType = if (state.streamResult?.isMovie == false) 2 else 1,
+            typeLabel = if (state.streamResult?.isMovie == false) "Series" else "Movie",
+            isEpisodic = state.streamResult?.isMovie == false,
+            title = state.streamResult?.title.orEmpty(),
+            detailPath = state.streamResult?.detailPath.orEmpty(),
+        )
+        if (d.detailPath.isBlank() || stream.url.startsWith("file://")) return
+        val started = MovieDownloadManager.startOfflineDownload(
+            context = context,
+            detail = d,
+            stream = stream,
+            subtitle = state.selectedSubtitle ?: state.streamResult?.subtitles?.firstOrNull(),
+            season = state.currentSeason,
+            episode = state.currentEpisode,
+        )
+        _uiState.update {
+            it.copy(
+                downloadNotice = if (started != null) {
+                    "Mengunduh ${stream.quality} ke Mode Offline..."
+                } else {
+                    "Gagal memulai unduhan."
+                }
+            )
+        }
+    }
+
+    fun clearDownloadNotice() {
+        _uiState.update { it.copy(downloadNotice = null) }
     }
 
     fun switchEpisode(season: Int, episode: Int) {

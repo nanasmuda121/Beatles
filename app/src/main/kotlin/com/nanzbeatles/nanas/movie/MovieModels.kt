@@ -195,6 +195,54 @@ data class MovieWatchlistItem(
     val addedAtMs: Long = System.currentTimeMillis(),
 )
 
+enum class MovieDownloadStatus {
+    QUEUED,
+    DOWNLOADING,
+    COMPLETED,
+    FAILED;
+
+    companion object {
+        fun fromRaw(raw: String?): MovieDownloadStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FAILED
+    }
+}
+
+data class MovieOfflineItem(
+    val id: String,
+    val detailPath: String,
+    val subjectId: String = "",
+    val title: String,
+    val coverUrl: String = "",
+    val stillsUrl: String = "",
+    val subjectType: Int = 1,
+    val typeLabel: String = "Movie",
+    val season: Int = 0,
+    val episode: Int = 0,
+    val quality: String = "720p",
+    val filePath: String = "",
+    val subtitlePath: String = "",
+    val downloadId: Long = -1L,
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = 0L,
+    val status: MovieDownloadStatus = MovieDownloadStatus.QUEUED,
+    val createdAtMs: Long = System.currentTimeMillis(),
+) {
+    val progressFraction: Float
+        get() = when (status) {
+            MovieDownloadStatus.COMPLETED -> 1f
+            MovieDownloadStatus.DOWNLOADING -> if (totalBytes > 0L) (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+            else -> 0f
+        }
+
+    val isShortDrama: Boolean
+        get() = subjectType == 7 || typeLabel.equals("Short Drama", ignoreCase = true)
+}
+
+fun buildMovieOfflineKey(detailPath: String, season: Int = 0, episode: Int = 0): String {
+    val clean = detailPath.trim().removePrefix("/").substringAfterLast("/")
+    return "${clean}_S${season}_E${episode}"
+}
+
 fun buildMovieDetailRoute(detailPath: String): String {
     val clean = detailPath.trim().removePrefix("/").substringAfterLast("/")
     val enc = runCatching { URLEncoder.encode(clean, "UTF-8") }.getOrDefault(clean)

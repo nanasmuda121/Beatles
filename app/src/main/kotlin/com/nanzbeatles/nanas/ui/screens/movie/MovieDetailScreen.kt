@@ -4,6 +4,7 @@
 
 package com.nanzbeatles.nanas.ui.screens.movie
 
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -36,6 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
@@ -43,10 +46,12 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Theaters
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -67,6 +72,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -75,9 +82,12 @@ import coil3.request.crossfade
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.movie.MovieDetail
 import com.nanzbeatles.nanas.movie.MovieDetailViewModel
+import com.nanzbeatles.nanas.movie.MovieDownloadStatus
 import com.nanzbeatles.nanas.movie.MovieDub
 import com.nanzbeatles.nanas.movie.MovieSeason
+import com.nanzbeatles.nanas.movie.MovieStream
 import com.nanzbeatles.nanas.movie.MovieWatchHistoryItem
+import com.nanzbeatles.nanas.movie.buildMovieOfflineKey
 import com.nanzbeatles.nanas.movie.buildMoviePlayerRoute
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 
@@ -88,12 +98,27 @@ fun MovieDetailScreen(
     viewModel: MovieDetailViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val offlineDownloads by viewModel.offlineDownloads.collectAsState()
     val bottomAware = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
+    val context = LocalContext.current
     val bgColor = MaterialTheme.colorScheme.background
     val fgColor = MaterialTheme.colorScheme.onBackground
 
     LaunchedEffect(detailPath) {
         viewModel.load(detailPath)
+    }
+
+    LaunchedEffect(uiState.downloadNotice) {
+        val msg = uiState.downloadNotice ?: return@LaunchedEffect
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        viewModel.clearDownloadNotice()
+    }
+
+    val downloadedEpisodeKeys = remember(offlineDownloads, detailPath) {
+        offlineDownloads
+            .filter { it.status == MovieDownloadStatus.COMPLETED }
+            .map { it.id }
+            .toHashSet()
     }
 
     Box(modifier = Modifier.fillMaxSize().background(bgColor)) {
@@ -113,17 +138,28 @@ fun MovieDetailScreen(
 
             uiState.detail != null -> {
                 val detail = uiState.detail!!
+                val resume = uiState.resumeItem
+                val targetSe = if (!detail.isEpisodic) 0 else (resume?.season?.takeIf { it > 0 } ?: uiState.selectedSeason)
+                val targetEp = if (!detail.isEpisodic) 0 else (
+                    resume?.episode?.takeIf { it > 0 }
+                        ?: detail.seasons.firstOrNull { it.seasonNumber == targetSe }?.episodes?.firstOrNull()
+                        ?: 1
+                    )
+                val targetDownloaded = buildMovieOfflineKey(detail.detailPath, targetSe, targetEp) in downloadedEpisodeKeys
                 MovieDetailContent(
                     detail = detail,
                     selectedSeason = uiState.selectedSeason,
                     inWatchlist = uiState.inWatchlist,
                     resumeItem = uiState.resumeItem,
+                    isMainTargetDownloaded = targetDownloaded,
+                    isLoadingDownloadOptions = uiState.isLoadingDownloadOptions,
+                    downloadedKeys = downloadedEpisodeKeys,
                     bottomAwarePadding = bottomAware,
                     onSelectSeason = viewModel::selectSeason,
                     onToggleWatchlist = viewModel::toggleWatchlist,
+                    onRequestDownload = { se, ep -> viewModel.requestDownloadOptions(se, ep) },
                     onSwitchDub = { dub -> viewModel.load(dub.detailPath) },
                     onPlayMain = {
-                        val resume = uiState.resumeItem
                         val firstSe = detail.seasons.firstOrNull()
                         val se = if (!detail.isEpisodic) 0 else (resume?.season?.takeIf { it > 0 } ?: firstSe?.seasonNumber ?: 1)
                         val ep = if (!detail.isEpisodic) 0 else (resume?.episode?.takeIf { it > 0 } ?: firstSe?.episodes?.firstOrNull() ?: 1)
@@ -159,6 +195,17 @@ fun MovieDetailScreen(
                     },
                 )
             }
+        }
+
+        if (uiState.showDownloadPicker) {
+            DownloadQualityDialog(
+                title = uiState.detail?.title.orEmpty(),
+                season = uiState.downloadSeason,
+                episode = uiState.downloadEpisode,
+                streams = uiState.downloadStreams,
+                onSelectStream = viewModel::startOfflineDownload,
+                onDismiss = viewModel::dismissDownloadPicker,
+            )
         }
 
         DetailTopOverlayBar(
@@ -231,9 +278,13 @@ private fun MovieDetailContent(
     selectedSeason: Int,
     inWatchlist: Boolean,
     resumeItem: MovieWatchHistoryItem?,
+    isMainTargetDownloaded: Boolean,
+    isLoadingDownloadOptions: Boolean,
+    downloadedKeys: Set<String>,
     bottomAwarePadding: androidx.compose.ui.unit.Dp,
     onSelectSeason: (Int) -> Unit,
     onToggleWatchlist: () -> Unit,
+    onRequestDownload: (Int, Int) -> Unit,
     onSwitchDub: (MovieDub) -> Unit,
     onPlayMain: () -> Unit,
     onPlayEpisode: (Int, Int) -> Unit,
@@ -252,12 +303,21 @@ private fun MovieDetailContent(
         }
 
         item(key = "cta_cluster") {
+            val targetSe = if (!detail.isEpisodic) 0 else (resumeItem?.season?.takeIf { it > 0 } ?: selectedSeason)
+            val targetEp = if (!detail.isEpisodic) 0 else (
+                resumeItem?.episode?.takeIf { it > 0 }
+                    ?: detail.seasons.firstOrNull { it.seasonNumber == targetSe }?.episodes?.firstOrNull()
+                    ?: 1
+                )
             DetailActionButtons(
                 detail = detail,
                 resumeItem = resumeItem,
                 inWatchlist = inWatchlist,
+                isDownloaded = isMainTargetDownloaded,
+                isLoadingDownload = isLoadingDownloadOptions,
                 onPlayMain = onPlayMain,
                 onPlayTrailer = onPlayTrailer,
+                onDownloadClick = { onRequestDownload(targetSe, targetEp) },
                 onToggleWatchlist = onToggleWatchlist,
             )
         }
@@ -323,9 +383,11 @@ private fun MovieDetailContent(
         if (detail.seasons.isNotEmpty()) {
             item(key = "seasons_episodes") {
                 EpisodesSection(
+                    detailPath = detail.detailPath,
                     seasons = detail.seasons,
                     selectedSeason = selectedSeason,
                     resumeItem = resumeItem,
+                    downloadedKeys = downloadedKeys,
                     onSelectSeason = onSelectSeason,
                     onPlayEpisode = onPlayEpisode,
                 )
@@ -464,8 +526,11 @@ private fun DetailActionButtons(
     detail: MovieDetail,
     resumeItem: MovieWatchHistoryItem?,
     inWatchlist: Boolean,
+    isDownloaded: Boolean,
+    isLoadingDownload: Boolean,
     onPlayMain: () -> Unit,
     onPlayTrailer: () -> Unit,
+    onDownloadClick: () -> Unit,
     onToggleWatchlist: () -> Unit,
 ) {
     val fgColor = MaterialTheme.colorScheme.onBackground
@@ -529,6 +594,36 @@ private fun DetailActionButtons(
                         text = "Trailer",
                         color = fgColor,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                }
+            }
+        }
+
+        Surface(
+            onClick = { if (!isLoadingDownload) onDownloadClick() },
+            shape = RoundedCornerShape(14.dp),
+            color = if (isDownloaded) Color(0xFF10B981).copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                width = 0.9.dp,
+                color = if (isDownloaded) Color(0xFF10B981) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+            ),
+        ) {
+            Box(
+                modifier = Modifier.padding(12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isLoadingDownload) {
+                    CircularProgressIndicator(
+                        color = CinemaPalette.AccentRed,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                        contentDescription = "Offline Download",
+                        tint = if (isDownloaded) Color(0xFF10B981) else fgColor,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -673,9 +768,11 @@ private fun SubtitleLanguagesStrip(subtitles: List<String>) {
 
 @Composable
 private fun EpisodesSection(
+    detailPath: String,
     seasons: List<MovieSeason>,
     selectedSeason: Int,
     resumeItem: MovieWatchHistoryItem?,
+    downloadedKeys: Set<String>,
     onSelectSeason: (Int) -> Unit,
     onPlayEpisode: (Int, Int) -> Unit,
 ) {
@@ -764,13 +861,18 @@ private fun EpisodesSection(
                 ) {
                     rowEps.forEach { epNum ->
                         val isResumed = resumeItem?.season == activeSeason.seasonNumber && resumeItem.episode == epNum
+                        val isEpOffline = buildMovieOfflineKey(detailPath, activeSeason.seasonNumber, epNum) in downloadedKeys
                         Surface(
                             onClick = { onPlayEpisode(activeSeason.seasonNumber, epNum) },
                             shape = RoundedCornerShape(12.dp),
                             color = if (isResumed) CinemaPalette.AccentRed else MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(
                                 width = 0.8.dp,
-                                color = if (isResumed) CinemaPalette.AccentRed else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
+                                color = when {
+                                    isResumed -> CinemaPalette.AccentRed
+                                    isEpOffline -> Color(0xFF10B981)
+                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                                },
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -782,11 +884,115 @@ private fun EpisodesSection(
                                     color = if (isResumed) Color.White else fgColor,
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 )
+                                if (isEpOffline) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF10B981))
+                                    )
+                                }
                             }
                         }
                     }
                     repeat(5 - rowEps.size) {
                         Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadQualityDialog(
+    title: String,
+    season: Int,
+    episode: Int,
+    streams: List<MovieStream>,
+    onSelectStream: (MovieStream) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val fgColor = MaterialTheme.colorScheme.onBackground
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = AppLocaleManager.localized("Download for Offline Mode", "Unduh untuk Mode Offline"),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = fgColor,
+                )
+                val epLabel = if (season > 0 && episode > 0) "$title • S$season Ep $episode" else title
+                Text(
+                    text = epLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = fgColor.copy(alpha = 0.72f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                streams.forEach { s ->
+                    Surface(
+                        onClick = { onSelectStream(s) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    tint = CinemaPalette.AccentRed,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = s.quality,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = fgColor,
+                                )
+                            }
+                            if (s.sizeFormatted.isNotBlank()) {
+                                Text(
+                                    text = s.sizeFormatted,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = fgColor.copy(alpha = 0.65f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) {
+                        Text(AppLocaleManager.localized("Cancel", "Batal"), color = CinemaPalette.AccentRed)
                     }
                 }
             }

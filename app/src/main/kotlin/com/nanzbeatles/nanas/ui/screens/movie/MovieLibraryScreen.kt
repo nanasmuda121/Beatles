@@ -38,6 +38,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
@@ -50,9 +52,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,8 +68,12 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
+import com.nanzbeatles.nanas.movie.MovieDownloadManager
+import com.nanzbeatles.nanas.movie.MovieDownloadStatus
 import com.nanzbeatles.nanas.movie.MovieItem
 import com.nanzbeatles.nanas.movie.MovieLibraryViewModel
+import com.nanzbeatles.nanas.movie.MovieOfflineItem
+import com.nanzbeatles.nanas.movie.MovieUserStore
 import com.nanzbeatles.nanas.movie.MovieWatchHistoryItem
 import com.nanzbeatles.nanas.movie.buildMovieDetailRoute
 import com.nanzbeatles.nanas.movie.buildMoviePlayerRoute
@@ -86,10 +89,11 @@ fun MovieLibraryScreen(
 ) {
     val watchlist by viewModel.watchlist.collectAsState()
     val history by viewModel.history.collectAsState()
+    val offlineDownloads by viewModel.offlineDownloads.collectAsState()
+    val selectedTab by MovieUserStore.selectedLibraryTab.collectAsState()
     val openModeMenu = LocalOpenModeMenu.current
     val bottomAware = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
     val fgColor = MaterialTheme.colorScheme.onBackground
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -98,18 +102,20 @@ fun MovieLibraryScreen(
     ) {
         MovieTopHeader(
             subtitle = AppLocaleManager.localized(
-                "Saved Watchlist & Watch History",
-                "Daftar Tontonan & Riwayat Putar",
+                "Watchlist, History & Offline Mode",
+                "Watchlist, Riwayat & Mode Offline",
             ),
             onOpenModeMenu = openModeMenu,
             onSearchClick = { navController.navigate(Screens.MovieSearch.route) },
+            onRefreshClick = { viewModel.refreshOffline() },
         )
 
         LibrarySegmentedToggle(
             selectedTab = selectedTab,
             watchlistCount = watchlist.size,
             historyCount = history.size,
-            onSelectTab = { selectedTab = it },
+            offlineCount = offlineDownloads.size,
+            onSelectTab = { MovieUserStore.selectLibraryTab(it) },
         )
 
         if (selectedTab == 0) {
@@ -177,7 +183,7 @@ fun MovieLibraryScreen(
                     }
                 }
             }
-        } else {
+        } else if (selectedTab == 1) {
             if (history.isEmpty()) {
                 LibraryEmptyView(
                     icon = Icons.Rounded.History,
@@ -253,6 +259,84 @@ fun MovieLibraryScreen(
                     }
                 }
             }
+        } else {
+            if (offlineDownloads.isEmpty()) {
+                LibraryEmptyView(
+                    icon = Icons.Rounded.DownloadDone,
+                    title = AppLocaleManager.localized("Offline Mode is empty", "Mode Offline masih kosong"),
+                    subtitle = AppLocaleManager.localized(
+                        "Tap the Download button on any movie, series episode, or player to watch offline anytime.",
+                        "Ketuk tombol Unduh pada detail film, episode, atau pemutar untuk ditonton kapan saja tanpa kuota.",
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 10.dp,
+                        bottom = bottomAware + 24.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "offline_summary") {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = AppLocaleManager.localized(
+                                        "Offline Storage (${offlineDownloads.size})",
+                                        "Penyimpanan Offline (${offlineDownloads.size})",
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = fgColor,
+                                )
+                                Text(
+                                    text = MovieDownloadManager.totalOfflineStorageFormatted(),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF10B981),
+                                )
+                            }
+                        }
+                    }
+
+                    items(offlineDownloads, key = { it.id }) { item ->
+                        OfflineDownloadRowCard(
+                            item = item,
+                            onPlay = {
+                                if (item.status == MovieDownloadStatus.COMPLETED) {
+                                    navController.navigate(
+                                        buildMoviePlayerRoute(
+                                            detailPath = item.detailPath,
+                                            subjectId = item.subjectId,
+                                            season = item.season,
+                                            episode = item.episode,
+                                        )
+                                    )
+                                }
+                            },
+                            onOpenDetail = {
+                                navController.navigate(buildMovieDetailRoute(item.detailPath))
+                            },
+                            onDelete = { viewModel.deleteOfflineDownload(item.id) },
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -262,6 +346,7 @@ private fun LibrarySegmentedToggle(
     selectedTab: Int,
     watchlistCount: Int,
     historyCount: Int,
+    offlineCount: Int,
     onSelectTab: (Int) -> Unit,
 ) {
     val fgColor = MaterialTheme.colorScheme.onBackground
@@ -277,11 +362,12 @@ private fun LibrarySegmentedToggle(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             listOf(
                 AppLocaleManager.localized("Watchlist ($watchlistCount)", "Watchlist ($watchlistCount)"),
                 AppLocaleManager.localized("History ($historyCount)", "Riwayat ($historyCount)"),
+                AppLocaleManager.localized("Offline ($offlineCount)", "Offline ($offlineCount)"),
             ).forEachIndexed { idx, label ->
                 val active = idx == selectedTab
                 val bg by animateColorAsState(
@@ -305,12 +391,143 @@ private fun LibrarySegmentedToggle(
                         Text(
                             text = label,
                             color = txt,
-                            style = MaterialTheme.typography.labelLarge.copy(
+                            style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineDownloadRowCard(
+    item: MovieOfflineItem,
+    onPlay: () -> Unit,
+    onOpenDetail: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+    val fgColor = MaterialTheme.colorScheme.onBackground
+    val ready = item.status == MovieDownloadStatus.COMPLETED
+    val downloading = item.status == MovieDownloadStatus.DOWNLOADING || item.status == MovieDownloadStatus.QUEUED
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = if (ready) onPlay else onOpenDetail),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(120.dp)
+                    .aspectRatio(16f / 10f)
+                    .clip(RoundedCornerShape(12.dp)),
+            ) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(item.stillsUrl.ifBlank { item.coverUrl })
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.34f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (ready) Color(0xFF10B981) else Color.Black.copy(alpha = 0.6f),
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (ready) Icons.Rounded.PlayArrow else Icons.Rounded.Downloading,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+                if (downloading) {
+                    LinearProgressIndicator(
+                        progress = { item.progressFraction.coerceAtLeast(0.05f) },
+                        color = CinemaPalette.AccentRed,
+                        trackColor = Color.White.copy(alpha = 0.25f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(3.5.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = fgColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val meta = buildList {
+                    if (item.season > 0 && item.episode > 0) add("S${item.season} • Ep ${item.episode}")
+                    else add(item.typeLabel)
+                    add(item.quality)
+                }.joinToString(" • ")
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fgColor.copy(alpha = 0.68f),
+                )
+                val statusText = when (item.status) {
+                    MovieDownloadStatus.COMPLETED -> "Offline Siap • ${MovieDownloadManager.formatBytes(item.bytesDownloaded)}"
+                    MovieDownloadStatus.DOWNLOADING -> {
+                        val pct = (item.progressFraction * 100f).roundToInt()
+                        "Mengunduh $pct% (${MovieDownloadManager.formatBytes(item.bytesDownloaded)})"
+                    }
+                    MovieDownloadStatus.QUEUED -> "Menunggu antrean..."
+                    MovieDownloadStatus.FAILED -> "Unduhan gagal"
+                }
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = when (item.status) {
+                        MovieDownloadStatus.COMPLETED -> Color(0xFF10B981)
+                        MovieDownloadStatus.FAILED -> CinemaPalette.AccentRed
+                        else -> CinemaPalette.RatingGold
+                    },
+                )
+            }
+
+            IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Delete",
+                    tint = fgColor.copy(alpha = 0.65f),
+                    modifier = Modifier.size(19.dp),
+                )
             }
         }
     }

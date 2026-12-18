@@ -343,6 +343,25 @@ class MainActivity : ComponentActivity() {
         syncUtils.tryRealtimeSync(minIntervalMs = 25_000L)
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            com.nanzbeatles.nanas.movie.MoviePipController.isVideoPlayerActive &&
+            com.nanzbeatles.nanas.movie.MoviePipController.isVideoPlaying
+        ) {
+            com.nanzbeatles.nanas.movie.MoviePipController.enterPip(this)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        com.nanzbeatles.nanas.movie.MoviePipController.setInPipMode(isInPictureInPictureMode)
+    }
+
     override fun onStop() {
         com.nanzbeatles.nanas.ui.component.DynamicIslandOverlayState.setAppInForeground(false)
         val isCurrentlyPlaying = playerConnection?.isPlaying?.value == true
@@ -844,10 +863,14 @@ class MainActivity : ComponentActivity() {
                     navigationItems.map { it.route }.toSet()
                 }
 
+                val isInPipMode by com.nanzbeatles.nanas.movie.MoviePipController.isInPipMode.collectAsState()
                 val isGameRoute = currentRoute?.startsWith("game_") == true
+                val isMovieRoute = currentRoute?.startsWith("movie_") == true
+                val isMovieViewerRoute = currentRoute?.startsWith("movie_player") == true ||
+                    currentRoute?.startsWith("movie_detail") == true
                 val isImmersiveGameRoute = currentRoute in Screens.ImmersiveGameRoutes
-                val shouldShowNavigationBar = remember(currentRoute, navigationItemRoutes, isGameRoute) {
-                    !isGameRoute && (
+                val shouldShowNavigationBar = remember(currentRoute, navigationItemRoutes, isGameRoute, isInPipMode) {
+                    !isGameRoute && !isInPipMode && (
                         currentRoute == null ||
                             navigationItemRoutes.contains(currentRoute) ||
                             currentRoute!!.startsWith("search/") ||
@@ -855,8 +878,9 @@ class MainActivity : ComponentActivity() {
                         )
                 }
                 val isStoryViewerRoute = currentRoute?.startsWith("story_viewer") == true ||
-                    currentRoute?.startsWith("movie_player") == true ||
-                    isImmersiveGameRoute
+                    isMovieRoute ||
+                    isImmersiveGameRoute ||
+                    isInPipMode
 
                 val windowSize = configuration.containerDpSize
                 val isLandscape = windowSize.width > windowSize.height
@@ -1050,6 +1074,13 @@ class MainActivity : ComponentActivity() {
                     }
                     if (playerBottomSheetState.isExpanded) {
                         playerBottomSheetState.collapseSoft()
+                    }
+                    if (targetMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.MOVIE) {
+                        runCatching {
+                            if (playerConnection?.player?.isPlaying == true) {
+                                playerConnection?.player?.pause()
+                            }
+                        }
                     }
                     val destRoute = when (targetMode) {
                         com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY -> Screens.StoryHome.route
@@ -1463,13 +1494,15 @@ class MainActivity : ComponentActivity() {
                             // Pre-calculate values for graphicsLayer to avoid reading state during composition
                             val navBarTotalHeight = bottomInset + NavigationBarHeight
 
-                            if (!showRail && currentRoute != "wrapped") {
+                            if (!showRail && currentRoute != "wrapped" && !isInPipMode) {
                                 Box(modifier = Modifier.graphicsLayer { clip = false }) {
-                                    BottomSheetPlayer(
-                                        state = playerBottomSheetState,
-                                        navController = navController,
-                                        pureBlack = pureBlack
-                                    )
+                                    if (!isMovieRoute) {
+                                        BottomSheetPlayer(
+                                            state = playerBottomSheetState,
+                                            navController = navController,
+                                            pureBlack = pureBlack
+                                        )
+                                    }
 
                                     AppNavigationBar(
                                         navigationItems = navigationItems,
@@ -1499,7 +1532,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             } else {
-                                if (currentRoute != "wrapped") {
+                                if (currentRoute != "wrapped" && !isMovieRoute && !isInPipMode) {
                                     BottomSheetPlayer(
                                         state = playerBottomSheetState,
                                         navController = navController,
@@ -1551,7 +1584,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            if (showRail && currentRoute != "wrapped" && !isImmersiveGameRoute) {
+                            if (showRail && currentRoute != "wrapped" && !isImmersiveGameRoute && !isMovieViewerRoute && !isInPipMode) {
                                 AppNavigationRail(
                                     navigationItems = navigationItems,
                                     currentRoute = currentRoute,
