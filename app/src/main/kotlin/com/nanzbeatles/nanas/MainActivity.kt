@@ -780,12 +780,12 @@ class MainActivity : ComponentActivity() {
                 }
                 var showModeSwitcherPopup by rememberSaveable { mutableStateOf(false) }
 
-                // Navigation items switch cleanly between Music tabs and Baca Cerita (Webtoon ID) tabs
+                // Navigation items switch cleanly between Music, Baca Cerita, and Movie tabs
                 val navigationItems = remember(activeExperienceMode) {
-                    if (activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY) {
-                        Screens.StoryScreens
-                    } else {
-                        Screens.MainScreens
+                    when (activeExperienceMode) {
+                        com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY -> Screens.StoryScreens
+                        com.nanzbeatles.nanas.webtoon.AppExperienceMode.MOVIE -> Screens.MovieScreens
+                        else -> Screens.MainScreens
                     }
                 }
                 
@@ -854,7 +854,9 @@ class MainActivity : ComponentActivity() {
                             currentRoute!!.startsWith("story_schedule")
                         )
                 }
-                val isStoryViewerRoute = currentRoute?.startsWith("story_viewer") == true || isImmersiveGameRoute
+                val isStoryViewerRoute = currentRoute?.startsWith("story_viewer") == true ||
+                    currentRoute?.startsWith("movie_player") == true ||
+                    isImmersiveGameRoute
 
                 val windowSize = configuration.containerDpSize
                 val isLandscape = windowSize.width > windowSize.height
@@ -906,6 +908,7 @@ class MainActivity : ComponentActivity() {
                         currentRoute == Screens.Search.route ||
                         currentRoute == Screens.Profile.route ||
                         currentRoute?.startsWith("story_") == true ||
+                        currentRoute?.startsWith("movie_") == true ||
                         currentRoute?.startsWith("game_") == true
                     ) {
                         0.dp
@@ -1051,6 +1054,7 @@ class MainActivity : ComponentActivity() {
                     val destRoute = when (targetMode) {
                         com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY -> Screens.StoryHome.route
                         com.nanzbeatles.nanas.webtoon.AppExperienceMode.GAME -> Screens.GameHome.route
+                        com.nanzbeatles.nanas.webtoon.AppExperienceMode.MOVIE -> Screens.MovieHome.route
                         com.nanzbeatles.nanas.webtoon.AppExperienceMode.MUSIC -> Screens.Home.route
                     }
                     navController.navigate(destRoute) {
@@ -1618,6 +1622,7 @@ class MainActivity : ComponentActivity() {
                                         tabOpenedFromShortcut == NavigationTab.PROFILE -> Screens.Profile.route
                                         activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY -> Screens.StoryHome.route
                                         activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.GAME -> Screens.GameHome.route
+                                        activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.MOVIE -> Screens.MovieHome.route
                                         defaultOpenTab == NavigationTab.HOME -> Screens.Home.route
                                         defaultOpenTab == NavigationTab.LIBRARY -> Screens.Library.route
                                         defaultOpenTab == NavigationTab.PROFILE -> Screens.Profile.route

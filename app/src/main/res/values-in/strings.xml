@@ -1169,4 +1169,9 @@
     <string name="tab_story_search">Cari</string>
     <string name="tab_story_library">Rak Baca</string>
     <string name="mode_game">Mode Game</string>
+    <string name="tab_movie_home">Beranda</string>
+    <string name="tab_movie_explore">Trending</string>
+    <string name="tab_movie_search">Cari</string>
+    <string name="tab_movie_library">Koleksi</string>
+    <string name="mode_movie">Mode Movie</string>
 </resources>

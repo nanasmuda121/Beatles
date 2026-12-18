@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -157,6 +160,7 @@ fun AppModeSwitcherDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -227,6 +231,23 @@ fun AppModeSwitcherDialog(
                     onClick = {
                         onDismiss()
                         onSelectMode(AppExperienceMode.GAME)
+                    },
+                )
+
+                ModeChoiceCard(
+                    title = AppLocaleManager.localized("Movie Mode", "Mode Movie"),
+                    subtitle = AppLocaleManager.localized(
+                        "Stream HD movies, series & short dramas",
+                        "Nonton film, series & drama pendek HD + subtitle",
+                    ),
+                    icon = Icons.Rounded.Movie,
+                    selected = currentMode == AppExperienceMode.MOVIE,
+                    primaryBg = primaryBg,
+                    primaryFg = primaryFg,
+                    surfaceFg = surfaceFg,
+                    onClick = {
+                        onDismiss()
+                        onSelectMode(AppExperienceMode.MOVIE)
                     },
                 )
             }

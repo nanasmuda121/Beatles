@@ -10,14 +10,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.nanzbeatles.nanas.R
@@ -102,6 +106,42 @@ sealed class Screens(
         route = "game_home",
         vectorInactive = Icons.Rounded.SportsEsports,
         vectorActive = Icons.Rounded.SportsEsports,
+    )
+
+    object MovieHome : Screens(
+        titleId = R.string.tab_movie_home,
+        iconIdInactive = R.drawable.home_outlined,
+        iconIdActive = R.drawable.home_filled,
+        route = "movie_home",
+        vectorInactive = Icons.Outlined.Movie,
+        vectorActive = Icons.Rounded.Movie,
+    )
+
+    object MovieExplore : Screens(
+        titleId = R.string.tab_movie_explore,
+        iconIdInactive = R.drawable.grid_view,
+        iconIdActive = R.drawable.grid_view,
+        route = "movie_explore",
+        vectorInactive = Icons.Outlined.Whatshot,
+        vectorActive = Icons.Rounded.Whatshot,
+    )
+
+    object MovieSearch : Screens(
+        titleId = R.string.tab_movie_search,
+        iconIdInactive = R.drawable.search,
+        iconIdActive = R.drawable.search,
+        route = "movie_search",
+        vectorInactive = Icons.Rounded.Search,
+        vectorActive = Icons.Rounded.Search,
+    )
+
+    object MovieLibrary : Screens(
+        titleId = R.string.tab_movie_library,
+        iconIdInactive = R.drawable.favorite_border,
+        iconIdActive = R.drawable.favorite,
+        route = "movie_library",
+        vectorInactive = Icons.Outlined.BookmarkBorder,
+        vectorActive = Icons.Rounded.Bookmark,
     )
 
     object GameRhythm : Screens(
@@ -204,6 +244,7 @@ sealed class Screens(
     companion object {
         val MainScreens = listOf(Home, Search, Library, Profile)
         val StoryScreens = listOf(StoryHome, StorySchedule, StorySearch, StoryLibrary)
+        val MovieScreens = listOf(MovieHome, MovieExplore, MovieSearch, MovieLibrary)
         val GameScreens = listOf(GameHome, GameRhythm, GameLyrics, GameCatcher)
         val ImmersiveGameRoutes = setOf(
             GameRhythm.route,

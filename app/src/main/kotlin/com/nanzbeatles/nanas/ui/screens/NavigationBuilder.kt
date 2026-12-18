@@ -64,6 +64,12 @@ import com.nanzbeatles.nanas.ui.screens.story.StoryHomeScreen
 import com.nanzbeatles.nanas.ui.screens.story.StoryLibraryScreen
 import com.nanzbeatles.nanas.ui.screens.story.StorySearchScreen
 import com.nanzbeatles.nanas.ui.screens.story.StoryViewerScreen
+import com.nanzbeatles.nanas.ui.screens.movie.MovieDetailScreen
+import com.nanzbeatles.nanas.ui.screens.movie.MovieExploreScreen
+import com.nanzbeatles.nanas.ui.screens.movie.MovieHomeScreen
+import com.nanzbeatles.nanas.ui.screens.movie.MovieLibraryScreen
+import com.nanzbeatles.nanas.ui.screens.movie.MoviePlayerScreen
+import com.nanzbeatles.nanas.ui.screens.movie.MovieSearchScreen
 import com.nanzbeatles.nanas.ui.screens.game.BeatCatcherScreen
 import com.nanzbeatles.nanas.ui.screens.game.BeatDodgerScreen
 import com.nanzbeatles.nanas.ui.screens.game.ChordMasterScreen
@@ -641,5 +647,81 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable(Screens.GameMemoryMatch.route) {
         MemoryMatchScreen(navController)
+    }
+
+    // Mode Movie / Film, Series & Short Drama Routes
+    composable(Screens.MovieHome.route) {
+        MovieHomeScreen(navController)
+    }
+
+    composable(Screens.MovieExplore.route) {
+        MovieExploreScreen(navController)
+    }
+
+    composable(Screens.MovieSearch.route) {
+        MovieSearchScreen(navController)
+    }
+
+    composable(Screens.MovieLibrary.route) {
+        MovieLibraryScreen(navController)
+    }
+
+    composable(
+        route = "movie_detail/{detailPath}",
+        arguments = listOf(
+            navArgument("detailPath") {
+                type = NavType.StringType
+            }
+        )
+    ) { backStackEntry ->
+        val rawPath = backStackEntry.arguments?.getString("detailPath").orEmpty()
+        val decodedPath = runCatching { URLDecoder.decode(rawPath, "UTF-8") }.getOrDefault(rawPath)
+        MovieDetailScreen(
+            detailPath = decodedPath,
+            navController = navController,
+        )
+    }
+
+    composable(
+        route = "movie_player/{detailPath}?subjectId={subjectId}&se={se}&ep={ep}&trailer={trailer}",
+        enterTransition = { fadeIn(tween(170)) },
+        exitTransition = { fadeOut(tween(140)) },
+        popEnterTransition = { fadeIn(tween(150)) },
+        popExitTransition = { fadeOut(tween(140)) },
+        arguments = listOf(
+            navArgument("detailPath") { type = NavType.StringType },
+            navArgument("subjectId") {
+                type = NavType.StringType
+                defaultValue = ""
+            },
+            navArgument("se") {
+                type = NavType.IntType
+                defaultValue = 0
+            },
+            navArgument("ep") {
+                type = NavType.IntType
+                defaultValue = 0
+            },
+            navArgument("trailer") {
+                type = NavType.BoolType
+                defaultValue = false
+            },
+        )
+    ) { backStackEntry ->
+        val rawPath = backStackEntry.arguments?.getString("detailPath").orEmpty()
+        val rawSub = backStackEntry.arguments?.getString("subjectId").orEmpty()
+        val decodedPath = runCatching { URLDecoder.decode(rawPath, "UTF-8") }.getOrDefault(rawPath)
+        val decodedSub = runCatching { URLDecoder.decode(rawSub, "UTF-8") }.getOrDefault(rawSub)
+        val se = backStackEntry.arguments?.getInt("se") ?: 0
+        val ep = backStackEntry.arguments?.getInt("ep") ?: 0
+        val isTrailer = backStackEntry.arguments?.getBoolean("trailer") ?: false
+        MoviePlayerScreen(
+            detailPath = decodedPath,
+            subjectId = decodedSub,
+            season = se,
+            episode = ep,
+            playTrailerOnly = isTrailer,
+            navController = navController,
+        )
     }
 }

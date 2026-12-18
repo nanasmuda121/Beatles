@@ -7,7 +7,8 @@ package com.nanzbeatles.nanas.webtoon
 enum class AppExperienceMode {
     MUSIC,
     STORY,
-    GAME;
+    GAME,
+    MOVIE;
 
     companion object {
         fun fromPref(value: String?): AppExperienceMode =

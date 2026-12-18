@@ -38,6 +38,10 @@ object ThemeEffectWhitelist {
         "story_schedule?tab={tab}",
         Screens.StorySearch.route,
         Screens.StoryLibrary.route,
+        Screens.MovieHome.route,
+        Screens.MovieExplore.route,
+        Screens.MovieSearch.route,
+        Screens.MovieLibrary.route,
     )
 
     /**
@@ -89,6 +93,8 @@ object ThemeEffectWhitelist {
         "recognition_history",
         "story_detail/{titleNo}?type={type}&server={server}&url={url}",
         "story_viewer/{titleNo}/{episodeNo}?type={type}&server={server}&viewerUrl={viewerUrl}&posterUrl={posterUrl}",
+        "movie_detail/{detailPath}",
+        "movie_player/{detailPath}?subjectId={subjectId}&se={se}&ep={ep}&trailer={trailer}",
         Screens.GameHome.route,
         Screens.GameRhythm.route,
         Screens.GameLyrics.route,
@@ -118,6 +124,10 @@ object ThemeEffectWhitelist {
         "story_schedule?tab={tab}",
         Screens.StorySearch.route,
         Screens.StoryLibrary.route,
+        Screens.MovieHome.route,
+        Screens.MovieExplore.route,
+        Screens.MovieSearch.route,
+        Screens.MovieLibrary.route,
         "online_playlist/{playlistId}",
         "online_podcast/{playlistId}",
         "local_playlist/{playlistId}",

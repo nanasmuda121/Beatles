@@ -1169,4 +1169,9 @@
     <string name="tab_story_search">Search</string>
     <string name="tab_story_library">Shelf</string>
     <string name="mode_game">Game Mode</string>
+    <string name="tab_movie_home">Home</string>
+    <string name="tab_movie_explore">Trending</string>
+    <string name="tab_movie_search">Search</string>
+    <string name="tab_movie_library">Watchlist</string>
+    <string name="mode_movie">Movie Mode</string>
 </resources>
