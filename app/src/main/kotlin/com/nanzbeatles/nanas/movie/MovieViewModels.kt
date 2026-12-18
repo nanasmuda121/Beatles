@@ -11,6 +11,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +24,7 @@ import javax.inject.Inject
 
 data class MovieHomeUiState(
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val feed: MovieHomeFeed = MovieHomeFeed(),
     val selectedFilter: MovieContentFilter = MovieContentFilter.ALL,
@@ -59,29 +62,103 @@ class MovieHomeViewModel @Inject constructor(
     fun refresh(forceRefresh: Boolean = true) {
         fetchJob?.cancel()
         fetchJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repository.getHomeFeed(forceRefresh = forceRefresh)
-                .onSuccess { feed ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = if (feed.heroItems.isEmpty() && feed.categories.isEmpty()) {
-                                "Katalog film belum tersedia saat ini."
-                            } else {
-                                null
-                            },
-                            feed = feed,
-                        )
+            val cached = if (!forceRefresh) repository.readDiskHomeFeed(context) else null
+            if (cached != null && (cached.heroItems.isNotEmpty() || cached.categories.isNotEmpty())) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = true,
+                        errorMessage = null,
+                        feed = cached,
+                    )
+                }
+                repository.getHomeFeed(forceRefresh = true)
+                    .onSuccess { fresh ->
+                        if (fresh.heroItems.isNotEmpty() || fresh.categories.isNotEmpty()) {
+                            repository.writeDiskHomeFeed(context, fresh)
+                            _uiState.update {
+                                it.copy(isLoading = false, isRefreshing = false, errorMessage = null, feed = fresh)
+                            }
+                        } else {
+                            _uiState.update { it.copy(isRefreshing = false) }
+                        }
+                    }
+                    .onFailure {
+                        _uiState.update { it.copy(isRefreshing = false) }
+                    }
+                return@launch
+            }
+
+            _uiState.update {
+                it.copy(
+                    isLoading = it.feed.heroItems.isEmpty() && it.feed.categories.isEmpty(),
+                    isRefreshing = it.feed.heroItems.isNotEmpty() || it.feed.categories.isNotEmpty(),
+                    errorMessage = null,
+                )
+            }
+
+            coroutineScope {
+                val homeDeferred = async { repository.getHomeFeed(forceRefresh = forceRefresh) }
+                val trendingDeferred = async {
+                    if (_uiState.value.feed.categories.isEmpty()) {
+                        repository.getTrending(page = 1, perPage = 16)
+                    } else {
+                        Result.success(emptyList())
                     }
                 }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = err.message ?: "Gagal memuat katalog Movie.",
-                        )
+
+                // Render fast Trending snapshot (~1s) while larger full Home catalog finishes
+                val fastTrendingJob = launch {
+                    val quickList = trendingDeferred.await().getOrDefault(emptyList())
+                    if (quickList.isNotEmpty() && _uiState.value.feed.categories.isEmpty()) {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isRefreshing = true,
+                                errorMessage = null,
+                                feed = MovieHomeFeed(
+                                    heroItems = quickList.take(5),
+                                    categories = listOf(MovieCategory("Trending Saat Ini", quickList)),
+                                ),
+                            )
+                        }
                     }
                 }
+
+                val homeResult = homeDeferred.await()
+                fastTrendingJob.cancel()
+                homeResult
+                    .onSuccess { feed ->
+                        if (feed.heroItems.isNotEmpty() || feed.categories.isNotEmpty()) {
+                            repository.writeDiskHomeFeed(context, feed)
+                        }
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                errorMessage = if (feed.heroItems.isEmpty() && feed.categories.isEmpty() && it.feed.categories.isEmpty()) {
+                                    "Katalog film belum tersedia saat ini."
+                                } else {
+                                    null
+                                },
+                                feed = if (feed.heroItems.isNotEmpty() || feed.categories.isNotEmpty()) feed else it.feed,
+                            )
+                        }
+                    }
+                    .onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                errorMessage = if (it.feed.categories.isEmpty()) {
+                                    err.message ?: "Gagal memuat katalog Movie."
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+            }
         }
     }
 }

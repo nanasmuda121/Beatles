@@ -11,12 +11,14 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 import java.text.DecimalFormat
@@ -35,7 +37,8 @@ class MovieRepository @Inject constructor() {
         private const val BASE_URL = "https://h5-api.aoneroom.com/wefeed-h5api-bff"
         private const val ORIGIN_URL = "https://themoviebox.xyz"
         private const val DEFAULT_LANG = "id"
-        private const val CACHE_TTL_MS = 5 * 60 * 1000L
+        private const val CACHE_TTL_MS = 10 * 60 * 1000L
+        private const val DISK_HOME_CACHE_FILE = "movie_home_compact_v1.json"
         const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 
@@ -62,8 +65,10 @@ class MovieRepository @Inject constructor() {
     }
 
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(18, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+        .retryOnConnectionFailure(true)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -784,5 +789,102 @@ class MovieRepository @Inject constructor() {
         val idx = (log10(bytes.toDouble()) / log10(1024.0)).toInt().coerceIn(0, sizes.lastIndex)
         val num = bytes / 1024.0.pow(idx.toDouble())
         return "${DecimalFormat("#.#").format(num)} ${sizes[idx]}"
+    }
+
+    suspend fun readDiskHomeFeed(context: Context): MovieHomeFeed? = withContext(Dispatchers.IO) {
+        homeCache?.data?.let { return@withContext it }
+        runCatching {
+            val file = File(context.applicationContext.cacheDir, DISK_HOME_CACHE_FILE)
+            if (!file.exists() || file.length() <= 2L) return@runCatching null
+            val root = JSONObject(file.readText())
+            val heroArr = root.optJSONArray("heroItems") ?: JSONArray()
+            val heroList = buildList {
+                for (i in 0 until heroArr.length()) {
+                    heroArr.optJSONObject(i)?.let { add(decodeCompactItem(it)) }
+                }
+            }
+            val catsArr = root.optJSONArray("categories") ?: JSONArray()
+            val catList = buildList {
+                for (i in 0 until catsArr.length()) {
+                    val co = catsArr.optJSONObject(i) ?: continue
+                    val title = co.optString("title")
+                    val arr = co.optJSONArray("items") ?: JSONArray()
+                    val items = buildList {
+                        for (j in 0 until arr.length()) {
+                            arr.optJSONObject(j)?.let { add(decodeCompactItem(it)) }
+                        }
+                    }
+                    if (title.isNotBlank() && items.isNotEmpty()) {
+                        add(MovieCategory(title = title, items = items))
+                    }
+                }
+            }
+            if (heroList.isEmpty() && catList.isEmpty()) return@runCatching null
+            val feed = MovieHomeFeed(heroItems = heroList, categories = catList)
+            homeCache = CachedHome(feed, file.lastModified())
+            feed
+        }.getOrNull()
+    }
+
+    suspend fun writeDiskHomeFeed(context: Context, feed: MovieHomeFeed) = withContext(Dispatchers.IO) {
+        runCatching {
+            if (feed.heroItems.isEmpty() && feed.categories.isEmpty()) return@runCatching
+            val heroArr = JSONArray().apply {
+                feed.heroItems.forEach { put(encodeCompactItem(it)) }
+            }
+            val catsArr = JSONArray().apply {
+                feed.categories.forEach { cat ->
+                    put(
+                        JSONObject().apply {
+                            put("title", cat.title)
+                            put("items", JSONArray().apply { cat.items.forEach { put(encodeCompactItem(it)) } })
+                        }
+                    )
+                }
+            }
+            val root = JSONObject().apply {
+                put("heroItems", heroArr)
+                put("categories", catsArr)
+            }
+            val file = File(context.applicationContext.cacheDir, DISK_HOME_CACHE_FILE)
+            file.writeText(root.toString())
+        }
+    }
+
+    private fun encodeCompactItem(item: MovieItem): JSONObject = JSONObject().apply {
+        put("subjectId", item.subjectId)
+        put("subjectType", item.subjectType)
+        put("typeLabel", item.typeLabel)
+        put("title", item.title)
+        put("year", item.year)
+        put("durationFormatted", item.durationFormatted)
+        put("genre", JSONArray(item.genre))
+        put("coverUrl", item.coverUrl)
+        put("stillsUrl", item.stillsUrl)
+        put("imdbRating", item.imdbRating)
+        put("detailPath", item.detailPath)
+    }
+
+    private fun decodeCompactItem(o: JSONObject): MovieItem {
+        val gArr = o.optJSONArray("genre") ?: JSONArray()
+        val genres = buildList {
+            for (i in 0 until gArr.length()) {
+                val g = gArr.optString(i)
+                if (g.isNotBlank()) add(g)
+            }
+        }
+        return MovieItem(
+            subjectId = o.optString("subjectId"),
+            subjectType = o.optInt("subjectType", 1),
+            typeLabel = o.optString("typeLabel", "Movie"),
+            title = o.optString("title"),
+            year = o.optString("year"),
+            durationFormatted = o.optString("durationFormatted"),
+            genre = genres,
+            coverUrl = o.optString("coverUrl"),
+            stillsUrl = o.optString("stillsUrl"),
+            imdbRating = o.optString("imdbRating", "0.0"),
+            detailPath = o.optString("detailPath"),
+        )
     }
 }

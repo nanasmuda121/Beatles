@@ -296,7 +296,8 @@ private fun HeroSlideCard(
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(item.bannerImageUrl)
-                    .crossfade(true)
+                    .size(900, 520)
+                    .crossfade(180)
                     .build(),
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
@@ -502,7 +503,8 @@ private fun ContinueWatchingCard(
                 AsyncImage(
                     model = ImageRequest.Builder(context)
                         .data(item.stillsUrl.ifBlank { item.coverUrl })
-                        .crossfade(true)
+                        .size(420, 250)
+                        .crossfade(150)
                         .build(),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
@@ -718,7 +720,8 @@ fun MoviePosterCard(
                     AsyncImage(
                         model = ImageRequest.Builder(context)
                             .data(item.posterImageUrl)
-                            .crossfade(true)
+                            .size(320, 480)
+                            .crossfade(150)
                             .build(),
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,

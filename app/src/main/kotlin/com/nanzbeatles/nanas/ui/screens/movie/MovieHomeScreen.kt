@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -128,6 +129,16 @@ fun MovieHomeScreen(
             onSearchClick = { navController.navigate(Screens.MovieSearch.route) },
             onRefreshClick = { viewModel.refresh(forceRefresh = true) },
         )
+
+        if (uiState.isRefreshing) {
+            LinearProgressIndicator(
+                color = CinemaPalette.AccentRed,
+                trackColor = Color.Transparent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+            )
+        }
 
         when {
             uiState.isLoading && uiState.feed.heroItems.isEmpty() && uiState.feed.categories.isEmpty() -> {
