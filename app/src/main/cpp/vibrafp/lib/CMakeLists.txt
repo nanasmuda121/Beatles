@@ -2,11 +2,26 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project("vibra_fp")
 
-# Stub implementation for vibra_fp library
-# This provides a dummy implementation that returns an empty signature
-
 add_library(vibra_fp SHARED
     vibra_fp.cpp
+)
+
+if(NOT DEFINED SEAL_ENABLED)
+    set(SEAL_ENABLED 0)
+endif()
+
+if(NOT DEFINED SEAL_SEED)
+    set(SEAL_SEED 0)
+endif()
+
+if(NOT DEFINED SEAL_DIGEST)
+    set(SEAL_DIGEST "")
+endif()
+
+target_compile_definitions(vibra_fp PRIVATE
+    SEAL_ENABLED=${SEAL_ENABLED}
+    SEAL_SEED=${SEAL_SEED}
+    SEAL_DIGEST="${SEAL_DIGEST}"
 )
 
 target_compile_options(vibra_fp PRIVATE
@@ -14,8 +29,16 @@ target_compile_options(vibra_fp PRIVATE
     -Wextra
     -Werror
     -O2
+    -fvisibility=hidden
+    -ffunction-sections
+    -fdata-sections
 )
 
-# Set C++ standard
+target_link_options(vibra_fp PRIVATE
+    -Wl,--gc-sections
+    -Wl,--exclude-libs,ALL
+    -Wl,-s
+)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

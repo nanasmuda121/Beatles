@@ -113,6 +113,12 @@ class App : Application(), SingletonImageLoader.Factory {
             initializeSettings()
             observeSettingsChanges()
         }
+
+        // Delayed secondary runtime integrity verification (resists single-callsite patching)
+        applicationScope.launch(Dispatchers.Default) {
+            delay(5_500L)
+            com.nanzbeatles.nanas.utils.SecurityGuard.verifyRuntimeIntegrity(this@App)
+        }
     }
 
     private suspend fun initializeSettings() {

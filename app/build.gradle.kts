@@ -1,5 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.jvm.toolchain.JavaLanguageVersion
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.Properties
 
 val localProperties = Properties()
@@ -186,12 +189,69 @@ android {
         }
     }
 
+    // Derive dynamic XOR-masked release signing certificate SHA-256 for runtime anti-tamper checks.
+    // Works automatically with CI secrets and buyer forks using their own release keystore.
+    val releaseSigningConfig = signingConfigs.getByName("release")
+    val releaseSealPair: Pair<Int, String> = runCatching {
+        val ksFile = releaseSigningConfig.storeFile
+        val ksPass = releaseSigningConfig.storePassword.orEmpty()
+        val alias = releaseSigningConfig.keyAlias.orEmpty()
+        if (ksFile != null && ksFile.exists() && alias.isNotEmpty()) {
+            val ks = KeyStore.getInstance(ksFile, ksPass.toCharArray())
+            val cert = ks.getCertificate(alias)
+                ?: ks.getCertificate(alias.lowercase(Locale.ROOT))
+            if (cert != null) {
+                val digest = MessageDigest.getInstance("SHA-256").digest(cert.encoded)
+                val seed = ((digest[0].toInt() and 0xFF) xor 0x5A) and 0xFF
+                val maskedHex = buildString(64) {
+                    for (i in digest.indices) {
+                        val mask = (seed xor ((i * 53 + 29) and 0xFF)) and 0xFF
+                        append("%02x".format((digest[i].toInt() and 0xFF) xor mask))
+                    }
+                }
+                seed to maskedHex
+            } else {
+                logger.warn("Security seal skipped: signing alias not found in keystore")
+                0 to ""
+            }
+        } else {
+            logger.warn("Security seal skipped: release keystore unavailable")
+            0 to ""
+        }
+    }.getOrElse { ex ->
+        logger.warn("Security seal skipped: ${ex.javaClass.simpleName}")
+        0 to ""
+    }
+
+    val sealSeed = releaseSealPair.first
+    val sigDigestMasked = releaseSealPair.second
+    val sealEnabled = if (sigDigestMasked.length == 64) 1 else 0
+    if (sealEnabled == 1) {
+        logger.lifecycle("Security seal enabled (seed=0x${sealSeed.toString(16)})")
+    }
+
+    fun maskSealUtf8(value: String, seed: Int): String {
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        return buildString(bytes.size * 2) {
+            for (i in bytes.indices) {
+                val mask = (seed xor ((i * 41 + 13) and 0xFF)) and 0xFF
+                append("%02x".format((bytes[i].toInt() and 0xFF) xor mask))
+            }
+        }
+    }
+    val expectedPkgMasked = if (sealEnabled == 1) maskSealUtf8(defaultConfig.applicationId.orEmpty(), sealSeed) else ""
+    val expectedAppMasked = if (sealEnabled == 1) maskSealUtf8("${namespace}.App", sealSeed) else ""
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             isCrunchPngs = true
             isDebuggable = false
+            buildConfigField("String", "SIG_DIGEST_MASKED", "\"$sigDigestMasked\"")
+            buildConfigField("Int", "SIG_MASK_SEED", "$sealSeed")
+            buildConfigField("String", "EXPECTED_PKG_MASKED", "\"$expectedPkgMasked\"")
+            buildConfigField("String", "EXPECTED_APP_MASKED", "\"$expectedAppMasked\"")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -201,7 +261,10 @@ android {
                 cmake {
                     arguments += listOf(
                         "-DENABLE_LTO=ON",
-                        "-DCMAKE_BUILD_TYPE=Release"
+                        "-DCMAKE_BUILD_TYPE=Release",
+                        "-DSEAL_ENABLED=$sealEnabled",
+                        "-DSEAL_SEED=$sealSeed",
+                        "-DSEAL_DIGEST=$sigDigestMasked"
                     )
                 }
             }
@@ -212,12 +275,19 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
+            buildConfigField("String", "SIG_DIGEST_MASKED", "\"\"")
+            buildConfigField("Int", "SIG_MASK_SEED", "0")
+            buildConfigField("String", "EXPECTED_PKG_MASKED", "\"\"")
+            buildConfigField("String", "EXPECTED_APP_MASKED", "\"\"")
             signingConfig = signingConfigs.getByName("debug")
             externalNativeBuild {
                 cmake {
                     arguments += listOf(
                         "-DENABLE_LTO=OFF",
-                        "-DCMAKE_BUILD_TYPE=Debug"
+                        "-DCMAKE_BUILD_TYPE=Debug",
+                        "-DSEAL_ENABLED=0",
+                        "-DSEAL_SEED=0",
+                        "-DSEAL_DIGEST="
                     )
                 }
             }
