@@ -13,7 +13,6 @@ java {
 }
 
 dependencies {
-    compileOnly("com.android.tools.build:gradle-api:9.0.0")
-    compileOnly("org.ow2.asm:asm:9.7.1")
-    compileOnly("org.ow2.asm:asm-commons:9.7.1")
+    implementation("com.android.tools.build:gradle:9.0.0")
+    implementation("org.ow2.asm:asm:9.7.1")
 }
