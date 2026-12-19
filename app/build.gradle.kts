@@ -1,7 +1,11 @@
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationScope
+import com.nanzbeatles.build.StringVaultClassVisitorFactory
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Locale
 import java.util.Properties
 
@@ -18,6 +22,49 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.secrets)
 }
+
+// Per-build randomized keys for bytecode string encryption (release builds only).
+// Source files stay clean/unencoded; only compiled DEX string literals are encrypted.
+val vaultRng = SecureRandom()
+val vaultKey0 = vaultRng.nextInt()
+val vaultKey1 = vaultRng.nextInt() or 1
+val vaultBaseChar = 0x0100 + vaultRng.nextInt(0x0380)
+val strVaultDir = layout.buildDirectory.dir("generated/source/strvault/release").get().asFile
+val strVaultFile = strVaultDir.resolve("com/nanzbeatles/nanas/utils/StrVault.java")
+strVaultFile.parentFile.mkdirs()
+strVaultFile.writeText(
+    """
+    package com.nanzbeatles.nanas.utils;
+
+    import java.nio.charset.StandardCharsets;
+
+    public final class StrVault {
+        private static final int K0 = $vaultKey0;
+        private static final int K1 = $vaultKey1;
+        private static final int BASE = $vaultBaseChar;
+
+        private StrVault() {}
+
+        public static String d(String enc, int salt1, int salt2) {
+            int len = enc.length();
+            byte[] out = new byte[len];
+            int state = K0 ^ salt1 ^ ((salt2 * 0x9E3779B9) >>> 3) ^ (len * 0x85EBCA6B);
+            int prev = (salt2 ^ K1) & 0xFF;
+            for (int i = 0; i < len; i++) {
+                state ^= (state << 13);
+                state ^= (state >>> 17);
+                state ^= (state << 5);
+                int ks = (state ^ (state >>> 11) ^ (i * 0x27D4EB2D)) & 0xFF;
+                int cb = (enc.charAt(i) - BASE) & 0xFF;
+                out[i] = (byte) ((cb ^ ks ^ prev) & 0xFF);
+                prev = cb;
+                state += K1 + (cb << 1);
+            }
+            return new String(out, StandardCharsets.UTF_8);
+        }
+    }
+    """.trimIndent()
+)
 
 
 android {
@@ -239,8 +286,37 @@ android {
             }
         }
     }
+    fun maskSealSha256(value: String, seed: Int): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return buildString(64) {
+            for (i in digest.indices) {
+                val mask = (seed xor ((i * 53 + 29) and 0xFF)) and 0xFF
+                append("%02x".format((digest[i].toInt() and 0xFF) xor mask))
+            }
+        }
+    }
+    fun readStringResource(resName: String): String {
+        val xmlFile = file("src/main/res/values/strings.xml")
+        if (!xmlFile.exists()) return ""
+        val regex = Regex("""<string\s+[^>]*name="${Regex.escape(resName)}"[^>]*>([^<]*)</string>""")
+        return regex.find(xmlFile.readText(Charsets.UTF_8))?.groupValues?.get(1)?.trim().orEmpty()
+    }
+    val appNameMobile = readStringResource("app_name")
+    val appNameTv = readStringResource("app_name_tv").ifEmpty { appNameMobile }
     val expectedPkgMasked = if (sealEnabled == 1) maskSealUtf8(defaultConfig.applicationId.orEmpty(), sealSeed) else ""
     val expectedAppMasked = if (sealEnabled == 1) maskSealUtf8("${namespace}.App", sealSeed) else ""
+    val expectedLabelMobileMasked = if (sealEnabled == 1 && appNameMobile.isNotEmpty()) maskSealSha256(appNameMobile, sealSeed) else ""
+    val expectedLabelTvMasked = if (sealEnabled == 1 && appNameTv.isNotEmpty()) maskSealSha256(appNameTv, sealSeed) else ""
+
+    productFlavors.named("mobile") {
+        buildConfigField("String", "EXPECTED_LABEL_MASKED", "\"$expectedLabelMobileMasked\"")
+    }
+    productFlavors.named("tv") {
+        buildConfigField("String", "EXPECTED_LABEL_MASKED", "\"$expectedLabelTvMasked\"")
+    }
+
+    (sourceSets.findByName("release") ?: sourceSets.create("release")).java.srcDir(strVaultDir)
+    logger.lifecycle("String vault armed (base=0x${vaultBaseChar.toString(16)})")
 
     buildTypes {
         release {
@@ -264,7 +340,10 @@ android {
                         "-DCMAKE_BUILD_TYPE=Release",
                         "-DSEAL_ENABLED=$sealEnabled",
                         "-DSEAL_SEED=$sealSeed",
-                        "-DSEAL_DIGEST=$sigDigestMasked"
+                        "-DSEAL_DIGEST=$sigDigestMasked",
+                        "-DSEAL_PKG=$expectedPkgMasked",
+                        "-DSEAL_LABEL_A=$expectedLabelMobileMasked",
+                        "-DSEAL_LABEL_B=$expectedLabelTvMasked"
                     )
                 }
             }
@@ -287,7 +366,10 @@ android {
                         "-DCMAKE_BUILD_TYPE=Debug",
                         "-DSEAL_ENABLED=0",
                         "-DSEAL_SEED=0",
-                        "-DSEAL_DIGEST="
+                        "-DSEAL_DIGEST=",
+                        "-DSEAL_PKG=",
+                        "-DSEAL_LABEL_A=",
+                        "-DSEAL_LABEL_B="
                     )
                 }
             }
@@ -396,6 +478,22 @@ android {
             excludes += "DebugProbesKt.bin"
             excludes += "kotlin-tooling-metadata.json"
         }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.instrumentation.transformClassesWith(
+            StringVaultClassVisitorFactory::class.java,
+            InstrumentationScope.ALL
+        ) { params ->
+            params.key0.set(vaultKey0)
+            params.key1.set(vaultKey1)
+            params.baseChar.set(vaultBaseChar)
+        }
+        variant.instrumentation.setAsmFramesComputationMode(
+            FramesComputationMode.COPY_FRAMES
+        )
     }
 }
 

@@ -20,6 +20,18 @@
 #define SEAL_DIGEST ""
 #endif
 
+#ifndef SEAL_PKG
+#define SEAL_PKG ""
+#endif
+
+#ifndef SEAL_LABEL_A
+#define SEAL_LABEL_A ""
+#endif
+
+#ifndef SEAL_LABEL_B
+#define SEAL_LABEL_B ""
+#endif
+
 namespace {
 
 #if SEAL_ENABLED == 1
@@ -240,8 +252,7 @@ static int hex_val(char c) {
     return -1;
 }
 
-static bool decode_expected_digest(uint8_t out[32]) {
-    const char* masked = SEAL_DIGEST;
+static bool decode_hex32_masked(const char* masked, uint8_t out[32], unsigned mul, unsigned add) {
     if (masked == nullptr || std::strlen(masked) != 64) return false;
     const uint8_t seed = static_cast<uint8_t>(SEAL_SEED & 0xFF);
     for (int i = 0; i < 32; ++i) {
@@ -249,9 +260,67 @@ static bool decode_expected_digest(uint8_t out[32]) {
         int lo = hex_val(masked[i * 2 + 1]);
         if (hi < 0 || lo < 0) return false;
         uint8_t mb = static_cast<uint8_t>((hi << 4) | lo);
-        uint8_t mask = static_cast<uint8_t>(seed ^ ((static_cast<unsigned>(i) * 53u + 29u) & 0xFFu));
+        uint8_t mask = static_cast<uint8_t>(seed ^ ((static_cast<unsigned>(i) * mul + add) & 0xFFu));
         out[i] = static_cast<uint8_t>(mb ^ mask);
     }
+    return true;
+}
+
+static bool decode_expected_digest(uint8_t out[32]) {
+    return decode_hex32_masked(SEAL_DIGEST, out, 53u, 29u);
+}
+
+static bool decode_str_masked(const char* masked, std::string& out, unsigned mul, unsigned add) {
+    if (masked == nullptr) return false;
+    size_t hex_len = std::strlen(masked);
+    if (hex_len == 0 || (hex_len % 2u) != 0u) return false;
+    size_t n = hex_len / 2u;
+    out.assign(n, '\0');
+    const uint8_t seed = static_cast<uint8_t>(SEAL_SEED & 0xFF);
+    for (size_t i = 0; i < n; ++i) {
+        int hi = hex_val(masked[i * 2u]);
+        int lo = hex_val(masked[i * 2u + 1u]);
+        if (hi < 0 || lo < 0) return false;
+        uint8_t mb = static_cast<uint8_t>((hi << 4) | lo);
+        uint8_t mask = static_cast<uint8_t>(seed ^ ((static_cast<unsigned>(i) * mul + add) & 0xFFu));
+        out[i] = static_cast<char>(mb ^ mask);
+    }
+    return true;
+}
+
+// Verify process package name straight from /proc/self/cmdline (immune to Context.getPackageName hooks)
+bool check_cmdline_package() {
+    std::string expected_pkg;
+    if (!decode_str_masked(SEAL_PKG, expected_pkg, 41u, 13u)) {
+        return false;
+    }
+    // XOR-masked "/proc/self/cmdline" (key = 0x61)
+    static const uint8_t enc_cmdline[] = {
+        0x5F, 0x21, 0x5C, 0x60, 0x8F, 0xE2, 0xD9, 0xEE, 0x04,
+        0x2F, 0x09, 0x64, 0x89, 0xA1, 0xCE, 0xEA, 0x0E, 0x24
+    };
+    std::string raw;
+    if (!read_file_text(decode_xor(enc_cmdline, sizeof(enc_cmdline), 0x61u), raw)) {
+        return false;
+    }
+    size_t end = raw.find_first_of("\0:", 0, 2);
+    std::string actual_pkg = (end == std::string::npos) ? raw : raw.substr(0, end);
+    if (actual_pkg.empty()) return false;
+    return actual_pkg != expected_pkg;
+}
+
+// Verify SHA-256 of runtime app label matches build-time allowed mobile/TV labels
+bool check_app_label(const std::string& label) {
+    uint8_t exp_a[32];
+    uint8_t exp_b[32];
+    bool has_a = decode_hex32_masked(SEAL_LABEL_A, exp_a, 53u, 29u);
+    bool has_b = decode_hex32_masked(SEAL_LABEL_B, exp_b, 53u, 29u);
+    if (!has_a && !has_b) return false;
+    if (label.empty()) return true;
+    uint8_t digest[32];
+    sha256_compute(reinterpret_cast<const uint8_t*>(label.data()), label.size(), digest);
+    if (has_a && std::memcmp(digest, exp_a, 32) == 0) return false;
+    if (has_b && std::memcmp(digest, exp_b, 32) == 0) return false;
     return true;
 }
 
@@ -402,11 +471,14 @@ Java_com_nanzbeatles_nanas_recognition_VibraSignature_fromI16(
 // bit 0: active ptrace tracer
 // bit 1: injected instrumentation lib in /proc/self/maps
 // bit 2: APK signing block v2/v3 cert mismatch
+// bit 3: /proc/self/cmdline package name mismatch
+// bit 4: runtime app label hash mismatch
 JNIEXPORT jint JNICALL
 Java_com_nanzbeatles_nanas_recognition_VibraSignature_n0(
         JNIEnv* env,
         jclass /* clazz */,
-        jstring apkPath) {
+        jstring apkPath,
+        jstring appLabel) {
 #if SEAL_ENABLED == 1
     jint flags = 0;
     if (check_tracer()) flags |= 1;
@@ -425,6 +497,17 @@ Java_com_nanzbeatles_nanas_recognition_VibraSignature_n0(
             }
         }
     }
+    if (check_cmdline_package()) flags |= 8;
+    if (appLabel != nullptr) {
+        const char* utf = env->GetStringUTFChars(appLabel, nullptr);
+        if (utf != nullptr) {
+            std::string label(utf);
+            env->ReleaseStringUTFChars(appLabel, utf);
+            if (check_app_label(label)) {
+                flags |= 16;
+            }
+        }
+    }
     if (flags != 0) {
         _exit(1);
     }
@@ -432,6 +515,7 @@ Java_com_nanzbeatles_nanas_recognition_VibraSignature_n0(
 #else
     (void)env;
     (void)apkPath;
+    (void)appLabel;
     return 0;
 #endif
 }

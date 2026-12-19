@@ -117,13 +117,16 @@ object SecurityGuard {
 
         val appCtx = context.applicationContext ?: context
         val apkPath = appCtx.applicationInfo.sourceDir.orEmpty()
+        val appLabel = runCatching {
+            appCtx.applicationInfo.loadLabel(appCtx.packageManager).toString()
+        }.getOrDefault("")
 
         val tampered = isDebuggableOrDebugged(appCtx) ||
-            isPackageOrAppTampered(appCtx) ||
+            isPackageOrAppTampered(appCtx, appLabel) ||
             isSignatureTampered(appCtx, apkPath) ||
             hasKillerArtifacts(appCtx, apkPath) ||
             hasActiveInjection() ||
-            (apkPath.isNotEmpty() && VibraSignature.verifyNativeSeal(apkPath) != 0)
+            (apkPath.isNotEmpty() && VibraSignature.verifyNativeSeal(apkPath, appLabel) != 0)
 
         if (tampered) {
             terminateSilently()
@@ -142,7 +145,7 @@ object SecurityGuard {
         return isDebuggableFlagSet || isDebuggerActive || isTraced
     }
 
-    private fun isPackageOrAppTampered(context: Context): Boolean {
+    private fun isPackageOrAppTampered(context: Context, appLabel: String): Boolean {
         val expectedPkg = decodeStringMasked(BuildConfig.EXPECTED_PKG_MASKED, BuildConfig.SIG_MASK_SEED)
         if (!expectedPkg.isNullOrEmpty() && context.packageName != expectedPkg) {
             return true
@@ -151,6 +154,16 @@ object SecurityGuard {
         val actualApp = context.applicationInfo.className
         if (!expectedApp.isNullOrEmpty() && !actualApp.isNullOrEmpty() && actualApp != expectedApp) {
             return true
+        }
+        val expectedLabelHash = decodeHexMasked(BuildConfig.EXPECTED_LABEL_MASKED, BuildConfig.SIG_MASK_SEED)
+        if (expectedLabelHash != null) {
+            if (appLabel.isEmpty()) return true
+            val actualLabelHash = runCatching {
+                MessageDigest.getInstance("SHA-256").digest(appLabel.toByteArray(Charsets.UTF_8))
+            }.getOrNull() ?: return false
+            if (!actualLabelHash.contentEquals(expectedLabelHash)) {
+                return true
+            }
         }
         return false
     }

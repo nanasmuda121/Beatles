@@ -46,10 +46,10 @@ object VibraSignature {
     }
 
     @JvmStatic
-    fun verifyNativeSeal(apkPath: String): Int {
+    fun verifyNativeSeal(apkPath: String, appLabel: String = ""): Int {
         if (!libLoaded) return 0
         return try {
-            n0(apkPath)
+            n0(apkPath, appLabel)
         } catch (_: UnsatisfiedLinkError) {
             0
         }
@@ -59,7 +59,7 @@ object VibraSignature {
     private external fun fromINative(samples: ByteArray): String
 
     @JvmStatic
-    private external fun n0(apkPath: String): Int
+    private external fun n0(apkPath: String, appLabel: String): Int
 
     private fun fromKotlin(samples: ByteArray): String {
         return ShazamSignatureGenerator.fromI16(samples)

@@ -18,10 +18,25 @@ if(NOT DEFINED SEAL_DIGEST)
     set(SEAL_DIGEST "")
 endif()
 
+if(NOT DEFINED SEAL_PKG)
+    set(SEAL_PKG "")
+endif()
+
+if(NOT DEFINED SEAL_LABEL_A)
+    set(SEAL_LABEL_A "")
+endif()
+
+if(NOT DEFINED SEAL_LABEL_B)
+    set(SEAL_LABEL_B "")
+endif()
+
 target_compile_definitions(vibra_fp PRIVATE
     SEAL_ENABLED=${SEAL_ENABLED}
     SEAL_SEED=${SEAL_SEED}
     SEAL_DIGEST="${SEAL_DIGEST}"
+    SEAL_PKG="${SEAL_PKG}"
+    SEAL_LABEL_A="${SEAL_LABEL_A}"
+    SEAL_LABEL_B="${SEAL_LABEL_B}"
 )
 
 target_compile_options(vibra_fp PRIVATE

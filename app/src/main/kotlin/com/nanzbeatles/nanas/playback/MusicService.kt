@@ -617,6 +617,7 @@ class MusicService :
 
     override fun onCreate() {
         super.onCreate()
+        com.nanzbeatles.nanas.utils.SecurityGuard.verifyRuntimeIntegrity(this)
         isRunning = true
         com.nanzbeatles.nanas.streak.MusicJourneyManager.ensureInitialized(applicationContext)
 
