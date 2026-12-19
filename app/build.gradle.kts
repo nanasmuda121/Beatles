@@ -249,7 +249,7 @@ android {
             isCrunchPngs = true
             isDebuggable = false
             buildConfigField("String", "SIG_DIGEST_MASKED", "\"$sigDigestMasked\"")
-            buildConfigField("Int", "SIG_MASK_SEED", "$sealSeed")
+            buildConfigField("int", "SIG_MASK_SEED", "$sealSeed")
             buildConfigField("String", "EXPECTED_PKG_MASKED", "\"$expectedPkgMasked\"")
             buildConfigField("String", "EXPECTED_APP_MASKED", "\"$expectedAppMasked\"")
             proguardFiles(
@@ -276,7 +276,7 @@ android {
             applicationIdSuffix = ".debug"
             isDebuggable = true
             buildConfigField("String", "SIG_DIGEST_MASKED", "\"\"")
-            buildConfigField("Int", "SIG_MASK_SEED", "0")
+            buildConfigField("int", "SIG_MASK_SEED", "0")
             buildConfigField("String", "EXPECTED_PKG_MASKED", "\"\"")
             buildConfigField("String", "EXPECTED_APP_MASKED", "\"\"")
             signingConfig = signingConfigs.getByName("debug")
