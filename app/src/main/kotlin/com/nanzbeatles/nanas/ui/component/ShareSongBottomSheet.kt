@@ -4,6 +4,7 @@
 
 package com.nanzbeatles.nanas.ui.component
 
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,8 +19,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,15 +35,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import com.nanzbeatles.nanas.LocalDatabase
 import com.nanzbeatles.nanas.LocalPlayerConnection
+import com.nanzbeatles.nanas.cloud.CloudApiResult
+import com.nanzbeatles.nanas.cloud.CloudTrackItem
+import com.nanzbeatles.nanas.cloud.provideBeatlesCloudRepo
 import com.nanzbeatles.nanas.lyrics.LyricsEntry
 import com.nanzbeatles.nanas.lyrics.LyricsUtils
 import com.nanzbeatles.nanas.models.MediaMetadata
+import com.nanzbeatles.nanas.ui.screens.community.normalizeCloudTrackArtwork
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,8 +79,10 @@ fun ShareSongBottomSheet(
 ) {
     val context = LocalContext.current
     val database = LocalDatabase.current
+    val scope = rememberCoroutineScope()
     var cardFile by remember { mutableStateOf<File?>(null) }
     var isGenerating by remember { mutableStateOf(true) }
+    var sharingToChat by remember { mutableStateOf(false) }
     var showLyricVideoDialog by remember { mutableStateOf(false) }
     var lyricsEntries by remember { mutableStateOf<List<LyricsEntry>?>(null) }
     var dbSongDurationSec by remember(songData.id) { mutableStateOf(0) }
@@ -235,7 +248,8 @@ fun ShareSongBottomSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 16.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp, vertical = 14.dp)
                     ) {
                         // "Buat Video Lirik" button
                         Card(
@@ -289,7 +303,106 @@ fun ShareSongBottomSheet(
                             }
                         }
 
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(10.dp))
+
+                        // "Bagikan ke Chat Publik Beatles" button
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable(enabled = !sharingToChat) {
+                                    scope.launch {
+                                        sharingToChat = true
+                                        val repo = provideBeatlesCloudRepo(context)
+                                        if (!repo.sessionState.value.isLoggedIn) {
+                                            Toast.makeText(
+                                                context,
+                                                "Masuk akun Beatles Cloud di Profil dulu untuk bagikan ke Chat",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            sharingToChat = false
+                                            return@launch
+                                        }
+                                        val resolvedDur = maxOf(0, (songData.duration ?: 0L).toInt(), dbSongDurationSec)
+                                        val track = CloudTrackItem(
+                                            trackId = songData.id,
+                                            title = songData.title.ifBlank { "Lagu" },
+                                            artist = songData.artist.ifBlank { "Artist" },
+                                            album = songData.album?.takeIf { it.isNotBlank() },
+                                            thumbnailUrl = normalizeCloudTrackArtwork(songData.thumbnailUrl, songData.id),
+                                            durationSec = resolvedDur,
+                                        )
+                                        when (val res = repo.sendChatMessage("", track)) {
+                                            is CloudApiResult.Success -> {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Lagu dibagikan ke Chat Publik!",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                onDismiss()
+                                            }
+                                            is CloudApiResult.Error -> {
+                                                Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                        sharingToChat = false
+                                    }
+                                },
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .background(MaterialTheme.colorScheme.secondary, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (sharingToChat) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onSecondary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChatBubbleOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Share to Public Chat", "Bagikan ke Chat Publik"),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Text(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Send playable music card to Beatles Chat", "Kirim kartu musik langsung ke Chat Publik"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                    )
+                                }
+                                Icon(
+                                    painter = painterResource(R.drawable.navigate_next),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(16.dp))
 
                         Text(
                             com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Share to", "Bagikan ke"),

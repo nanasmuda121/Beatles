@@ -11,6 +11,9 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,12 +28,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -38,22 +43,32 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
@@ -65,10 +80,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -79,6 +96,8 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -96,11 +115,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -119,6 +142,7 @@ import androidx.media3.ui.PlayerView
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.nanzbeatles.innertube.models.WatchEndpoint
+import com.nanzbeatles.nanas.LocalDatabase
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.R
@@ -139,11 +163,21 @@ import com.nanzbeatles.nanas.constants.ProfileLocalBannerUriKey
 import com.nanzbeatles.nanas.constants.ProfileLocalBioV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalHandleV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalNameV2Key
+import com.nanzbeatles.nanas.db.MusicDatabase
+import com.nanzbeatles.nanas.db.entities.Song
+import com.nanzbeatles.nanas.extensions.toMediaItem
+import com.nanzbeatles.nanas.models.MediaMetadata
+import com.nanzbeatles.nanas.playback.PlayerConnection
+import com.nanzbeatles.nanas.playback.queues.ListQueue
 import com.nanzbeatles.nanas.playback.queues.YouTubeQueue
+import com.nanzbeatles.nanas.ui.utils.resolveArtworkUrl
 import com.nanzbeatles.nanas.utils.rememberPreference
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -154,6 +188,48 @@ private fun formatEpochTime(ms: Long?): String {
         SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date(ms))
     }.getOrDefault("-")
 }
+
+private fun formatChatClockTime(ms: Long): String {
+    if (ms <= 0L) return ""
+    return runCatching {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+    }.getOrDefault("")
+}
+
+private fun formatTrackDuration(durationSec: Int): String {
+    if (durationSec <= 0) return ""
+    val mins = durationSec / 60
+    val secs = durationSec % 60
+    return String.format(Locale.US, "%d:%02d", mins, secs)
+}
+
+internal fun normalizeCloudTrackArtwork(rawUrl: String?, trackId: String): String? {
+    val resolved = resolveArtworkUrl(rawUrl, trackId) ?: return null
+    val upgraded = if (resolved.startsWith("http://", ignoreCase = true)) {
+        "https://" + resolved.removeRange(0, 7)
+    } else {
+        resolved
+    }
+    return upgraded.takeIf { it.startsWith("https://", ignoreCase = true) }
+}
+
+internal fun MediaMetadata.toCloudTrackItem(): CloudTrackItem = CloudTrackItem(
+    trackId = id,
+    title = title.ifBlank { "Lagu" },
+    artist = artists.joinToString(", ") { it.name }.ifBlank { "Artist" },
+    album = album?.title?.takeIf { it.isNotBlank() },
+    thumbnailUrl = normalizeCloudTrackArtwork(thumbnailUrl, id),
+    durationSec = maxOf(0, duration),
+)
+
+internal fun Song.toCloudTrackItem(): CloudTrackItem = CloudTrackItem(
+    trackId = song.id,
+    title = song.title.ifBlank { "Lagu" },
+    artist = artists.joinToString(", ") { it.name }.ifBlank { "Artist" },
+    album = album?.title?.takeIf { it.isNotBlank() },
+    thumbnailUrl = normalizeCloudTrackArtwork(song.thumbnailUrl, song.id),
+    durationSec = maxOf(0, song.duration),
+)
 
 @Composable
 fun CloudUserBadgesRow(
@@ -1375,20 +1451,29 @@ fun CloudGlobalChatScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = cloudViewModel.repo
+    val database = LocalDatabase.current
     val playerConnection = LocalPlayerConnection.current
     val mediaMetadata by playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
     val session by repo.sessionState.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
+    val density = LocalDensity.current
+    val playerBottomPx = LocalPlayerAwareWindowInsets.current.getBottom(density)
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val bottomClearance = with(density) { maxOf(playerBottomPx, imeBottomPx).toDp() }
     val listState = rememberLazyListState()
 
     var messages by remember { mutableStateOf<List<CloudChatMessage>>(emptyList()) }
+    var initialLoading by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
     var chatEnabled by remember { mutableStateOf(true) }
     var maxChars by remember { mutableIntStateOf(160) }
     var inputText by rememberSaveable { mutableStateOf("") }
-    var attachNowPlaying by remember { mutableStateOf(false) }
+    var attachedTrack by remember { mutableStateOf<CloudTrackItem?>(null) }
+    var dismissedNowPlayingHintForId by remember { mutableStateOf<String?>(null) }
+    var showTrackPickerSheet by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
-    var statusNote by remember { mutableStateOf<String?>(null) }
+    var pollError by remember { mutableStateOf<String?>(null) }
+    var sendError by remember { mutableStateOf<String?>(null) }
     var isScreenActive by remember { mutableStateOf(true) }
 
     DisposableEffect(lifecycleOwner) {
@@ -1399,24 +1484,28 @@ fun CloudGlobalChatScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    suspend fun pollLatest(forceFull: Boolean = false) {
+        val latestId = if (forceFull) 0L else (messages.lastOrNull()?.id ?: 0L)
+        when (val r = repo.fetchChatMessages(afterId = latestId)) {
+            is CloudApiResult.Success -> {
+                pollError = null
+                chatEnabled = r.data.chatEnabled
+                maxChars = r.data.maxChars
+                if (latestId == 0L) {
+                    messages = r.data.messages.takeLast(50)
+                } else if (r.data.messages.isNotEmpty()) {
+                    messages = (messages + r.data.messages).distinctBy { it.id }.takeLast(50)
+                }
+            }
+            is CloudApiResult.Error -> pollError = r.message
+        }
+        initialLoading = false
+    }
+
     // Polls ONLY while Chat screen is actively visible; zero push notifications or background jobs!
     LaunchedEffect(isScreenActive, session.isLoggedIn) {
         while (isActive && isScreenActive) {
-            val latestId = messages.lastOrNull()?.id ?: 0L
-            when (val r = repo.fetchChatMessages(afterId = latestId)) {
-                is CloudApiResult.Success -> {
-                    statusNote = null
-                    chatEnabled = r.data.chatEnabled
-                    maxChars = r.data.maxChars
-                    if (latestId == 0L) {
-                        messages = r.data.messages.takeLast(50)
-                    } else if (r.data.messages.isNotEmpty()) {
-                        val merged = (messages + r.data.messages).distinctBy { it.id }.takeLast(50)
-                        messages = merged
-                    }
-                }
-                is CloudApiResult.Error -> statusNote = r.message
-            }
+            pollLatest()
             delay(5000L)
         }
     }
@@ -1443,274 +1532,1111 @@ fun CloudGlobalChatScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
-                title = { Text("Chat Publik Beatles") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                ),
+                title = {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Chat Publik",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                maxLines = 1,
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (chatEnabled) Color(0xFF10B981).copy(alpha = 0.14f)
+                                else MaterialTheme.colorScheme.errorContainer,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (chatEnabled) Color(0xFF10B981) else MaterialTheme.colorScheme.error),
+                                    )
+                                    Text(
+                                        text = if (chatEnabled) "${messages.size}/50" else "Off",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (chatEnabled) Color(0xFF059669) else MaterialTheme.colorScheme.onErrorContainer,
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (chatEnabled) "Maks $maxChars kar • Tanpa link • Ketuk lagu untuk memutar"
+                            else "Chat global dinonaktifkan sementara",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.navigateUp() }) {
                         Icon(painterResource(R.drawable.arrow_back), contentDescription = "Kembali")
                     }
                 },
+                actions = {
+                    if (!session.isLoggedIn) {
+                        TextButton(onClick = { navController.navigate("cloud_account") }) {
+                            Text("Masuk", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    IconButton(
+                        enabled = !refreshing,
+                        onClick = {
+                            scope.launch {
+                                refreshing = true
+                                pollLatest(forceFull = true)
+                                refreshing = false
+                            }
+                        },
+                    ) {
+                        if (refreshing) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Muat ulang")
+                        }
+                    }
+                },
             )
-        }
+        },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(bottom = bottomPad)
-                .imePadding(),
-        ) {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Maks $maxChars kar • Tanpa link/URL • 50 pesan terakhir",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.surface,
+                            MaterialTheme.colorScheme.surfaceContainerLowest,
+                        )
+                    )
                 )
-            }
-            banBanner?.let { banner ->
-                Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                    Text(banner, fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
-                }
-            }
-            statusNote?.let { note ->
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                    Text(note, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
-                }
-            }
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(messages, key = { it.id }) { m ->
-                    val isMine = me != null && m.userId == me.id
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
-                        verticalAlignment = Alignment.Bottom,
+                .padding(top = padding.calculateTopPadding(), bottom = bottomClearance),
+        ) {
+            AnimatedVisibility(visible = banBanner != null, enter = fadeIn(), exit = fadeOut()) {
+                banBanner?.let { banner ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        if (!isMine) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(end = 8.dp, bottom = 2.dp)
-                                    .clickable { navController.navigate("cloud_user/${m.userId}") },
-                            ) {
-                                CloudAvatar(m.avatarUrl, m.displayName, sizeDp = 32)
-                            }
-                        }
+                        Text(
+                            text = banner,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            }
 
-                        Surface(
-                            shape = RoundedCornerShape(
-                                topStart = 16.dp,
-                                topEnd = 16.dp,
-                                bottomStart = if (isMine) 16.dp else 4.dp,
-                                bottomEnd = if (isMine) 4.dp else 16.dp,
-                            ),
-                            color = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.widthIn(max = 296.dp),
+            val visibleError = sendError ?: pollError
+            AnimatedVisibility(visible = visibleError != null, enter = fadeIn(), exit = fadeOut()) {
+                visibleError?.let { err ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            Text(
+                                text = err,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    sendError = null
+                                    pollError = null
+                                },
+                                modifier = Modifier.size(28.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .clickable { navController.navigate("cloud_user/${m.userId}") },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Text(
-                                        text = if (isMine) "Kamu (${m.uidLabel})" else "${m.displayName} ${m.uidLabel}",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (m.isVerified) {
-                                        if (!m.verifiedBadgeUrl.isNullOrBlank()) {
-                                            AsyncImage(model = m.verifiedBadgeUrl, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        } else {
-                                            Image(painterResource(R.drawable.badge_verified), contentDescription = null, modifier = Modifier.size(14.dp))
-                                        }
-                                    }
-                                    if (m.role == "developer" || m.role == "team") {
-                                        if (!m.roleBadgeUrl.isNullOrBlank()) {
-                                            AsyncImage(model = m.roleBadgeUrl, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        } else {
-                                            Image(
-                                                painter = painterResource(if (m.role == "developer") R.drawable.badge_role_developer else R.drawable.badge_role_team),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.weight(1f, fill = false))
-                                    Text(
-                                        text = formatEpochTime(m.createdAt),
-                                        fontSize = 10.sp,
-                                        color = (if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.72f),
-                                    )
-                                }
-
-                                if (m.message.isNotBlank()) {
-                                    Text(
-                                        text = m.message,
-                                        fontSize = 14.sp,
-                                        color = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-
-                                m.sharedTrack?.let { tr ->
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = tr.trackId)))
-                                            },
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            AsyncImage(
-                                                model = tr.thumbnailUrl,
-                                                contentDescription = tr.title,
-                                                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)),
-                                                contentScale = ContentScale.Crop,
-                                            )
-                                            Column(Modifier.weight(1f)) {
-                                                Text(tr.title, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(tr.artist, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
-                                            Icon(painterResource(R.drawable.play), contentDescription = "Putar", modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Tutup",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Sleek bottom composer
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 2.dp,
-                modifier = Modifier.fillMaxWidth(),
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    initialLoading && messages.isEmpty() -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                        }
+                    }
+                    messages.isEmpty() -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 28.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChatBubbleOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                text = "Obrolan masih sepi",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Sapa pendengar lain atau bagikan lagu favoritmu langsung ke Chat Publik.",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            if (session.isLoggedIn && chatEnabled && banBanner == null) {
+                                Spacer(Modifier.height(16.dp))
+                                FilledTonalButton(
+                                    onClick = { showTrackPickerSheet = true },
+                                    shape = RoundedCornerShape(20.dp),
+                                ) {
+                                    Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Bagikan Musik")
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            itemsIndexed(messages, key = { _, item -> item.id }) { idx, m ->
+                                val prev = messages.getOrNull(idx - 1)
+                                val next = messages.getOrNull(idx + 1)
+                                val isGroupStart = prev == null || prev.userId != m.userId || (m.createdAt - prev.createdAt) > 180_000L
+                                val isGroupEnd = next == null || next.userId != m.userId || (next.createdAt - m.createdAt) > 180_000L
+                                val isMine = me != null && m.userId == me.id
+
+                                CloudChatMessageRow(
+                                    message = m,
+                                    isMine = isMine,
+                                    isGroupStart = isGroupStart,
+                                    isGroupEnd = isGroupEnd,
+                                    activeTrackId = mediaMetadata?.id,
+                                    onOpenUser = { navController.navigate("cloud_user/${m.userId}") },
+                                    onPlayTrack = { track ->
+                                        scope.launch {
+                                            playSharedChatTrack(context, database, playerConnection, track)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Fluid floating composer dock
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                val nowMeta = mediaMetadata
+                AnimatedVisibility(
+                    visible = session.isLoggedIn &&
+                        nowMeta != null &&
+                        attachedTrack == null &&
+                        dismissedNowPlayingHintForId != nowMeta?.id &&
+                        chatEnabled &&
+                        banBanner == null,
                 ) {
-                    mediaMetadata?.let { meta ->
+                    nowMeta?.let { meta ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { attachedTrack = meta.toCloudTrackItem() },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Lampirkan diputar: ${meta.title}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { dismissedNowPlayingHintForId = meta.id },
+                                    modifier = Modifier.size(24.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Sembunyikan",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = attachedTrack != null) {
+                    attachedTrack?.let { tr ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    if (!tr.thumbnailUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = tr.thumbnailUrl,
+                                            contentDescription = tr.title,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop,
+                                        )
+                                    }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "SIAP DIBAGIKAN",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        letterSpacing = 0.6.sp,
+                                    )
+                                    Text(
+                                        text = tr.title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = tr.artist,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { attachedTrack = null },
+                                    modifier = Modifier.size(30.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Batalkan lagu",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!session.isLoggedIn) {
+                    Surface(
+                        shape = RoundedCornerShape(26.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (attachNowPlaying) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                                )
-                                .clickable { attachNowPlaying = !attachNowPlaying }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = if (attachNowPlaying) "Dibagikan: ${meta.title}" else "+ Bagikan lagu diputar: ${meta.title}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                text = "Masuk untuk kirim pesan & musik",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = if (attachNowPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Button(
+                                onClick = { navController.navigate("cloud_account") },
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            ) {
+                                Text("Masuk", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
+                } else {
+                    val composerEnabled = chatEnabled && banBanner == null && !sending
+                    val canSend = composerEnabled && (inputText.isNotBlank() || attachedTrack != null)
 
-                    if (!session.isLoggedIn) {
-                        Button(
-                            onClick = { navController.navigate("cloud_account") },
-                            shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Masuk Beatles Cloud untuk Ikut Chat")
-                        }
-                    } else {
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 3.dp,
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            OutlinedTextField(
-                                value = inputText,
-                                onValueChange = { if (it.length <= maxChars) inputText = it },
-                                enabled = chatEnabled && banBanner == null && !sending,
-                                placeholder = {
+                            IconButton(
+                                enabled = composerEnabled,
+                                onClick = { showTrackPickerSheet = true },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (attachedTrack != null) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                                    ),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = "Pilih lagu",
+                                    tint = if (attachedTrack != null) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (inputText.isEmpty()) {
                                     Text(
-                                        if (!chatEnabled) "Chat dinonaktifkan admin"
-                                        else "Tulis pesan (${inputText.length}/$maxChars)..."
+                                        text = when {
+                                            !chatEnabled -> "Chat dinonaktifkan admin"
+                                            attachedTrack != null -> "Tambah catatan lagu (opsional)..."
+                                            else -> "Ketik pesan atau pilih musik..."
+                                        },
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                },
-                                shape = RoundedCornerShape(24.dp),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            val canSend = chatEnabled && banBanner == null && !sending && (inputText.isNotBlank() || attachNowPlaying)
+                                }
+                                BasicTextField(
+                                    value = inputText,
+                                    onValueChange = { if (it.length <= maxChars) inputText = it },
+                                    enabled = composerEnabled,
+                                    maxLines = 3,
+                                    textStyle = TextStyle(
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp,
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            if (inputText.length >= (maxChars * 0.7f).toInt()) {
+                                Text(
+                                    text = "${maxChars - inputText.length}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (inputText.length >= maxChars) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 11.dp, end = 2.dp),
+                                )
+                            }
+
                             IconButton(
                                 enabled = canSend,
                                 modifier = Modifier
-                                    .size(46.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (canSend) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else MaterialTheme.colorScheme.surfaceContainerHighest
                                     ),
                                 onClick = {
                                     scope.launch {
                                         sending = true
-                                        statusNote = null
-                                        val trackShare = if (attachNowPlaying) {
-                                            mediaMetadata?.let { m ->
-                                                CloudTrackItem(
-                                                    trackId = m.id,
-                                                    title = m.title,
-                                                    artist = m.artists.joinToString(", ") { it.name }.ifBlank { "Artist" },
-                                                    album = m.album?.title,
-                                                    thumbnailUrl = m.thumbnailUrl,
-                                                    durationSec = m.duration,
-                                                )
-                                            }
-                                        } else null
-                                        when (val r = repo.sendChatMessage(inputText, trackShare)) {
+                                        sendError = null
+                                        val trackToSend = attachedTrack
+                                        when (val r = repo.sendChatMessage(inputText, trackToSend)) {
                                             is CloudApiResult.Success -> {
                                                 messages = (messages + r.data).distinctBy { it.id }.takeLast(50)
                                                 inputText = ""
-                                                attachNowPlaying = false
+                                                attachedTrack = null
                                             }
-                                            is CloudApiResult.Error -> statusNote = r.message
+                                            is CloudApiResult.Error -> {
+                                                sendError = r.message
+                                            }
                                         }
                                         sending = false
                                     }
                                 },
                             ) {
+                                if (sending) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Send,
+                                        contentDescription = "Kirim",
+                                        tint = if (canSend) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTrackPickerSheet) {
+        CloudChatTrackPickerSheet(
+            database = database,
+            nowPlaying = mediaMetadata,
+            onSelect = { selected ->
+                attachedTrack = selected
+                showTrackPickerSheet = false
+            },
+            onDismiss = { showTrackPickerSheet = false },
+        )
+    }
+}
+
+private suspend fun playSharedChatTrack(
+    context: android.content.Context,
+    database: MusicDatabase,
+    playerConnection: PlayerConnection?,
+    tr: CloudTrackItem,
+) {
+    val conn = playerConnection ?: run {
+        Toast.makeText(context, "Pemutar musik belum siap, putar satu lagu dulu atau coba lagi", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val localSong = withContext(Dispatchers.IO) {
+        database.song(tr.trackId).firstOrNull()
+    }
+    if (localSong != null && localSong.song.isLocal) {
+        conn.playQueue(ListQueue(title = tr.title, items = listOf(localSong.toMediaItem())))
+    } else {
+        conn.playQueue(YouTubeQueue(WatchEndpoint(videoId = tr.trackId)))
+    }
+    Toast.makeText(context, "Memutar: ${tr.title}", Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+private fun CloudChatMessageRow(
+    message: CloudChatMessage,
+    isMine: Boolean,
+    isGroupStart: Boolean,
+    isGroupEnd: Boolean,
+    activeTrackId: String?,
+    onOpenUser: () -> Unit,
+    onPlayTrack: (CloudTrackItem) -> Unit,
+) {
+    val topGap = if (isGroupStart) 10.dp else 2.dp
+    val bubbleShape = RoundedCornerShape(
+        topStart = if (!isMine && !isGroupStart) 7.dp else 20.dp,
+        topEnd = if (isMine && !isGroupStart) 7.dp else 20.dp,
+        bottomStart = if (!isMine) (if (isGroupEnd) 6.dp else 7.dp) else 20.dp,
+        bottomEnd = if (isMine) (if (isGroupEnd) 6.dp else 7.dp) else 20.dp,
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = topGap),
+        horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        if (!isMine) {
+            if (isGroupEnd) {
+                Box(
+                    modifier = Modifier
+                        .padding(end = 8.dp, bottom = 2.dp)
+                        .clickable(onClick = onOpenUser),
+                ) {
+                    CloudAvatar(message.avatarUrl, message.displayName, sizeDp = 32)
+                }
+            } else {
+                Spacer(Modifier.width(40.dp))
+            }
+        }
+
+        val bubbleModifier = Modifier
+            .widthIn(max = 306.dp)
+            .clip(bubbleShape)
+            .then(
+                if (isMine) {
+                    Modifier
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f),
+                                )
+                            )
+                        )
+                        .border(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), bubbleShape)
+                } else {
+                    Modifier
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f), bubbleShape)
+                }
+            )
+
+        Box(modifier = bubbleModifier) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (isGroupStart) {
+                    Row(
+                        modifier = Modifier.clickable(onClick = onOpenUser),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = if (isMine) "Kamu (${message.uidLabel})" else "${message.displayName} ${message.uidLabel}",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            color = if (isMine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                        ) {
+                            Text(
+                                text = "Lv.${message.level}",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                        if (message.isVerified) {
+                            if (!message.verifiedBadgeUrl.isNullOrBlank()) {
+                                AsyncImage(model = message.verifiedBadgeUrl, contentDescription = null, modifier = Modifier.size(14.dp))
+                            } else {
+                                Image(painterResource(R.drawable.badge_verified), contentDescription = null, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                        if (message.role == "developer" || message.role == "team") {
+                            if (!message.roleBadgeUrl.isNullOrBlank()) {
+                                AsyncImage(model = message.roleBadgeUrl, contentDescription = null, modifier = Modifier.size(15.dp))
+                            } else {
+                                Image(
+                                    painter = painterResource(if (message.role == "developer") R.drawable.badge_role_developer else R.drawable.badge_role_team),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (message.message.isNotBlank()) {
+                    Text(
+                        text = message.message,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        color = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                message.sharedTrack?.let { tr ->
+                    CloudSharedTrackCard(
+                        track = tr,
+                        isMine = isMine,
+                        isPlayingNow = activeTrackId != null && activeTrackId == tr.trackId,
+                        onClick = { onPlayTrack(tr) },
+                    )
+                }
+
+                val clock = formatChatClockTime(message.createdAt)
+                if (clock.isNotEmpty()) {
+                    Text(
+                        text = clock,
+                        fontSize = 9.5.sp,
+                        color = (if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.65f),
+                        modifier = Modifier.align(Alignment.End),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudSharedTrackCard(
+    track: CloudTrackItem,
+    isMine: Boolean,
+    isPlayingNow: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = if (isMine) 0.78f else 0.7f),
+        border = BorderStroke(
+            0.7.dp,
+            if (isPlayingNow) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f),
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                if (!track.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = track.thumbnailUrl,
+                        contentDescription = track.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = if (isPlayingNow) "DIPUTAR" else "MUSIK",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    val dur = formatTrackDuration(track.durationSec)
+                    if (dur.isNotEmpty()) {
+                        Text(
+                            text = "• $dur",
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    text = track.title,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = track.artist,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isPlayingNow) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.primaryContainer
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isPlayingNow) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+                    contentDescription = "Putar lagu",
+                    tint = if (isPlayingNow) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CloudChatTrackPickerSheet(
+    database: MusicDatabase,
+    nowPlaying: MediaMetadata?,
+    onSelect: (CloudTrackItem) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=Riwayat, 1=Favorit, 2=Koleksi
+    var searchQuery by remember { mutableStateOf("") }
+    var historyTracks by remember { mutableStateOf<List<CloudTrackItem>>(emptyList()) }
+    var likedTracks by remember { mutableStateOf<List<CloudTrackItem>>(emptyList()) }
+    var libraryTracks by remember { mutableStateOf<List<CloudTrackItem>>(emptyList()) }
+    var loadingTracks by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val evts = database.events().firstOrNull().orEmpty()
+                .distinctBy { it.song.id }
+                .take(40)
+                .map { it.song.toCloudTrackItem() }
+            val liked = database.likedSongsByCreateDateAsc().firstOrNull().orEmpty()
+                .reversed()
+                .take(40)
+                .map { it.toCloudTrackItem() }
+            val lib = database.songsByCreateDateAsc().firstOrNull().orEmpty()
+                .reversed()
+                .take(40)
+                .map { it.toCloudTrackItem() }
+            historyTracks = evts
+            likedTracks = liked
+            libraryTracks = lib
+        }
+        loadingTracks = false
+    }
+
+    val activeSource = when (selectedTab) {
+        1 -> likedTracks
+        2 -> libraryTracks
+        else -> historyTracks
+    }
+    val filteredTracks = remember(activeSource, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) activeSource
+        else activeSource.filter {
+            it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text("Bagikan Musik", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text(
+                        "Pilih lagu dari pemutar, riwayat, atau koleksimu",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Tutup")
+                }
+            }
+
+            nowPlaying?.let { meta ->
+                val track = remember(meta) { meta.toCloudTrackItem() }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelect(track) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            if (!track.thumbnailUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = track.thumbnailUrl,
+                                    contentDescription = track.title,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "SEDANG DIPUTAR",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                letterSpacing = 0.6.sp,
+                            )
+                            Text(
+                                text = track.title,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = track.artist,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary,
+                        ) {
+                            Text(
+                                text = "Pilih",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Cari judul lagu atau artis...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Hapus")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    label = { Text("Riwayat") },
+                    leadingIcon = { Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                )
+                FilterChip(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    label = { Text("Favorit") },
+                    leadingIcon = { Icon(Icons.Rounded.Favorite, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                )
+                FilterChip(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    label = { Text("Koleksi") },
+                    leadingIcon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                )
+            }
+
+            if (loadingTracks) {
+                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(26.dp))
+                }
+            } else if (filteredTracks.isEmpty()) {
+                Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (searchQuery.isNotBlank()) "Lagu tidak ditemukan"
+                        else "Belum ada lagu di daftar ini",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().height(280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(filteredTracks, key = { it.trackId }) { tr ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelect(tr) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    if (!tr.thumbnailUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = tr.thumbnailUrl,
+                                            contentDescription = tr.title,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop,
+                                        )
+                                    }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = tr.title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val dur = formatTrackDuration(tr.durationSec)
+                                    Text(
+                                        text = if (dur.isNotEmpty()) "${tr.artist} • $dur" else tr.artist,
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 Icon(
                                     imageVector = Icons.Rounded.Send,
-                                    contentDescription = "Kirim",
-                                    tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
+                                    contentDescription = "Pilih lagu",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }

@@ -25,8 +25,12 @@ import com.nanzbeatles.nanas.db.entities.SongEntity
 import com.nanzbeatles.nanas.streak.MusicJourneyManager
 import com.nanzbeatles.nanas.utils.SecurityGuard
 import com.nanzbeatles.nanas.utils.dataStore
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -880,6 +884,18 @@ data class ChatPollResponse(
     val maxMessages: Int,
     val messages: List<CloudChatMessage>,
 )
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface BeatlesCloudEntryPoint {
+    fun cloudRepo(): BeatlesCloudRepository
+}
+
+fun provideBeatlesCloudRepo(context: Context): BeatlesCloudRepository =
+    EntryPointAccessors.fromApplication(
+        context.applicationContext,
+        BeatlesCloudEntryPoint::class.java,
+    ).cloudRepo()
 
 @HiltViewModel
 class BeatlesCloudViewModel @Inject constructor(
