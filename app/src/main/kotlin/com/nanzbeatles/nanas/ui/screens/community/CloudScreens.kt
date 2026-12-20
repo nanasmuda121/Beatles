@@ -272,14 +272,14 @@ fun CloudUserBadgesRow(
                     model = verifiedBadgeUrl,
                     contentDescription = "Verified",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(25.dp),
                 )
             } else {
                 Image(
                     painter = painterResource(R.drawable.badge_verified),
                     contentDescription = "Verified",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(25.dp),
                 )
             }
         }
@@ -289,7 +289,7 @@ fun CloudUserBadgesRow(
                     model = roleBadgeUrl,
                     contentDescription = role,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(28.dp),
                 )
             } else {
                 Image(
@@ -299,7 +299,7 @@ fun CloudUserBadgesRow(
                     ),
                     contentDescription = role,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(28.dp),
                 )
             }
         }
@@ -408,6 +408,11 @@ fun CloudAccountScreen(
     val repo = cloudViewModel.repo
     val session by repo.sessionState.collectAsState()
     val mediaState by repo.mediaUploadState.collectAsState()
+    val playlistPrivacy by repo.playlistPrivacyState.collectAsState()
+    val database = LocalDatabase.current
+    val localPlaylistsFlow = remember(database) { database.playlistsByUpdatedDateAsc() }
+    val localPlaylists by localPlaylistsFlow.collectAsState(initial = emptyList())
+    var showPlaylistPrivacy by rememberSaveable { mutableStateOf(false) }
     val user = session.user
     val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
 
@@ -688,6 +693,15 @@ fun CloudAccountScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (localAvatarUri.isNotBlank()) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    localAvatarUri = ""
+                                                    feedback = "Foto profil lokal dihapus"
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            ) { Text("Hapus Avatar") }
+                                        }
                                         if (localBannerUri.isNotBlank()) {
                                             OutlinedButton(
                                                 onClick = {
@@ -698,6 +712,8 @@ fun CloudAccountScreen(
                                                 modifier = Modifier.weight(1f),
                                             ) { Text("Hapus Banner") }
                                         }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
                                             onClick = {
                                                 localName = offName.trim().ifBlank { "User" }
@@ -858,14 +874,17 @@ fun CloudAccountScreen(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
                                         text = "${user.totalExp} XP • Streak ${user.currentStreak} hari",
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (displayedBannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(50),
@@ -894,6 +913,59 @@ fun CloudAccountScreen(
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (displayedBannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurface,
                                             )
+                                        }
+                                    }
+                                }
+
+                                if (displayedAvatarUrl.isNotBlank() || displayedBannerUrl.isNotBlank()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (displayedAvatarUrl.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = if (displayedBannerUrl.isNotBlank()) Color.Black.copy(alpha = 0.45f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                                                modifier = Modifier.clickable(enabled = !avatarBusyNow && !busy) {
+                                                    scope.launch {
+                                                        busy = true
+                                                        when (val r = repo.removeAvatar()) {
+                                                            is CloudApiResult.Error -> feedback = r.message
+                                                            is CloudApiResult.Success -> feedback = null
+                                                        }
+                                                        busy = false
+                                                    }
+                                                },
+                                            ) {
+                                                Text(
+                                                    text = "Hapus Avatar",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (displayedBannerUrl.isNotBlank()) Color(0xFFFCA5A5) else MaterialTheme.colorScheme.onErrorContainer,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                        }
+                                        if (displayedBannerUrl.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = Color.Black.copy(alpha = 0.45f),
+                                                modifier = Modifier.clickable(enabled = !bannerBusyNow && !busy) {
+                                                    scope.launch {
+                                                        busy = true
+                                                        when (val r = repo.removeBanner()) {
+                                                            is CloudApiResult.Error -> feedback = r.message
+                                                            is CloudApiResult.Success -> feedback = null
+                                                        }
+                                                        busy = false
+                                                    }
+                                                },
+                                            ) {
+                                                Text(
+                                                    text = "Hapus Banner",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color(0xFFFCA5A5),
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -986,6 +1058,80 @@ fun CloudAccountScreen(
                         Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Sinkronkan Riwayat, Favorit & Playlist")
+                    }
+                }
+
+                // Per-playlist Cloud Public / Private visibility controls
+                item {
+                    Card(shape = RoundedCornerShape(18.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showPlaylistPrivacy = !showPlaylistPrivacy },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Visibilitas Playlist Cloud", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(
+                                        "Playlist privat tetap ter-sync & pulih saat login ulang, tapi disembunyikan dari publik.",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = if (showPlaylistPrivacy) "Tutup" else "Atur",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            AnimatedVisibility(visible = showPlaylistPrivacy) {
+                                val userPlaylists = localPlaylists.filter {
+                                    it.playlist.id != com.nanzbeatles.nanas.db.entities.PlaylistEntity.LIKED_PLAYLIST_ID &&
+                                        it.playlist.id != com.nanzbeatles.nanas.db.entities.PlaylistEntity.DOWNLOADED_PLAYLIST_ID
+                                }
+                                if (userPlaylists.isEmpty()) {
+                                    Text(
+                                        "Belum ada playlist lokal.",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        userPlaylists.forEach { pl ->
+                                            val isPublic = playlistPrivacy[pl.playlist.id] ?: true
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(pl.playlist.name, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(
+                                                        text = if (isPublic) "Publik (${pl.songCount} lagu)" else "Privat (${pl.songCount} lagu)",
+                                                        fontSize = 11.sp,
+                                                        color = if (isPublic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                Switch(
+                                                    checked = isPublic,
+                                                    onCheckedChange = { pub ->
+                                                        scope.launch {
+                                                            when (val r = repo.setPlaylistPublic(pl.playlist.id, pub)) {
+                                                                is CloudApiResult.Success -> feedback = "Playlist \"${pl.playlist.name}\" diatur ${if (pub) "Publik" else "Privat"}"
+                                                                is CloudApiResult.Error -> feedback = r.message
+                                                            }
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -2287,19 +2433,19 @@ private fun CloudChatMessageRow(
                         }
                         if (message.isVerified) {
                             if (!message.verifiedBadgeUrl.isNullOrBlank()) {
-                                AsyncImage(model = message.verifiedBadgeUrl, contentDescription = null, modifier = Modifier.size(14.dp))
+                                AsyncImage(model = message.verifiedBadgeUrl, contentDescription = null, modifier = Modifier.size(19.dp))
                             } else {
-                                Image(painterResource(R.drawable.badge_verified), contentDescription = null, modifier = Modifier.size(14.dp))
+                                Image(painterResource(R.drawable.badge_verified), contentDescription = null, modifier = Modifier.size(19.dp))
                             }
                         }
                         if (message.role == "developer" || message.role == "team") {
                             if (!message.roleBadgeUrl.isNullOrBlank()) {
-                                AsyncImage(model = message.roleBadgeUrl, contentDescription = null, modifier = Modifier.size(15.dp))
+                                AsyncImage(model = message.roleBadgeUrl, contentDescription = null, modifier = Modifier.size(21.dp))
                             } else {
                                 Image(
                                     painter = painterResource(if (message.role == "developer") R.drawable.badge_role_developer else R.drawable.badge_role_team),
                                     contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
+                                    modifier = Modifier.size(21.dp),
                                 )
                             }
                         }

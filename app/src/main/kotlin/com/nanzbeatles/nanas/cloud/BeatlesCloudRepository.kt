@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.room.InvalidationTracker
 import com.nanzbeatles.nanas.BuildConfig
 import com.nanzbeatles.nanas.constants.BeatlesCloudLastCheckinWibKey
+import com.nanzbeatles.nanas.constants.BeatlesCloudPlaylistPrivacyJsonKey
 import com.nanzbeatles.nanas.constants.BeatlesCloudSyncedPlaylistsJsonKey
 import com.nanzbeatles.nanas.constants.BeatlesCloudTokenKey
 import com.nanzbeatles.nanas.constants.BeatlesCloudUserJsonKey
@@ -125,6 +126,9 @@ class BeatlesCloudRepository @Inject constructor(
 
     private val syncMutex = Mutex()
     private val syncedPlaylistMap = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val playlistPublicMap = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val _playlistPrivacyState = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val playlistPrivacyState: StateFlow<Map<String, Boolean>> = _playlistPrivacyState.asStateFlow()
     private var autoSyncJob: Job? = null
     private var statusClearJob: Job? = null
 
@@ -162,7 +166,8 @@ class BeatlesCloudRepository @Inject constructor(
     }
 
     private suspend fun loadSyncedPlaylistMap() {
-        val raw = runCatching { context.dataStore.data.first()[BeatlesCloudSyncedPlaylistsJsonKey].orEmpty() }.getOrDefault("")
+        val prefs = runCatching { context.dataStore.data.first() }.getOrNull()
+        val raw = prefs?.get(BeatlesCloudSyncedPlaylistsJsonKey).orEmpty()
         syncedPlaylistMap.clear()
         if (raw.isNotBlank()) {
             runCatching {
@@ -175,12 +180,105 @@ class BeatlesCloudRepository @Inject constructor(
                 }
             }
         }
+        val rawPriv = prefs?.get(BeatlesCloudPlaylistPrivacyJsonKey).orEmpty()
+        playlistPublicMap.clear()
+        if (rawPriv.isNotBlank()) {
+            runCatching {
+                val obj = JSONObject(rawPriv)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (k.isNotBlank()) playlistPublicMap[k] = obj.optBoolean(k, true)
+                }
+            }
+        }
+        _playlistPrivacyState.value = HashMap(playlistPublicMap)
     }
 
     private suspend fun persistSyncedPlaylistMap() {
         val obj = JSONObject()
         syncedPlaylistMap.forEach { (k, v) -> obj.put(k, v) }
-        context.dataStore.edit { it[BeatlesCloudSyncedPlaylistsJsonKey] = obj.toString() }
+        val privObj = JSONObject()
+        playlistPublicMap.forEach { (k, v) -> privObj.put(k, v) }
+        context.dataStore.edit {
+            it[BeatlesCloudSyncedPlaylistsJsonKey] = obj.toString()
+            it[BeatlesCloudPlaylistPrivacyJsonKey] = privObj.toString()
+        }
+        _playlistPrivacyState.value = HashMap(playlistPublicMap)
+    }
+
+    suspend fun setPlaylistPublic(localPlaylistId: String, isPublic: Boolean): CloudApiResult<Unit> {
+        val tok = tokenCache ?: return CloudApiResult.Error("Belum login Beatles Cloud")
+        playlistPublicMap[localPlaylistId] = isPublic
+        persistSyncedPlaylistMap()
+        val remId = syncedPlaylistMap[localPlaylistId]
+        return if (!remId.isNullOrBlank()) {
+            val res = requestJson("PUT", "/v1/playlists/$remId", JSONObject().apply { put("isPublic", isPublic) }, tok)
+            when (res) {
+                is CloudApiResult.Success -> CloudApiResult.Success(Unit)
+                is CloudApiResult.Error -> res
+            }
+        } else {
+            scheduleAutoLibraryPush()
+            CloudApiResult.Success(Unit)
+        }
+    }
+
+    suspend fun removeAvatar(): CloudApiResult<CloudUser> {
+        val tok = tokenCache ?: return CloudApiResult.Error("Belum login Beatles Cloud")
+        return when (val res = requestJson("PATCH", "/v1/me", JSONObject().apply { put("avatarUrl", "") }, tok)) {
+            is CloudApiResult.Success -> {
+                val userObj = res.data.optJSONObject("user")
+                val user = if (userObj != null) CloudUser.fromJson(userObj)
+                else _sessionState.value.user?.copy(avatarUrl = "")
+                    ?: return CloudApiResult.Error("Profil tidak tersedia")
+                _mediaUploadState.value = _mediaUploadState.value.copy(
+                    isProcessingAvatar = false,
+                    isUploadingAvatar = false,
+                    previewAvatarUrl = null,
+                    statusMessage = "Foto profil dihapus",
+                    errorMessage = null,
+                )
+                context.dataStore.edit { it[ProfileLocalAvatarUriV2Key] = "" }
+                applyAuthenticatedUser(tok, user, null, null)
+                scheduleStatusAutoClear()
+                CloudApiResult.Success(user)
+            }
+            is CloudApiResult.Error -> res
+        }
+    }
+
+    suspend fun removeBanner(): CloudApiResult<CloudUser> {
+        val tok = tokenCache ?: return CloudApiResult.Error("Belum login Beatles Cloud")
+        val body = JSONObject().apply {
+            put("bannerUrl", "")
+            put("bannerType", "image")
+            put("bannerDurationSec", 0)
+        }
+        return when (val res = requestJson("PATCH", "/v1/me", body, tok)) {
+            is CloudApiResult.Success -> {
+                val userObj = res.data.optJSONObject("user")
+                val user = if (userObj != null) CloudUser.fromJson(userObj)
+                else _sessionState.value.user?.copy(bannerUrl = "", bannerType = "image", bannerDurationSec = 0.0)
+                    ?: return CloudApiResult.Error("Profil tidak tersedia")
+                _mediaUploadState.value = _mediaUploadState.value.copy(
+                    isProcessingBanner = false,
+                    isUploadingBanner = false,
+                    previewBannerUrl = null,
+                    previewBannerIsVideo = false,
+                    statusMessage = "Banner profil dihapus",
+                    errorMessage = null,
+                )
+                context.dataStore.edit {
+                    it[ProfileLocalBannerUriKey] = ""
+                    it[ProfileLocalBannerIsVideoKey] = false
+                }
+                applyAuthenticatedUser(tok, user, null, null)
+                scheduleStatusAutoClear()
+                CloudApiResult.Success(user)
+            }
+            is CloudApiResult.Error -> res
+        }
     }
 
     private fun installBridgeHooks() {
@@ -418,11 +516,14 @@ class BeatlesCloudRepository @Inject constructor(
         hasPulledCloudOnce = false
         autoSyncJob?.cancel()
         syncedPlaylistMap.clear()
+        playlistPublicMap.clear()
+        _playlistPrivacyState.value = emptyMap()
         context.dataStore.edit { prefs ->
             prefs.remove(BeatlesCloudTokenKey)
             prefs.remove(BeatlesCloudUserJsonKey)
             prefs.remove(BeatlesCloudLastCheckinWibKey)
             prefs.remove(BeatlesCloudSyncedPlaylistsJsonKey)
+            prefs.remove(BeatlesCloudPlaylistPrivacyJsonKey)
         }
         _sessionState.value = CloudSessionState(isLoggedIn = false)
     }
@@ -786,6 +887,7 @@ class BeatlesCloudRepository @Inject constructor(
                             val remoteId = obj.optString("id", "").trim()
                             val title = obj.optString("title", "").trim()
                             if (remoteId.isEmpty() || title.isEmpty()) continue
+                            val isPublicRemote = obj.optBoolean("isPublic", true)
                             val coverUrl = obj.optString("coverUrl", "").takeIf { it.startsWith("https://") }
                             val trArr = obj.optJSONArray("tracks") ?: JSONArray()
                             val tracks = buildList {
@@ -824,9 +926,11 @@ class BeatlesCloudRepository @Inject constructor(
                                     }
                                 }
                                 syncedPlaylistMap[newLocalId] = remoteId
+                                playlistPublicMap[newLocalId] = isPublicRemote
                                 restoredPlaylists++
                             } else {
                                 syncedPlaylistMap[existingLocalId] = remoteId
+                                playlistPublicMap[existingLocalId] = isPublicRemote
                                 val curSongs = database.playlistSongs(existingLocalId).first()
                                 if (curSongs.isEmpty() && tracks.isNotEmpty()) {
                                     database.withTransaction {
@@ -979,6 +1083,7 @@ class BeatlesCloudRepository @Inject constructor(
             for ((locId, remId) in deletedEntries) {
                 requestJson("DELETE", "/v1/playlists/$remId", null, tok)
                 syncedPlaylistMap.remove(locId)
+                playlistPublicMap.remove(locId)
                 existingRemoteIds.remove(remId)
             }
         }
@@ -1002,10 +1107,11 @@ class BeatlesCloudRepository @Inject constructor(
                 )
             }
             val cover = pl.thumbnails.firstOrNull()?.takeIf { it.startsWith("https://") } ?: ""
+            val isPublicFlag = playlistPublicMap[pl.playlist.id] ?: true
             val plBody = JSONObject().apply {
                 put("title", pl.playlist.name.take(80))
                 if (cover.isNotBlank()) put("coverUrl", cover)
-                put("isPublic", true)
+                put("isPublic", isPublicFlag)
                 put("tracks", trArr)
             }
             val mappedId = syncedPlaylistMap[pl.playlist.id]?.takeIf { it in existingRemoteIds }

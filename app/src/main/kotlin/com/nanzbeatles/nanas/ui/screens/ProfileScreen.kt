@@ -866,14 +866,14 @@ fun ProfileScreen(
                                                 model = cloudProfileUser.verifiedBadgeUrl,
                                                 contentDescription = "Verified",
                                                 contentScale = ContentScale.Fit,
-                                                modifier = Modifier.size(20.dp)
+                                                modifier = Modifier.size(26.dp)
                                             )
                                         } else {
                                             Image(
                                                 painter = painterResource(R.drawable.badge_verified),
                                                 contentDescription = "Verified",
                                                 contentScale = ContentScale.Fit,
-                                                modifier = Modifier.size(20.dp)
+                                                modifier = Modifier.size(26.dp)
                                             )
                                         }
                                     }
@@ -883,7 +883,7 @@ fun ProfileScreen(
                                                 model = cloudProfileUser.roleBadgeUrl,
                                                 contentDescription = cloudProfileUser.role,
                                                 contentScale = ContentScale.Fit,
-                                                modifier = Modifier.size(22.dp)
+                                                modifier = Modifier.size(28.dp)
                                             )
                                         } else {
                                             Image(
@@ -893,7 +893,7 @@ fun ProfileScreen(
                                                 ),
                                                 contentDescription = cloudProfileUser.role,
                                                 contentScale = ContentScale.Fit,
-                                                modifier = Modifier.size(22.dp)
+                                                modifier = Modifier.size(28.dp)
                                             )
                                         }
                                     }
