@@ -407,6 +407,7 @@ fun CloudAccountScreen(
     val scope = rememberCoroutineScope()
     val repo = cloudViewModel.repo
     val session by repo.sessionState.collectAsState()
+    val mediaState by repo.mediaUploadState.collectAsState()
     val user = session.user
     val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
 
@@ -715,7 +716,6 @@ fun CloudAccountScreen(
                     }
                 }
             } else {
-                val mediaState by repo.mediaUploadState.collectAsState()
                 val displayedBannerUrl = mediaState.previewBannerUrl ?: user.bannerUrl
                 val displayedBannerIsVideo = if (mediaState.previewBannerUrl != null) {
                     mediaState.previewBannerIsVideo
