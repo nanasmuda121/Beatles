@@ -27,9 +27,11 @@ import com.nanzbeatles.nanas.streak.StreakManager
 import com.nanzbeatles.nanas.utils.RestoredSessionsSummary
 import com.nanzbeatles.nanas.utils.SessionBackupManager
 import com.nanzbeatles.nanas.utils.SyncUtils
+import com.nanzbeatles.nanas.utils.dataStore
 import com.nanzbeatles.nanas.utils.reportException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -67,7 +69,7 @@ class BackupRestoreViewModel @Inject constructor(
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val cleanPassphrase = passphrase?.trim().orEmpty()
-            val shouldSanitizeSettings = !includeLoginCookies || cleanPassphrase.isNotEmpty()
+            val stripAuthKeys = !includeLoginCookies || cleanPassphrase.isNotEmpty()
             var sanitizedSettingsFile: File? = null
 
             val result = runCatching {
@@ -76,17 +78,14 @@ class BackupRestoreViewModel @Inject constructor(
                 } else {
                     null
                 }
-                if (shouldSanitizeSettings) {
-                    sanitizedSettingsFile = SessionBackupManager.createSanitizedSettingsBackupFile(context)
-                }
+                sanitizedSettingsFile = SessionBackupManager.createSanitizedSettingsBackupFile(
+                    context = context,
+                    stripSensitiveAuthKeys = stripAuthKeys,
+                )
 
                 context.applicationContext.contentResolver.openOutputStream(uri)?.use { rawOut ->
                     rawOut.buffered().zipOutputStream().use { outputStream ->
-                        val settingsSource = if (shouldSanitizeSettings) {
-                            sanitizedSettingsFile
-                        } else {
-                            context.filesDir / "datastore" / SETTINGS_FILENAME
-                        }
+                        val settingsSource = sanitizedSettingsFile
                         if (settingsSource != null && settingsSource.exists()) {
                             settingsSource.inputStream().buffered().use { inputStream ->
                                 outputStream.putNextEntry(ZipEntry(SETTINGS_FILENAME))
@@ -105,27 +104,7 @@ class BackupRestoreViewModel @Inject constructor(
                             }
                         }
 
-                        val streakFile = StreakManager.writeBackupFileSync(context)
-                        if (streakFile.exists()) {
-                            streakFile.inputStream().buffered().use { inputStream ->
-                                outputStream.putNextEntry(ZipEntry(StreakManager.STREAK_FILENAME))
-                                inputStream.copyTo(outputStream)
-                            }
-                        }
-                        val journeyFile = MusicJourneyManager.writeBackupFileSync(context)
-                        if (journeyFile.exists()) {
-                            journeyFile.inputStream().buffered().use { inputStream ->
-                                outputStream.putNextEntry(ZipEntry(MusicJourneyManager.JOURNEY_FILENAME))
-                                inputStream.copyTo(outputStream)
-                            }
-                        }
-                        val missionsFile = com.nanzbeatles.nanas.streak.DailyMissionManager.writeBackupFileSync(context)
-                        if (missionsFile.exists()) {
-                            missionsFile.inputStream().buffered().use { inputStream ->
-                                outputStream.putNextEntry(ZipEntry(com.nanzbeatles.nanas.streak.DailyMissionManager.MISSIONS_FILENAME))
-                                inputStream.copyTo(outputStream)
-                            }
-                        }
+                        // Local backup intentionally EXCLUDES Streak, EXP, Level, & Daily Missions (server-locked).
                         listOf(
                             "profile_avatar_media.jpg",
                             "profile_banner_media.jpg",
@@ -154,11 +133,11 @@ class BackupRestoreViewModel @Inject constructor(
                 result.onSuccess {
                     val msg = when {
                         includeLoginCookies && cleanPassphrase.isNotEmpty() ->
-                            "Backup berhasil (termasuk cookie login terenkripsi)"
+                            "Backup lokal berhasil (Playlist & Akun Beatles terenkripsi, tanpa streak/EXP)"
                         includeLoginCookies ->
-                            "Backup berhasil (termasuk cookie login YouTube Music & Spotify)"
+                            "Backup lokal berhasil (Playlist & Akun Beatles, tanpa streak/EXP)"
                         else ->
-                            context.getString(R.string.backup_create_success)
+                            "Backup lokal berhasil (Playlist & pengaturan, tanpa streak/EXP)"
                     }
                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                 }.onFailure {
@@ -217,6 +196,9 @@ class BackupRestoreViewModel @Inject constructor(
                     decryptedSessionPayload = decrypted
                 }
 
+                // Snapshot device stats prefs before overwriting settings so imported files cannot inject Streak/EXP/Missions
+                val preservedCurrentStats = runCatching { context.dataStore.data.first().asMap() }.getOrDefault(emptyMap())
+
                 // Second pass: restore verified entries safely
                 context.applicationContext.contentResolver.openInputStream(uri)?.use { raw ->
                     raw.zipInputStream().use { inputStream ->
@@ -231,16 +213,24 @@ class BackupRestoreViewModel @Inject constructor(
                             }
                             when (name) {
                                 SETTINGS_FILENAME -> {
-                                    Timber.tag("RESTORE").i("Restoring settings to datastore")
+                                    Timber.tag("RESTORE").i("Restoring settings to datastore (sanitized stats)")
                                     foundAny = true
+                                    val tempSettings = File(context.cacheDir, "restore_settings_${System.nanoTime()}.preferences_pb")
+                                    tempSettings.outputStream().use { out ->
+                                        inputStream.copyTo(out)
+                                    }
+                                    SessionBackupManager.sanitizeRestoredSettingsFile(tempSettings, preservedCurrentStats)
                                     val target = context.filesDir / "datastore" / SETTINGS_FILENAME
                                     target.parentFile?.mkdirs()
-                                    target.outputStream().use { outputStream ->
-                                        inputStream.copyTo(outputStream)
+                                    tempSettings.inputStream().use { inp ->
+                                        target.outputStream().use { outputStream ->
+                                            inp.copyTo(outputStream)
+                                        }
                                     }
+                                    runCatching { tempSettings.delete() }
                                 }
                                 InternalDatabase.DB_NAME -> {
-                                    Timber.tag("RESTORE").i("Restoring DB")
+                                    Timber.tag("RESTORE").i("Restoring DB (playlists & library)")
                                     foundAny = true
                                     val dbPath = database.openHelper.writableDatabase.path
                                     database.checkpoint()
@@ -249,20 +239,11 @@ class BackupRestoreViewModel @Inject constructor(
                                         inputStream.copyTo(outputStream)
                                     }
                                 }
-                                StreakManager.STREAK_FILENAME -> {
-                                    foundAny = true
-                                    val rawStreakJson = inputStream.readBytes().toString(Charsets.UTF_8)
-                                    StreakManager.restoreFromBackupJsonSync(context, rawStreakJson)
-                                }
-                                MusicJourneyManager.JOURNEY_FILENAME, "profile_journey_data.json" -> {
-                                    foundAny = true
-                                    val rawJourneyJson = inputStream.readBytes().toString(Charsets.UTF_8)
-                                    MusicJourneyManager.restoreFromBackupJsonSync(context, rawJourneyJson)
-                                }
+                                StreakManager.STREAK_FILENAME,
+                                MusicJourneyManager.JOURNEY_FILENAME,
+                                "profile_journey_data.json",
                                 com.nanzbeatles.nanas.streak.DailyMissionManager.MISSIONS_FILENAME -> {
-                                    foundAny = true
-                                    val rawMissionsJson = inputStream.readBytes().toString(Charsets.UTF_8)
-                                    com.nanzbeatles.nanas.streak.DailyMissionManager.restoreFromBackupJsonSync(context, rawMissionsJson)
+                                    Timber.tag("RESTORE").i("Skipping stats entry $name (Streak/EXP remain server-only)")
                                 }
                                 "profile_avatar_media.jpg", "profile_banner_media.jpg", "profile_banner_media.mp4" -> {
                                     foundAny = true

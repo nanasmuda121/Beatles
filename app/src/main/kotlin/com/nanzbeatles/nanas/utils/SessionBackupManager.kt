@@ -10,9 +10,13 @@ import androidx.datastore.preferences.core.edit
 import com.nanzbeatles.innertube.YouTube
 import com.nanzbeatles.innertube.utils.parseCookieString
 import com.nanzbeatles.lastfm.LastFM
+import com.nanzbeatles.nanas.cloud.BeatlesCloudBridge
 import com.nanzbeatles.nanas.constants.AccountChannelHandleKey
 import com.nanzbeatles.nanas.constants.AccountEmailKey
 import com.nanzbeatles.nanas.constants.AccountNameKey
+import com.nanzbeatles.nanas.constants.BeatlesCloudLastCheckinWibKey
+import com.nanzbeatles.nanas.constants.BeatlesCloudTokenKey
+import com.nanzbeatles.nanas.constants.BeatlesCloudUserJsonKey
 import com.nanzbeatles.nanas.constants.DataSyncIdKey
 import com.nanzbeatles.nanas.constants.DiscordTokenKey
 import com.nanzbeatles.nanas.constants.EnableLastFMScrobblingKey
@@ -20,6 +24,9 @@ import com.nanzbeatles.nanas.constants.InnerTubeCookieKey
 import com.nanzbeatles.nanas.constants.LastFMSessionKey
 import com.nanzbeatles.nanas.constants.LastFMUsernameKey
 import com.nanzbeatles.nanas.constants.ListenTogetherSessionTokenKey
+import com.nanzbeatles.nanas.constants.ProfileDailyMissionsJsonKey
+import com.nanzbeatles.nanas.constants.ProfileJourneyJsonKey
+import com.nanzbeatles.nanas.constants.ProfileJourneyJsonV2Key
 import com.nanzbeatles.nanas.constants.ProviderRegistryJsonKey
 import com.nanzbeatles.nanas.constants.SpotifyAccessTokenKey
 import com.nanzbeatles.nanas.constants.SpotifyAccountEmailKey
@@ -30,6 +37,16 @@ import com.nanzbeatles.nanas.constants.SpotifyClientTokenKey
 import com.nanzbeatles.nanas.constants.SpotifyCookieKey
 import com.nanzbeatles.nanas.constants.SpotifySyncKey
 import com.nanzbeatles.nanas.constants.SpotifyTokenExpiryKey
+import com.nanzbeatles.nanas.constants.StreakCountKey
+import com.nanzbeatles.nanas.constants.StreakCustomApiKeyKey
+import com.nanzbeatles.nanas.constants.StreakCustomApiUrlKey
+import com.nanzbeatles.nanas.constants.StreakCustomFlamesJsonKey
+import com.nanzbeatles.nanas.constants.StreakFreezeResetKey
+import com.nanzbeatles.nanas.constants.StreakHistoryEpochDaysKey
+import com.nanzbeatles.nanas.constants.StreakInitializedZeroV2Key
+import com.nanzbeatles.nanas.constants.StreakLastListenEpochDayKey
+import com.nanzbeatles.nanas.constants.StreakLongestKey
+import com.nanzbeatles.nanas.constants.StreakSelectedFlameIdKey
 import com.nanzbeatles.nanas.constants.UseLoginForBrowse
 import com.nanzbeatles.nanas.constants.VisitorDataKey
 import com.nanzbeatles.nanas.constants.YtmSyncKey
@@ -50,6 +67,8 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 data class ActiveLoginSummary(
+    val isBeatlesCloudLoggedIn: Boolean = false,
+    val beatlesCloudAccountName: String = "",
     val isYtMusicLoggedIn: Boolean = false,
     val ytMusicAccountName: String = "",
     val isSpotifyLoggedIn: Boolean = false,
@@ -58,11 +77,11 @@ data class ActiveLoginSummary(
     val isDiscordLoggedIn: Boolean = false,
 ) {
     val hasAnyLogin: Boolean
-        get() = isYtMusicLoggedIn || isSpotifyLoggedIn || isLastFmLoggedIn || isDiscordLoggedIn
+        get() = isBeatlesCloudLoggedIn || isSpotifyLoggedIn || isLastFmLoggedIn || isDiscordLoggedIn
 
     fun toDisplayBadges(): List<String> = buildList {
-        if (isYtMusicLoggedIn) {
-            add(if (ytMusicAccountName.isNotBlank()) "YouTube Music ($ytMusicAccountName)" else "YouTube Music")
+        if (isBeatlesCloudLoggedIn) {
+            add(if (beatlesCloudAccountName.isNotBlank()) "Beatles Cloud ($beatlesCloudAccountName)" else "Beatles Cloud")
         }
         if (isSpotifyLoggedIn) {
             add(if (spotifyAccountName.isNotBlank()) "Spotify ($spotifyAccountName)" else "Spotify")
@@ -73,22 +92,23 @@ data class ActiveLoginSummary(
 }
 
 data class RestoredSessionsSummary(
+    val restoredBeatlesCloud: Boolean = false,
     val restoredYtMusic: Boolean = false,
     val restoredSpotify: Boolean = false,
     val restoredLastFm: Boolean = false,
     val restoredDiscord: Boolean = false,
 ) {
     val hasAnyRestored: Boolean
-        get() = restoredYtMusic || restoredSpotify || restoredLastFm || restoredDiscord
+        get() = restoredBeatlesCloud || restoredYtMusic || restoredSpotify || restoredLastFm || restoredDiscord
 
     fun toDisplayText(): String {
         val names = buildList {
-            if (restoredYtMusic) add("YouTube Music")
+            if (restoredBeatlesCloud) add("Beatles Cloud")
             if (restoredSpotify) add("Spotify")
             if (restoredLastFm) add("Last.fm")
             if (restoredDiscord) add("Discord")
         }
-        return if (names.isEmpty()) "Tidak ada sesi login di file backup" else names.joinToString(", ")
+        return if (names.isEmpty()) "Tidak ada sesi akun di file backup" else names.joinToString(", ")
     }
 }
 
@@ -114,8 +134,29 @@ object SessionBackupManager {
         "https://accounts.spotify.com",
     )
 
+    // Server-locked Streak / EXP / Level / Mission keys: NEVER backed up or overwritten via local files
+    private val STAT_PREF_KEY_NAMES = setOf(
+        StreakCountKey.name,
+        StreakLastListenEpochDayKey.name,
+        StreakLongestKey.name,
+        StreakHistoryEpochDaysKey.name,
+        StreakCustomFlamesJsonKey.name,
+        StreakSelectedFlameIdKey.name,
+        StreakFreezeResetKey.name,
+        StreakCustomApiUrlKey.name,
+        StreakCustomApiKeyKey.name,
+        ProfileJourneyJsonKey.name,
+        ProfileJourneyJsonV2Key.name,
+        ProfileDailyMissionsJsonKey.name,
+        StreakInitializedZeroV2Key.name,
+        BeatlesCloudLastCheckinWibKey.name,
+    )
+
     // Keys stripped from settings.preferences_pb when login cookies are excluded or encrypted separately
     private val SENSITIVE_PREF_KEY_NAMES = setOf(
+        BeatlesCloudTokenKey.name,
+        BeatlesCloudUserJsonKey.name,
+        BeatlesCloudLastCheckinWibKey.name,
         InnerTubeCookieKey.name,
         VisitorDataKey.name,
         DataSyncIdKey.name,
@@ -130,8 +171,14 @@ object SessionBackupManager {
 
     suspend fun getActiveLoginSummary(context: Context): ActiveLoginSummary = withContext(Dispatchers.IO) {
         val prefs = context.dataStore.data.first()
-        val ytCookie = prefs[InnerTubeCookieKey].orEmpty().ifBlank { YouTube.cookie.orEmpty() }
-        val ytLoggedIn = "SAPISID" in parseCookieString(ytCookie)
+        val cloudToken = prefs[BeatlesCloudTokenKey].orEmpty()
+        val cloudUserJson = prefs[BeatlesCloudUserJsonKey].orEmpty()
+        val cloudName = runCatching {
+            if (cloudUserJson.isNotBlank()) {
+                val obj = JSONObject(cloudUserJson)
+                obj.optString("displayName").ifBlank { obj.optString("username") }
+            } else ""
+        }.getOrDefault("")
         val spCookie = prefs[SpotifyCookieKey].orEmpty()
         val spToken = prefs[SpotifyAccessTokenKey].orEmpty()
         val spLoggedIn = spCookie.isNotBlank() || spToken.isNotBlank()
@@ -139,8 +186,10 @@ object SessionBackupManager {
         val discordLoggedIn = !prefs[DiscordTokenKey].isNullOrBlank()
 
         ActiveLoginSummary(
-            isYtMusicLoggedIn = ytLoggedIn,
-            ytMusicAccountName = prefs[AccountNameKey].orEmpty(),
+            isBeatlesCloudLoggedIn = cloudToken.isNotBlank(),
+            beatlesCloudAccountName = cloudName,
+            isYtMusicLoggedIn = false,
+            ytMusicAccountName = "",
             isSpotifyLoggedIn = spLoggedIn,
             spotifyAccountName = prefs[SpotifyAccountNameKey].orEmpty(),
             isLastFmLoggedIn = lastFmLoggedIn,
@@ -149,7 +198,7 @@ object SessionBackupManager {
     }
 
     /**
-     * Exports all active login cookies, tokens, account info, and engine preferences to a JSON string.
+     * Exports Beatles Cloud session + optional third-party login sessions & theme/font settings (never Streak/EXP).
      * Never logs credential values.
      */
     suspend fun exportSessionsJson(context: Context): String = withContext(Dispatchers.IO) {
@@ -158,20 +207,15 @@ object SessionBackupManager {
         root.put("schemaVersion", SCHEMA_VERSION)
         root.put("exportedAtMs", System.currentTimeMillis())
 
-        val ytCookie = prefs[InnerTubeCookieKey].orEmpty().ifBlank { YouTube.cookie.orEmpty() }
-        val ytVisitor = prefs[VisitorDataKey].orEmpty().ifBlank { YouTube.visitorData.orEmpty() }
-        val ytSyncId = prefs[DataSyncIdKey].orEmpty().ifBlank { YouTube.dataSyncId.orEmpty() }
-        val ytObj = JSONObject().apply {
-            if (ytCookie.isNotBlank()) put("innerTubeCookie", ytCookie)
-            if (ytVisitor.isNotBlank()) put("visitorData", ytVisitor)
-            if (ytSyncId.isNotBlank()) put("dataSyncId", ytSyncId)
-            prefs[AccountNameKey]?.takeIf { it.isNotBlank() }?.let { put("accountName", it) }
-            prefs[AccountEmailKey]?.takeIf { it.isNotBlank() }?.let { put("accountEmail", it) }
-            prefs[AccountChannelHandleKey]?.takeIf { it.isNotBlank() }?.let { put("accountChannelHandle", it) }
-            prefs[UseLoginForBrowse]?.let { put("useLoginForBrowse", it) }
-            prefs[YtmSyncKey]?.let { put("ytmSync", it) }
+        val cloudToken = prefs[BeatlesCloudTokenKey].orEmpty()
+        val cloudUserJson = prefs[BeatlesCloudUserJsonKey].orEmpty()
+        if (cloudToken.isNotBlank()) {
+            val bcObj = JSONObject().apply {
+                put("token", cloudToken)
+                if (cloudUserJson.isNotBlank()) put("userJson", cloudUserJson)
+            }
+            root.put("beatlesCloud", bcObj)
         }
-        root.put("youtubeMusic", ytObj)
 
         val spObj = JSONObject().apply {
             prefs[SpotifyCookieKey]?.takeIf { it.isNotBlank() }?.let { put("spDcCookie", it) }
@@ -319,10 +363,14 @@ object SessionBackupManager {
     }
 
     /**
-     * Creates a temporary sanitized copy of settings.preferences_pb with all sensitive auth/cookie keys removed.
+     * Creates a temporary sanitized copy of settings.preferences_pb with Streak/EXP/Missions stats
+     * always removed, and optionally stripping sensitive auth tokens when excluded or encrypted separately.
      * Caller MUST delete the returned file after copying it to the ZIP archive.
      */
-    suspend fun createSanitizedSettingsBackupFile(context: Context): File? = withContext(Dispatchers.IO) {
+    suspend fun createSanitizedSettingsBackupFile(
+        context: Context,
+        stripSensitiveAuthKeys: Boolean = true,
+    ): File? = withContext(Dispatchers.IO) {
         val sourcePrefs = context.dataStore.data.first().asMap()
         val tempFile = File(context.cacheDir, "sanitized_settings_${System.nanoTime()}.preferences_pb")
         val tempScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -333,7 +381,9 @@ object SessionBackupManager {
             )
             tempStore.edit { mutablePrefs ->
                 sourcePrefs.forEach { (key, value) ->
-                    if (key.name !in SENSITIVE_PREF_KEY_NAMES) {
+                    val skip = key.name in STAT_PREF_KEY_NAMES ||
+                        (stripSensitiveAuthKeys && key.name in SENSITIVE_PREF_KEY_NAMES)
+                    if (!skip) {
                         copyPreferenceEntry(mutablePrefs, key, value)
                     }
                 }
@@ -345,6 +395,43 @@ object SessionBackupManager {
             runCatching { tempFile.delete() }
             Timber.tag(TAG).e(e, "Failed to create sanitized settings copy")
             null
+        }
+    }
+
+    /**
+     * Sanitizes a restored settings.preferences_pb file BEFORE writing it over live DataStore:
+     * strips any Streak / EXP / Journey / Daily Missions keys from the imported archive and
+     * preserves the current device's existing stats keys so local restore cannot tamper with stats.
+     */
+    suspend fun sanitizeRestoredSettingsFile(
+        restoredTempFile: File,
+        preservedCurrentPrefs: Map<Preferences.Key<*>, Any>,
+    ) = withContext(Dispatchers.IO) {
+        if (!restoredTempFile.exists()) return@withContext
+        val tempScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val tempStore = PreferenceDataStoreFactory.create(
+                scope = tempScope,
+                produceFile = { restoredTempFile },
+            )
+            tempStore.edit { mutablePrefs ->
+                val importedSnapshot = mutablePrefs.asMap().toMap()
+                mutablePrefs.clear()
+                importedSnapshot.forEach { (key, value) ->
+                    if (key.name !in STAT_PREF_KEY_NAMES) {
+                        copyPreferenceEntry(mutablePrefs, key, value)
+                    }
+                }
+                preservedCurrentPrefs.forEach { (key, value) ->
+                    if (key.name in STAT_PREF_KEY_NAMES) {
+                        copyPreferenceEntry(mutablePrefs, key, value)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed sanitizing restored settings datastore")
+        } finally {
+            tempScope.cancel()
         }
     }
 
@@ -405,15 +492,20 @@ object SessionBackupManager {
         plainPayloadJson: String,
     ): RestoredSessionsSummary = withContext(Dispatchers.IO) {
         val root = JSONObject(plainPayloadJson)
+        val bcObj = root.optJSONObject("beatlesCloud")
         val ytObj = root.optJSONObject("youtubeMusic")
         val spObj = root.optJSONObject("spotify")
         val lastFmObj = root.optJSONObject("lastFm")
         val discordObj = root.optJSONObject("discord")
 
+        var restoredBeatlesCloud = false
         var restoredYt = false
         var restoredSp = false
         var restoredLastFm = false
         var restoredDiscord = false
+
+        val bcToken = bcObj?.optString("token")?.takeIf { it.isNotBlank() }
+        val bcUserJson = bcObj?.optString("userJson")?.takeIf { it.isNotBlank() }
 
         val ytCookie = ytObj?.optString("innerTubeCookie")?.takeIf { it.isNotBlank() && "SAPISID" in parseCookieString(it) }
         val ytVisitor = ytObj?.optString("visitorData")?.takeIf { it.isNotBlank() }
@@ -428,6 +520,12 @@ object SessionBackupManager {
         val discordToken = discordObj?.optString("token")?.takeIf { it.isNotBlank() }
 
         context.dataStore.edit { prefs ->
+            if (bcToken != null) {
+                prefs[BeatlesCloudTokenKey] = bcToken
+                if (bcUserJson != null) prefs[BeatlesCloudUserJsonKey] = bcUserJson
+                BeatlesCloudBridge.isCloudLoggedIn = true
+                restoredBeatlesCloud = true
+            }
             if (ytCookie != null) {
                 prefs[InnerTubeCookieKey] = ytCookie
                 restoredYt = true
@@ -596,9 +694,10 @@ object SessionBackupManager {
         restoreWebViewCookiesFromJson(plainPayloadJson)
 
         Timber.tag(TAG).i(
-            "Restored login sessions: yt=$restoredYt, spotify=$restoredSp, lastFm=$restoredLastFm, discord=$restoredDiscord"
+            "Restored login sessions: beatlesCloud=$restoredBeatlesCloud, yt=$restoredYt, spotify=$restoredSp, lastFm=$restoredLastFm, discord=$restoredDiscord"
         )
         RestoredSessionsSummary(
+            restoredBeatlesCloud = restoredBeatlesCloud,
             restoredYtMusic = restoredYt,
             restoredSpotify = restoredSp,
             restoredLastFm = restoredLastFm,

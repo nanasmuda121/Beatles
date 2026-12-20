@@ -457,38 +457,7 @@ fun ProfileScreen(
         }
     }
 
-    // Backup & Restore All Statistics Launchers
-    val exportAllStatsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            coroutineScope.launch {
-                val ok = MusicJourneyManager.exportAllStatsToUri(context, uri)
-                Toast.makeText(
-                    context,
-                    if (ok) com.nanzbeatles.nanas.utils.AppLocaleManager.localized("All statistics backed up to file!", "Semua statistik berhasil dicadangkan ke file!")
-                    else com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Failed to back up statistics", "Gagal mencadangkan statistik"),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-    }
-
-    val importAllStatsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            coroutineScope.launch {
-                val ok = MusicJourneyManager.importAllStatsFromUri(context, uri)
-                Toast.makeText(
-                    context,
-                    if (ok) com.nanzbeatles.nanas.utils.AppLocaleManager.localized("All statistics restored from file!", "Semua statistik berhasil dipulihkan dari file!")
-                    else com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Invalid statistics backup file", "File cadangan statistik tidak valid"),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-    }
+    // Local backup saves ONLY Playlists/Library & Beatles Account (Streak/EXP remain server-only).
 
     // Merge real played songs from Room DB with journeyState.topSongs (no fake Linkin Park fallback)
     val mergedTopSongs = remember(journeyState.topSongs, dbSongs) {
@@ -1943,112 +1912,7 @@ fun ProfileScreen(
             }
 
             // =========================================================================
-            // 8. CADANGKAN & PULIHKAN SEMUA STATISTIK KE FILE
-            // =========================================================================
-            item(key = "profile_backup_restore_stats_card") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(cardBgBrush, RoundedCornerShape(20.dp))
-                        .border(1.dp, cardBorderBrush, RoundedCornerShape(20.dp))
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                        .testTag("profile_backup_stats_card")
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                        "Back Up & Restore Statistics",
-                                        "Cadangkan & Pulihkan Statistik"
-                                    ),
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.textPrimary
-                                )
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                        "Save all stats (Streak, XP Level, Records, & Songs) to a file",
-                                        "Simpan semua statistik (Streak, Level XP, Rekor, & Lagu) ke file"
-                                    ),
-                                    fontSize = 11.5.sp,
-                                    color = palette.textMuted
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmm")
-                                    exportAllStatsLauncher.launch(
-                                        "Music_Stats_${LocalDateTime.now().format(formatter)}.json"
-                                    )
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("profile_export_stats_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, palette.borderStrong)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.backup),
-                                    contentDescription = null,
-                                    tint = palette.textPrimary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back Up File", "Cadangkan File"),
-                                    color = palette.textPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            Button(
-                                onClick = {
-                                    importAllStatsLauncher.launch(
-                                        arrayOf("application/json", "application/octet-stream", "*/*")
-                                    )
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("profile_import_stats_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = palette.primaryButtonBg,
-                                    contentColor = palette.primaryButtonFg
-                                )
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.restore),
-                                    contentDescription = null,
-                                    tint = palette.primaryButtonFg,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Restore File", "Pulihkan File"),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // =========================================================================
-            // 9. DUKUNGAN DEVELOPER — BUY ME A COFFEE CARD
+            // 8. DUKUNGAN DEVELOPER — BUY ME A COFFEE CARD
             // =========================================================================
             item(key = "profile_buy_me_a_coffee_card") {
                 com.nanzbeatles.nanas.ui.screens.settings.BuyMeACoffeeSupportCard(
@@ -2161,17 +2025,6 @@ fun ProfileScreen(
             journeyState = journeyState,
             missionState = missionState,
             effectiveStreakDays = effectiveStreakDays,
-            onExportStatsFile = {
-                val formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmm")
-                exportAllStatsLauncher.launch(
-                    "Statistik_Musik_${LocalDateTime.now().format(formatter)}.json"
-                )
-            },
-            onImportStatsFile = {
-                importAllStatsLauncher.launch(
-                    arrayOf("application/json", "application/octet-stream", "*/*")
-                )
-            },
             onPreviewLevelUp = { from, to ->
                 showLevelUpCelebration = from to to
             },
@@ -3662,8 +3515,6 @@ private fun ListenerLevelsModalDialog(
     journeyState: MusicJourneyState,
     missionState: DailyMissionUiState,
     effectiveStreakDays: Int,
-    onExportStatsFile: () -> Unit,
-    onImportStatsFile: () -> Unit,
     onPreviewLevelUp: (from: Int, to: Int) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
@@ -4106,44 +3957,7 @@ private fun ListenerLevelsModalDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Backup & Restore buttons inside Level Modal as well
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onExportStatsFile,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                        border = BorderStroke(1.dp, palette.borderStrong)
-                    ) {
-                        Text(
-                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back Up Stats", "Cadangkan Statistik"),
-                            fontSize = 11.sp,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onImportStatsFile,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                        border = BorderStroke(1.dp, palette.borderStrong)
-                    ) {
-                        Text(
-                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Restore Stats", "Pulihkan Statistik"),
-                            fontSize = 11.sp,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.height(10.dp))
 
                 TextButton(
                     onClick = { showStatEditor = !showStatEditor },
@@ -4920,8 +4734,8 @@ private fun QuickProfileToolsDialog(
                 )
                 QuickToolItemRow(
                     iconRes = R.drawable.backup,
-                    title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Backup & Restore (.backup / .json)", "Cadangkan & Pulihkan (.backup / .json)"),
-                    subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Save or reload database & all statistics", "Simpan atau muat ulang database & seluruh statistik"),
+                    title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Backup & Restore (.backup)", "Cadangkan & Pulihkan (.backup)"),
+                    subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Save or reload playlists & Beatles account", "Simpan atau muat ulang playlist & akun Beatles (tanpa streak/EXP)"),
                     onClick = onNavigateBackupRestore
                 )
                 QuickToolItemRow(

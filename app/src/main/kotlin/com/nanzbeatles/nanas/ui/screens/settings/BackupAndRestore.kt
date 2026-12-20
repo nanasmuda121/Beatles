@@ -214,44 +214,6 @@ fun BackupAndRestore(
                 )
             }
         }
-    val exportStatsLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-            if (uri != null) {
-                coroutineScope.launch {
-                    val ok = MusicJourneyManager.exportAllStatsToUri(context, uri)
-                    Toast.makeText(
-                        context,
-                        if (ok) com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                            "All statistics backed up to file!",
-                            "Semua statistik berhasil dicadangkan ke file!"
-                        ) else com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                            "Failed to back up statistics",
-                            "Gagal mencadangkan statistik"
-                        ),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
-    val importStatsLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                coroutineScope.launch {
-                    val ok = MusicJourneyManager.importAllStatsFromUri(context, uri)
-                    Toast.makeText(
-                        context,
-                        if (ok) com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                            "All statistics restored from file!",
-                            "Semua statistik berhasil dipulihkan dari file!"
-                        ) else com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                            "Invalid statistics file",
-                            "File statistik tidak valid"
-                        ),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
     val importPlaylistFromCsv =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
@@ -437,16 +399,16 @@ fun BackupAndRestore(
                         Column {
                             Text(
                                 text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Include Login Cookies & Sessions",
-                                    "Sertakan Cookie & Sesi Login"
+                                    "Include Beatles Account Session",
+                                    "Sertakan Akun Beatles"
                                 ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
                                 text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Save YouTube Music & Spotify cookies in the .backup file so you won't need to sign in again after updating.",
-                                    "Simpan cookie YouTube Music & Spotify di file .backup agar tidak perlu login ulang setelah update aplikasi."
+                                    "Save your Beatles account & playlist data in .backup (Streak, EXP & Level stay on server and are not saved locally).",
+                                    "Simpan sesi Akun Beatles di file .backup agar tetap login setelah pasang ulang aplikasi. Streak, EXP, & Level tidak dicadangkan di file lokal."
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -491,13 +453,13 @@ fun BackupAndRestore(
                         Text(
                             if (includeLoginCookies) {
                                 com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Includes database, settings, YT Music & Spotify login cookies, profile, and statistics",
-                                    "Termasuk database, pengaturan, cookie login YT Music & Spotify, profil, dan statistik"
+                                    "Saves playlists, library, settings, & Beatles account (Streak & EXP are not included)",
+                                    "Hanya menyimpan playlist, library, pengaturan, & Akun Beatles (Streak & EXP tidak dicadangkan)"
                                 )
                             } else {
                                 com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "Includes database, settings, profile, and statistics (without login cookies)",
-                                    "Termasuk database, pengaturan, profil, dan statistik (tanpa cookie login)"
+                                    "Saves playlists, library, & settings (without account session; Streak & EXP not included)",
+                                    "Hanya menyimpan playlist, library, & pengaturan (tanpa Akun Beatles; Streak & EXP tidak dicadangkan)"
                                 )
                             }
                         )
@@ -518,8 +480,8 @@ fun BackupAndRestore(
                     description = {
                         Text(
                             com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Restore database, settings, YT Music & Spotify login cookies, profile, and statistics from a .backup file",
-                                "Pulihkan database, pengaturan, cookie login YT Music & Spotify, profil, dan statistik dari file .backup"
+                                "Restore playlists, settings, & Beatles account from a .backup file (Streak & EXP follow server)",
+                                "Pulihkan playlist, pengaturan, & Akun Beatles dari file .backup (Streak & EXP tidak diubah oleh backup lokal)"
                             )
                         )
                     },
@@ -532,16 +494,16 @@ fun BackupAndRestore(
                     title = {
                         Text(
                             com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Back Up Login Cookies Only (.auth)",
-                                "Cadangkan Cookie Login Saja (.auth)"
+                                "Back Up Beatles Account Only (.auth)",
+                                "Cadangkan Akun Beatles Saja (.auth)"
                             )
                         )
                     },
                     description = {
                         Text(
                             com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Export only YouTube Music & Spotify login sessions to a lightweight file for fast device migration",
-                                "Ekspor khusus sesi login YouTube Music & Spotify ke file ringan untuk pindah/update cepat"
+                                "Export only your Beatles account session & appearance settings to a lightweight file",
+                                "Ekspor khusus sesi login Akun Beatles ke file ringan untuk pindah perangkat cepat"
                             )
                         )
                     },
@@ -551,8 +513,8 @@ fun BackupAndRestore(
                             Toast.makeText(
                                 context,
                                 com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                    "No YouTube Music or Spotify account is signed in",
-                                    "Belum ada akun YouTube Music atau Spotify yang login"
+                                    "No Beatles account is signed in",
+                                    "Belum ada Akun Beatles yang login"
                                 ),
                                 Toast.LENGTH_SHORT
                             ).show()
@@ -567,69 +529,22 @@ fun BackupAndRestore(
                     title = {
                         Text(
                             com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Restore Login Cookies (.auth / .backup)",
-                                "Pulihkan Cookie Login (.auth / .backup)"
+                                "Restore Beatles Account (.auth / .backup)",
+                                "Pulihkan Akun Beatles (.auth / .backup)"
                             )
                         )
                     },
                     description = {
                         Text(
                             com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Sign back into YouTube Music & Spotify from a backup file without overwriting your database",
-                                "Langsung login kembali ke YouTube Music & Spotify dari file cadangan tanpa menimpa database"
+                                "Sign back into your Beatles account from a backup file without overwriting playlists",
+                                "Langsung masuk kembali ke Akun Beatles dari file cadangan tanpa menimpa playlist lokal"
                             )
                         )
                     },
                     icon = painterResource(R.drawable.restore),
                     onClick = {
                         restoreSessionsLauncher.launch(arrayOf("application/octet-stream", "application/json", "*/*"))
-                    },
-                ),
-                Material3SettingsItem(
-                    title = {
-                        Text(
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Back Up All Statistics (.json)",
-                                "Cadangkan Semua Statistik (.json)"
-                            )
-                        )
-                    },
-                    description = {
-                        Text(
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Save Streak, XP Level, Daily/Monthly Records, Summary, & Top Songs to a file",
-                                "Simpan Streak, Level XP, Rekor Harian/Bulanan, Ringkasan, & Top Lagu ke file"
-                            )
-                        )
-                    },
-                    icon = painterResource(R.drawable.backup),
-                    onClick = {
-                        val formatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmm")
-                        exportStatsLauncher.launch(
-                            "Music_Stats_${LocalDateTime.now().format(formatter)}.json"
-                        )
-                    },
-                ),
-                Material3SettingsItem(
-                    title = {
-                        Text(
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Restore All Statistics (.json / .backup)",
-                                "Pulihkan Semua Statistik (.json / .backup)"
-                            )
-                        )
-                    },
-                    description = {
-                        Text(
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Reload all music journey statistics from a backup file",
-                                "Muat kembali seluruh statistik perjalanan musik dari file cadangan"
-                            )
-                        )
-                    },
-                    icon = painterResource(R.drawable.restore),
-                    onClick = {
-                        importStatsLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
                     },
                 ),
                 Material3SettingsItem(
@@ -671,13 +586,13 @@ fun BackupAndRestore(
     if (showBackupPassphraseDialog) {
         AlertDialog(
             onDismissRequest = { showBackupPassphraseDialog = false },
-            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back Up Login Cookies", "Cadangkan Cookie Login")) },
+            title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back Up Beatles Account", "Cadangkan Akun Beatles")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                            "This backup file will store your account login cookies so you won't need to sign in again after updating. Keep it private and do not share it.",
-                            "File backup ini akan menyimpan cookie login akun Anda agar tidak perlu login ulang setelah update aplikasi. Simpan di tempat pribadi dan jangan bagikan ke orang lain."
+                            "This backup file stores your Beatles account session so you stay signed in after reinstalling. Keep it private.",
+                            "File backup ini menyimpan sesi Akun Beatles Anda agar tidak perlu login ulang setelah pasang ulang aplikasi. Simpan di tempat pribadi."
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -737,8 +652,8 @@ fun BackupAndRestore(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                            "Login cookies in this backup file are password-protected. Enter the password you created during backup.",
-                            "Cookie login di dalam file backup ini dilindungi sandi. Masukkan sandi yang Anda buat saat mencadangkan."
+                            "The Beatles account session in this backup is password-protected. Enter your password.",
+                            "Sesi Akun Beatles di dalam file backup ini dilindungi sandi. Masukkan sandi yang Anda buat saat mencadangkan."
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
