@@ -231,6 +231,7 @@ internal fun Song.toCloudTrackItem(): CloudTrackItem = CloudTrackItem(
     durationSec = maxOf(0, song.duration),
 )
 
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CloudUserBadgesRow(
     level: Int,
@@ -242,26 +243,31 @@ fun CloudUserBadgesRow(
     isEarlyUser: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    FlowRow(
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (levelBadgeUrl.isNotBlank()) {
             AsyncImage(
                 model = levelBadgeUrl,
                 contentDescription = "Lv.$level",
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier
+                    .size(20.dp)
+                    .align(Alignment.CenterVertically),
             )
         }
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.align(Alignment.CenterVertically),
         ) {
             Text(
                 text = "Lv.$level",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
@@ -272,14 +278,18 @@ fun CloudUserBadgesRow(
                     model = verifiedBadgeUrl,
                     contentDescription = "Verified",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(25.dp),
+                    modifier = Modifier
+                        .size(24.dp)
+                        .align(Alignment.CenterVertically),
                 )
             } else {
                 Image(
                     painter = painterResource(R.drawable.badge_verified),
                     contentDescription = "Verified",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(25.dp),
+                    modifier = Modifier
+                        .size(24.dp)
+                        .align(Alignment.CenterVertically),
                 )
             }
         }
@@ -289,7 +299,9 @@ fun CloudUserBadgesRow(
                     model = roleBadgeUrl,
                     contentDescription = role,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier
+                        .size(26.dp)
+                        .align(Alignment.CenterVertically),
                 )
             } else {
                 Image(
@@ -299,7 +311,9 @@ fun CloudUserBadgesRow(
                     ),
                     contentDescription = role,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier
+                        .size(26.dp)
+                        .align(Alignment.CenterVertically),
                 )
             }
         }
@@ -308,13 +322,16 @@ fun CloudUserBadgesRow(
                 shape = RoundedCornerShape(8.dp),
                 color = Color(0xFFF59E0B).copy(alpha = 0.22f),
                 border = BorderStroke(0.6.dp, Color(0xFFF59E0B)),
+                modifier = Modifier.align(Alignment.CenterVertically),
             ) {
                 Text(
                     text = "EARLY #1-10",
                     fontSize = 9.sp,
                     fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    softWrap = false,
                     color = Color(0xFFF59E0B),
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }
@@ -1269,24 +1286,28 @@ fun CloudLeaderboardScreen(
                                 .clickable { navController.navigate("cloud_user/${u.id}") },
                         ) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
                                     text = "#${entry.rank}",
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 16.sp,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     color = when (entry.rank) {
                                         1 -> Color(0xFFF59E0B)
                                         2 -> Color(0xFF94A3B8)
                                         3 -> Color(0xFFD97706)
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    modifier = Modifier.width(34.dp),
+                                    modifier = Modifier.width(30.dp),
                                 )
-                                CloudAvatar(u.avatarUrl, u.displayName)
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                CloudAvatar(u.avatarUrl, u.displayName, sizeDp = 42)
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         text = "${u.displayName} ${u.uidLabel}",
                                         fontWeight = FontWeight.Bold,
@@ -1307,11 +1328,15 @@ fun CloudLeaderboardScreen(
                                     Text(
                                         text = if (tab == 1) "${u.currentStreak} hari" else "${u.totalExp} XP",
                                         fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                     Text(
                                         text = if (tab == 1) "Best ${u.bestStreak}" else "Lv.${u.level}",
                                         fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
