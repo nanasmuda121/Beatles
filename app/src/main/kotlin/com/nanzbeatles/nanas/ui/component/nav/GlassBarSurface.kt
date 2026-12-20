@@ -140,7 +140,7 @@ private fun RefractedGlassBar(
 }
 
 private fun Modifier.barBackdrop(hazeState: HazeState, surfaceColor: Color): Modifier = hazeEffect(state = hazeState) {
-    blurRadius = 24.dp
+    blurRadius = 14.dp
     backgroundColor = surfaceColor
     tints = listOf(HazeTint(Color.Transparent))
     noiseFactor = 0f

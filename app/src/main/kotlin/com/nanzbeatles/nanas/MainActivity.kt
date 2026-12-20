@@ -896,7 +896,9 @@ class MainActivity : ComponentActivity() {
 
                 val showRail = (isLandscape || isTabletWidth) && !inSearchScreen
                 val navDragTransitionState = com.nanzbeatles.nanas.ui.component.rememberNavDragTransitionState()
-                val navBarHazeState = rememberHazeState(blurEnabled = true)
+                val navBarHazeState = rememberHazeState(
+                    blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                )
 
                 val navPadding = if (shouldShowNavigationBar && !showRail) {
                     if (slimNav) SlimNavBarHeight else NavigationBarHeight
@@ -1198,15 +1200,17 @@ class MainActivity : ComponentActivity() {
                 val isPlayerExpandedForEffects by remember(playerBottomSheetState) {
                     derivedStateOf { playerBottomSheetState.progress > 0.08f || playerBottomSheetState.isExpanded }
                 }
-                val isNavHazeActive = shouldShowNavigationBar &&
+                val isNavHazeActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    shouldShowNavigationBar &&
                     !showRail &&
                     !isPlayerExpandedForEffects &&
+                    !navDragTransitionState.isDragging &&
                     appVisualStyle != com.nanzbeatles.nanas.constants.AppVisualStyle.EDITORIAL
                 SideEffect {
                     navBarHazeState.blurEnabled = isNavHazeActive
                 }
 
-                // Ambient background + styled theme particles captured as Haze z=0..0.5 layers behind the Liquid Glass navbar
+                // Ambient background + styled theme particles captured as Haze layers behind the Liquid Glass navbar
                 com.nanzbeatles.nanas.ui.utils.GlassmorphicAmbientBackdrop(
                     isDark = useDarkTheme,
                     modifier = if (isNavHazeActive) {
@@ -1244,7 +1248,7 @@ class MainActivity : ComponentActivity() {
                     },
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (isNavHazeActive) Modifier.hazeSource(state = navBarHazeState, zIndex = 0.5f) else Modifier)
+                        .then(if (isNavHazeActive && styledThemeEffectEnabled) Modifier.hazeSource(state = navBarHazeState, zIndex = 0.5f) else Modifier)
                 )
 
                 CompositionLocalProvider(

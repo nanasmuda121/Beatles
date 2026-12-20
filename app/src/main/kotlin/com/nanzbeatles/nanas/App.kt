@@ -39,6 +39,7 @@ import com.nanzbeatles.nanas.notifications.NewReleaseNotificationChecker
 import com.nanzbeatles.nanas.notifications.NewReleaseNotificationScheduler
 import com.nanzbeatles.nanas.utils.CrashHandler
  import com.nanzbeatles.nanas.utils.dataStore
+ import com.nanzbeatles.nanas.utils.get
  import com.nanzbeatles.nanas.utils.reportException
  import com.nanzbeatles.nanas.voice.VoiceFeedbackManager
  import dagger.hilt.android.HiltAndroidApp
@@ -91,7 +92,10 @@ class App : Application(), SingletonImageLoader.Factory {
 
         // Verify release integrity (blocks active debugger/tracer/repack tampering)
         com.nanzbeatles.nanas.utils.SecurityGuard.verifyRuntimeIntegrity(this)
-        
+
+        // Warm shared DataStore RAM cache on IO before any UI composition
+        com.nanzbeatles.nanas.utils.warmPreferencesCache(this)
+
         // Install crash handler first
         CrashHandler.install(this)
         
@@ -315,16 +319,14 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val isTv = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
         val defaultCacheSize = if (isTv) 64 else 512 // Smaller default for TV to prevent storage accumulation
-        val cacheSize = runBlocking {
-            dataStore.data.map { it[MaxImageCacheSizeKey] ?: defaultCacheSize }.first()
-        }
+        val cacheSize = dataStore.get(MaxImageCacheSizeKey, defaultCacheSize)
         return ImageLoader.Builder(this).apply {
-            crossfade(true)
+            crossfade(false)
             allowHardware(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
             // Memory cache for fast image loading (prevents network requests on recomposition)
             memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, if (isTv) 0.15 else 0.25) // Smaller memory cache for TV
+                    .maxSizePercent(context, if (isTv) 0.14 else 0.20)
                     .build()
             }
             // Retry YouTube video poster thumbnails with a lower-quality variant when the

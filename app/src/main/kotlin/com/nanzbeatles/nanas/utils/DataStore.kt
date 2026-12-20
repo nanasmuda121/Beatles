@@ -14,9 +14,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.nanzbeatles.nanas.extensions.toEnum
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -26,18 +32,56 @@ import kotlin.properties.ReadOnlyProperty
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-operator fun <T> DataStore<Preferences>.get(key: Preferences.Key<T>): T? =
-    runBlocking(Dispatchers.IO) {
-        data.first()[key]
+@PublishedApi
+internal object PreferencesRamCache {
+    @Volatile
+    var snapshot: Preferences? = null
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var started = false
+    private val _flow = MutableStateFlow(emptyPreferences())
+
+    fun sharedFlow(dataStore: DataStore<Preferences>): StateFlow<Preferences> {
+        if (!started) {
+            synchronized(this) {
+                if (!started) {
+                    started = true
+                    scope.launch {
+                        dataStore.data.collect { prefs ->
+                            snapshot = prefs
+                            _flow.value = prefs
+                        }
+                    }
+                }
+            }
+        }
+        return _flow.asStateFlow()
     }
+
+    fun warmSyncIfEmpty(dataStore: DataStore<Preferences>): Preferences {
+        snapshot?.let { return it }
+        sharedFlow(dataStore)
+        return runBlocking(Dispatchers.IO) {
+            val fresh = dataStore.data.first()
+            snapshot = fresh
+            _flow.value = fresh
+            fresh
+        }
+    }
+}
+
+fun warmPreferencesCache(context: Context) {
+    PreferencesRamCache.sharedFlow(context.applicationContext.dataStore)
+}
+
+operator fun <T> DataStore<Preferences>.get(key: Preferences.Key<T>): T? =
+    PreferencesRamCache.warmSyncIfEmpty(this)[key]
 
 fun <T> DataStore<Preferences>.get(
     key: Preferences.Key<T>,
     defaultValue: T,
 ): T =
-    runBlocking(Dispatchers.IO) {
-        data.first()[key] ?: defaultValue
-    }
+    PreferencesRamCache.warmSyncIfEmpty(this)[key] ?: defaultValue
 
 fun <T> preference(
     context: Context,
@@ -58,13 +102,14 @@ fun <T> rememberPreference(
 ): MutableState<T> {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val shared = remember(context) { PreferencesRamCache.sharedFlow(context.applicationContext.dataStore) }
 
-    val initialValue = remember(key) {
-        context.dataStore[key] ?: defaultValue
+    val initialValue = remember(key, defaultValue) {
+        (PreferencesRamCache.snapshot ?: PreferencesRamCache.warmSyncIfEmpty(context.applicationContext.dataStore))[key] ?: defaultValue
     }
     val state =
-        remember(key, defaultValue) {
-            context.dataStore.data
+        remember(key, defaultValue, shared) {
+            shared
                 .map { it[key] ?: defaultValue }
                 .distinctUntilChanged()
         }.collectAsState(initialValue)
@@ -74,8 +119,8 @@ fun <T> rememberPreference(
             override var value: T
                 get() = state.value
                 set(value) {
-                    coroutineScope.launch {
-                        context.dataStore.edit {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        context.applicationContext.dataStore.edit {
                             it[key] = value
                         }
                     }
@@ -95,13 +140,15 @@ inline fun <reified T : Enum<T>> rememberEnumPreference(
 ): MutableState<T> {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val shared = remember(context) { PreferencesRamCache.sharedFlow(context.applicationContext.dataStore) }
 
-    val initialValue = remember(key) {
-        context.dataStore[key].toEnum(defaultValue = defaultValue)
+    val initialValue = remember(key, defaultValue) {
+        (PreferencesRamCache.snapshot ?: PreferencesRamCache.warmSyncIfEmpty(context.applicationContext.dataStore))[key]
+            .toEnum(defaultValue = defaultValue)
     }
     val state =
-        remember(key, defaultValue) {
-            context.dataStore.data
+        remember(key, defaultValue, shared) {
+            shared
                 .map { it[key].toEnum(defaultValue = defaultValue) }
                 .distinctUntilChanged()
         }.collectAsState(initialValue)
@@ -111,8 +158,8 @@ inline fun <reified T : Enum<T>> rememberEnumPreference(
             override var value: T
                 get() = state.value
                 set(value) {
-                    coroutineScope.launch {
-                        context.dataStore.edit {
+                    coroutineScope.launch(Dispatchers.IO) {
+                        context.applicationContext.dataStore.edit {
                             it[key] = value.name
                         }
                     }

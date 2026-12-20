@@ -176,15 +176,11 @@ inline fun ListItem(
             modifier = Modifier.padding(6.dp),
             contentAlignment = Alignment.Center
         ) {
-            // Enhanced thumbnail with shadow and better visual feedback
+            // Clean clipped thumbnail (avoids per-row offscreen shadowRenderNode allocations during LazyColumn fling)
             Box(
                 modifier = Modifier
                     .size(ListThumbnailSize)
-                    .graphicsLayer {
-                        shadowElevation = if (isActive) 8f else 4f
-                        shape = RoundedCornerShape(ThumbnailCornerRadius)
-                        clip = true
-                    }
+                    .clip(RoundedCornerShape(ThumbnailCornerRadius))
             ) {
                 thumbnailContent()
 

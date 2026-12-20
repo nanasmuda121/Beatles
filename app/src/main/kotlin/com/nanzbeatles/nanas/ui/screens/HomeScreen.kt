@@ -179,6 +179,7 @@ import com.nanzbeatles.nanas.viewmodels.HomeViewModel
 import com.nanzbeatles.nanas.viewmodels.CommunityPlaylistItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -289,10 +290,15 @@ fun HomeScreen(
     }
 
     LaunchedEffect(Unit) {
-        snapshotFlow { lazylistState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
-            .collect { lastVisibleIndex ->
-                val len = lazylistState.layoutInfo.totalItemsCount
-                if (lastVisibleIndex != null && lastVisibleIndex >= len - 3) {
+        snapshotFlow {
+            val layout = lazylistState.layoutInfo
+            val lastVisibleIndex = layout.visibleItemsInfo.lastOrNull()?.index
+            val len = layout.totalItemsCount
+            lastVisibleIndex != null && len > 0 && lastVisibleIndex >= len - 3
+        }
+            .distinctUntilChanged()
+            .collect { nearEnd ->
+                if (nearEnd) {
                     viewModel.loadMoreYouTubeItems(homePage?.continuation)
                 }
             }
