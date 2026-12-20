@@ -6,26 +6,18 @@ package com.nanzbeatles.nanas.cloud
 
 import android.content.Context
 import android.os.Build
-import android.util.Base64
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
-import com.nanzbeatles.innertube.YouTube
 import com.nanzbeatles.nanas.BuildConfig
-import com.nanzbeatles.nanas.constants.AccountChannelHandleKey
-import com.nanzbeatles.nanas.constants.AccountEmailKey
-import com.nanzbeatles.nanas.constants.AccountNameKey
 import com.nanzbeatles.nanas.constants.BeatlesCloudLastCheckinWibKey
 import com.nanzbeatles.nanas.constants.BeatlesCloudTokenKey
 import com.nanzbeatles.nanas.constants.BeatlesCloudUserJsonKey
-import com.nanzbeatles.nanas.constants.DataSyncIdKey
-import com.nanzbeatles.nanas.constants.InnerTubeCookieKey
 import com.nanzbeatles.nanas.constants.ProfileLocalAvatarUriV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalBannerIsVideoKey
 import com.nanzbeatles.nanas.constants.ProfileLocalBannerUriKey
 import com.nanzbeatles.nanas.constants.ProfileLocalBioV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalHandleV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalNameV2Key
-import com.nanzbeatles.nanas.constants.VisitorDataKey
 import com.nanzbeatles.nanas.db.MusicDatabase
 import com.nanzbeatles.nanas.db.entities.PlaylistEntity
 import com.nanzbeatles.nanas.db.entities.PlaylistSongMap
@@ -53,17 +45,10 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
-import java.io.File
 import java.net.URLEncoder
-import java.security.SecureRandom
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -176,9 +161,7 @@ class BeatlesCloudRepository @Inject constructor(
                 val userObj = res.data.optJSONObject("user")
                     ?: return CloudApiResult.Error("Respon server tidak lengkap")
                 val user = CloudUser.fromJson(userObj)
-                val hasYt = res.data.optBoolean("hasYtSessionBackup", false)
-                val vaultAt = if (res.data.isNull("vaultUpdatedAt")) null else res.data.optLong("vaultUpdatedAt")
-                applyAuthenticatedUser(tok, user, hasYt, vaultAt)
+                applyAuthenticatedUser(tok, user, false, null)
                 CloudApiResult.Success(user)
             }
             is CloudApiResult.Error -> {
@@ -341,7 +324,6 @@ class BeatlesCloudRepository @Inject constructor(
         val apiKey = signRes.optString("apiKey", "")
         val timestamp = signRes.optLong("timestamp", 0L).toString()
         val publicId = signRes.optString("publicId", "")
-        val allowedFormats = signRes.optString("allowedFormats", "")
         val signature = signRes.optString("signature", "")
         if (uploadUrl.isBlank() || signature.isBlank() || publicId.isBlank()) {
             return CloudApiResult.Error("Signature upload server tidak valid")
@@ -353,7 +335,6 @@ class BeatlesCloudRepository @Inject constructor(
                     .addFormDataPart("api_key", apiKey)
                     .addFormDataPart("timestamp", timestamp)
                     .addFormDataPart("public_id", publicId)
-                    .addFormDataPart("allowed_formats", allowedFormats)
                     .addFormDataPart("signature", signature)
                     .addFormDataPart(
                         "file",
@@ -568,77 +549,6 @@ class BeatlesCloudRepository @Inject constructor(
         }
     }
 
-    suspend fun uploadEncryptedYtSession(passphrase: String): CloudApiResult<Unit> {
-        val tok = tokenCache ?: return CloudApiResult.Error("Belum login Beatles Cloud")
-        if (passphrase.length < 6) {
-            return CloudApiResult.Error("Sandi enkripsi vault minimal 6 karakter")
-        }
-        val prefs = context.dataStore.data.first()
-        val cookie = prefs[InnerTubeCookieKey].orEmpty()
-        if (cookie.isBlank()) {
-            return CloudApiResult.Error("Kamu belum login akun YouTube Music di aplikasi ini")
-        }
-        val secretPayload = JSONObject().apply {
-            put("cookie", cookie)
-            put("visitorData", prefs[VisitorDataKey].orEmpty())
-            put("dataSyncId", prefs[DataSyncIdKey].orEmpty())
-            put("accountName", prefs[AccountNameKey].orEmpty())
-            put("accountEmail", prefs[AccountEmailKey].orEmpty())
-            put("accountChannelHandle", prefs[AccountChannelHandleKey].orEmpty())
-        }.toString()
-
-        val encrypted = encryptAesGcmWithPassphrase(secretPayload, passphrase)
-        val body = JSONObject().apply { put("encryptedSession", encrypted) }
-        return when (val res = requestJson("PUT", "/v1/sync/yt-session", body, tok)) {
-            is CloudApiResult.Success -> {
-                _sessionState.value = _sessionState.value.copy(
-                    hasYtSessionBackup = true,
-                    vaultUpdatedAt = res.data.optLong("updatedAt", System.currentTimeMillis()),
-                )
-                CloudApiResult.Success(Unit)
-            }
-            is CloudApiResult.Error -> res
-        }
-    }
-
-    suspend fun restoreEncryptedYtSession(passphrase: String): CloudApiResult<String> {
-        val tok = tokenCache ?: return CloudApiResult.Error("Belum login Beatles Cloud")
-        if (passphrase.length < 6) {
-            return CloudApiResult.Error("Masukkan sandi vault minimal 6 karakter")
-        }
-        val res = requestJson("GET", "/v1/sync/yt-session", null, tok)
-        if (res is CloudApiResult.Error) return res
-        val enc = (res as CloudApiResult.Success).data.optString("encryptedSession", "")
-        if (enc.isBlank()) {
-            return CloudApiResult.Error("Belum ada cadangan sesi YouTube Music terenkripsi di akun ini")
-        }
-        val plain = runCatching { decryptAesGcmWithPassphrase(enc, passphrase) }.getOrNull()
-            ?: return CloudApiResult.Error("Sandi vault salah atau data terenkripsi rusak")
-        val obj = runCatching { JSONObject(plain) }.getOrNull()
-            ?: return CloudApiResult.Error("Format sesi YouTube rusak")
-        val cookie = obj.optString("cookie", "")
-        if (cookie.isBlank()) return CloudApiResult.Error("Cookie YouTube kosong dalam vault")
-        val visitor = obj.optString("visitorData", "")
-        val dataSync = obj.optString("dataSyncId", "")
-        val accName = obj.optString("accountName", "")
-        val accEmail = obj.optString("accountEmail", "")
-        val accHandle = obj.optString("accountChannelHandle", "")
-
-        context.dataStore.edit { s ->
-            s[InnerTubeCookieKey] = cookie
-            if (visitor.isNotBlank()) s[VisitorDataKey] = visitor
-            if (dataSync.isNotBlank()) s[DataSyncIdKey] = dataSync
-            if (accName.isNotBlank()) s[AccountNameKey] = accName
-            if (accEmail.isNotBlank()) s[AccountEmailKey] = accEmail
-            if (accHandle.isNotBlank()) s[AccountChannelHandleKey] = accHandle
-        }
-        YouTube.cookie = cookie
-        if (visitor.isNotBlank()) YouTube.visitorData = visitor
-        if (dataSync.isNotBlank()) YouTube.dataSyncId = dataSync
-
-        return CloudApiResult.Success(accName.ifBlank { "Akun YouTube Music" })
-    }
-
     suspend fun fetchLeaderboard(type: String): CloudApiResult<List<CloudLeaderboardEntry>> {
         val safeType = if (type == "streak") "streak" else "exp"
         return when (val res = requestJson("GET", "/v1/leaderboard?type=$safeType&limit=50", null, null)) {
@@ -770,7 +680,7 @@ class BeatlesCloudRepository @Inject constructor(
      */
     suspend fun fetchChatMessages(afterId: Long = 0L): CloudApiResult<ChatPollResponse> {
         val qs = if (afterId > 0L) "?after=$afterId" else ""
-        return when (val res = requestJson("GET", "/v1/chat$qs", null, null)) {
+        return when (val res = requestJson("GET", "/v1/chat$qs", null, tokenCache)) {
             is CloudApiResult.Success -> {
                 val arr = res.data.optJSONArray("messages") ?: JSONArray()
                 val msgs = buildList {
@@ -964,35 +874,6 @@ class BeatlesCloudRepository @Inject constructor(
             CloudApiResult.Error("Koneksi ke server gagal: ${e.localizedMessage ?: "offline"}")
         }
     }
-
-    private fun encryptAesGcmWithPassphrase(plainText: String, passphrase: String): String {
-        val rng = SecureRandom()
-        val salt = ByteArray(16).also { rng.nextBytes(it) }
-        val iv = ByteArray(12).also { rng.nextBytes(it) }
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, 60_000, 256)
-        val keyBytes = factory.generateSecret(spec).encoded
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
-        val ct = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
-        return "v1:${b64(salt)}:${b64(iv)}:${b64(ct)}"
-    }
-
-    private fun decryptAesGcmWithPassphrase(packed: String, passphrase: String): String {
-        val parts = packed.split(":")
-        require(parts.size == 4 && parts[0] == "v1")
-        val salt = Base64.decode(parts[1], Base64.NO_WRAP)
-        val iv = Base64.decode(parts[2], Base64.NO_WRAP)
-        val ct = Base64.decode(parts[3], Base64.NO_WRAP)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, 60_000, 256)
-        val keyBytes = factory.generateSecret(spec).encoded
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
-        return String(cipher.doFinal(ct), Charsets.UTF_8)
-    }
-
-    private fun b64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
 }
 
 data class ChatPollResponse(

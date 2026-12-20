@@ -29,45 +29,30 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
-import com.nanzbeatles.innertube.YouTube
-import com.nanzbeatles.innertube.utils.parseCookieString
 import com.nanzbeatles.nanas.BuildConfig
 import com.nanzbeatles.nanas.R
-import com.nanzbeatles.nanas.constants.AccountChannelHandleKey
-import com.nanzbeatles.nanas.constants.AccountEmailKey
-import com.nanzbeatles.nanas.constants.AccountNameKey
-import com.nanzbeatles.nanas.constants.DataSyncIdKey
-import com.nanzbeatles.nanas.constants.InnerTubeCookieKey
+import com.nanzbeatles.nanas.cloud.BeatlesCloudViewModel
 import com.nanzbeatles.nanas.constants.NewReleaseNotificationsEnabledKey
-import com.nanzbeatles.nanas.constants.UseLoginForBrowse
-import com.nanzbeatles.nanas.constants.VisitorDataKey
-import com.nanzbeatles.nanas.constants.YtmSyncKey
 import com.nanzbeatles.nanas.notifications.NewReleaseNotificationScheduler
-import com.nanzbeatles.nanas.ui.component.InfoLabel
 import com.nanzbeatles.nanas.ui.component.PreferenceEntry
 import com.nanzbeatles.nanas.ui.component.SwitchPreference
-import com.nanzbeatles.nanas.ui.component.TextFieldDialog
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.utils.Updater
 import com.nanzbeatles.nanas.utils.rememberPreference
-import com.nanzbeatles.nanas.viewmodels.AccountSettingsViewModel
-import com.nanzbeatles.nanas.viewmodels.HomeViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun AccountSettings(
@@ -76,29 +61,12 @@ fun AccountSettings(
     latestVersionName: String
 ) {
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
 
-    val (accountNamePref, onAccountNameChange) = rememberPreference(AccountNameKey, "")
-    val (accountEmail, onAccountEmailChange) = rememberPreference(AccountEmailKey, "")
-    val (accountChannelHandle, onAccountChannelHandleChange) = rememberPreference(AccountChannelHandleKey, "")
-    val (innerTubeCookie, onInnerTubeCookieChange) = rememberPreference(InnerTubeCookieKey, "")
-    val (visitorData, onVisitorDataChange) = rememberPreference(VisitorDataKey, "")
-    val (dataSyncId, onDataSyncIdChange) = rememberPreference(DataSyncIdKey, "")
-
-    val isLoggedIn = remember(innerTubeCookie) {
-        "SAPISID" in parseCookieString(innerTubeCookie)
-    }
-    val (useLoginForBrowse, onUseLoginForBrowseChange) = rememberPreference(UseLoginForBrowse, true)
-    val (ytmSync, onYtmSyncChange) = rememberPreference(YtmSyncKey, true)
     val (newReleaseNotifications, onNewReleaseNotificationsChange) = rememberPreference(NewReleaseNotificationsEnabledKey, true)
-
-    val homeViewModel: HomeViewModel = hiltViewModel()
-    val accountSettingsViewModel: AccountSettingsViewModel = hiltViewModel()
-    val accountName by homeViewModel.accountName.collectAsState()
-    val accountImageUrl by homeViewModel.accountImageUrl.collectAsState()
-
-    var showToken by remember { mutableStateOf(false) }
-    var showTokenEditor by remember { mutableStateOf(false) }
+    val cloudViewModel: BeatlesCloudViewModel = hiltViewModel()
+    val cloudSession by cloudViewModel.repo.sessionState.collectAsState()
+    val cloudUser = cloudSession.user
 
     Column(
         modifier = Modifier
@@ -127,11 +95,7 @@ fun AccountSettings(
 
         val accountSectionModifier = Modifier.clickable {
             onClose()
-            if (isLoggedIn) {
-                navController.navigate("account")
-            } else {
-                navController.navigate("login")
-            }
+            navController.navigate("cloud_account")
         }
 
         Row(
@@ -142,16 +106,16 @@ fun AccountSettings(
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(horizontal = 18.dp, vertical = 12.dp)
         ) {
-            if (isLoggedIn && accountImageUrl != null) {
+            if (cloudUser != null && cloudUser.avatarUrl.isNotBlank()) {
                 AsyncImage(
-                    model = accountImageUrl,
-                    contentDescription = null,
+                    model = cloudUser.avatarUrl,
+                    contentDescription = cloudUser.displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(40.dp).clip(CircleShape)
                 )
             } else {
                 Icon(
-                    painter = painterResource(R.drawable.login),
+                    painter = painterResource(if (cloudUser != null) R.drawable.account else R.drawable.login),
                     contentDescription = null,
                     modifier = Modifier.size(24.dp)
                 )
@@ -161,18 +125,20 @@ fun AccountSettings(
 
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = if (isLoggedIn) accountName else stringResource(R.string.login),
+                    text = cloudUser?.displayName ?: AppLocaleManager.localized("Sign in Beatles Cloud", "Masuk Beatles Cloud"),
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.padding(start = 5.dp)
+                )
+                Text(
+                    text = if (cloudUser != null) "${cloudUser.uidLabel} • @${cloudUser.username}" else "Sync playlist, riwayat & ranking",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
 
-            if (isLoggedIn) {
+            if (cloudUser != null) {
                 OutlinedButton(
-                    onClick = {
-                        accountSettingsViewModel.logoutAndClearSyncedContent(context, onInnerTubeCookieChange)
-                    },
+                    onClick = { scope.launch { cloudViewModel.repo.logout() } },
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         contentColor = MaterialTheme.colorScheme.onSurface
@@ -185,115 +151,23 @@ fun AccountSettings(
 
         Spacer(Modifier.height(6.dp))
 
-        if (showTokenEditor) {
-            val text = """
-                ***INNERTUBE COOKIE*** =$innerTubeCookie
-                ***VISITOR DATA*** =$visitorData
-                ***DATASYNC ID*** =$dataSyncId
-                ***ACCOUNT NAME*** =$accountNamePref
-                ***ACCOUNT EMAIL*** =$accountEmail
-                ***ACCOUNT CHANNEL HANDLE*** =$accountChannelHandle
-            """.trimIndent()
-
-            TextFieldDialog(
-                initialTextFieldValue = TextFieldValue(text),
-                onDone = { data ->
-                    data.split("\n").forEach {
-                        when {
-                            it.startsWith("***INNERTUBE COOKIE*** =") -> onInnerTubeCookieChange(it.substringAfter("="))
-                            it.startsWith("***VISITOR DATA*** =") -> onVisitorDataChange(it.substringAfter("="))
-                            it.startsWith("***DATASYNC ID*** =") -> onDataSyncIdChange(it.substringAfter("="))
-                            it.startsWith("***ACCOUNT NAME*** =") -> onAccountNameChange(it.substringAfter("="))
-                            it.startsWith("***ACCOUNT EMAIL*** =") -> onAccountEmailChange(it.substringAfter("="))
-                            it.startsWith("***ACCOUNT CHANNEL HANDLE*** =") -> onAccountChannelHandleChange(it.substringAfter("="))
-                        }
-                    }
-                },
-                onDismiss = { showTokenEditor = false },
-                singleLine = false,
-                maxLines = 20,
-                isInputValid = {
-                    it.isNotEmpty() && "SAPISID" in parseCookieString(it)
-                },
-                extraContent = {
-                    InfoLabel(text = stringResource(R.string.token_adv_login_description))
+        SwitchPreference(
+            title = { Text(stringResource(R.string.new_release_notifications)) },
+            icon = { Icon(painterResource(R.drawable.notification), null) },
+            checked = newReleaseNotifications,
+            onCheckedChange = { enabled ->
+                onNewReleaseNotificationsChange(enabled)
+                if (enabled) {
+                    NewReleaseNotificationScheduler.schedule(context)
+                } else {
+                    NewReleaseNotificationScheduler.cancel(context)
                 }
-            )
-        }
-
-        PreferenceEntry(
-            title = {
-                Text(
-                    when {
-                        !isLoggedIn -> stringResource(R.string.advanced_login)
-                        showToken -> stringResource(R.string.token_shown)
-                        else -> stringResource(R.string.token_hidden)
-                    }
-                )
-            },
-            icon = { Icon(painterResource(R.drawable.token), null) },
-            onClick = {
-                if (!isLoggedIn) showTokenEditor = true
-                else if (!showToken) showToken = true
-                else showTokenEditor = true
             },
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surface)
         )
-
-        Spacer(Modifier.height(4.dp))
-
-        if (isLoggedIn) {
-            SwitchPreference(
-                title = { Text(stringResource(R.string.more_content)) },
-                description = null,
-                icon = { Icon(painterResource(R.drawable.add_circle), null) },
-                checked = useLoginForBrowse,
-                onCheckedChange = {
-                    YouTube.useLoginForBrowse = it
-                    onUseLoginForBrowseChange(it)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-            )
-  
-            Spacer(Modifier.height(4.dp))
-
-            SwitchPreference(
-                title = { Text(stringResource(R.string.yt_sync)) },
-                icon = { Icon(painterResource(R.drawable.cached), null) },
-                checked = ytmSync,
-                onCheckedChange = onYtmSyncChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-            )
-
-            Spacer(Modifier.height(4.dp))
-
-            SwitchPreference(
-                title = { Text(stringResource(R.string.new_release_notifications)) },
-                icon = { Icon(painterResource(R.drawable.notification), null) },
-                checked = newReleaseNotifications,
-                onCheckedChange = { enabled ->
-                    onNewReleaseNotificationsChange(enabled)
-                    if (enabled) {
-                        NewReleaseNotificationScheduler.schedule(context)
-                    } else {
-                        NewReleaseNotificationScheduler.cancel(context)
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-            )
-        }
 
         Spacer(Modifier.height(12.dp))
 

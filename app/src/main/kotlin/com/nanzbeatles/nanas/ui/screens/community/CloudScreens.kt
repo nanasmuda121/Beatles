@@ -10,7 +10,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,11 +29,13 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -184,14 +188,15 @@ fun CloudUserBadgesRow(
                 AsyncImage(
                     model = verifiedBadgeUrl,
                     contentDescription = "Verified",
-                    modifier = Modifier.size(18.dp),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(19.dp),
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Rounded.Verified,
+                Image(
+                    painter = painterResource(R.drawable.badge_verified),
                     contentDescription = "Verified",
-                    tint = Color(0xFF38BDF8),
-                    modifier = Modifier.size(16.dp),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(19.dp),
                 )
             }
         }
@@ -200,19 +205,18 @@ fun CloudUserBadgesRow(
                 AsyncImage(
                     model = roleBadgeUrl,
                     contentDescription = role,
-                    modifier = Modifier.size(18.dp),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(21.dp),
                 )
-            }
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = if (role == "developer") Color(0xFF7C3AED) else Color(0xFF0284C7),
-            ) {
-                Text(
-                    text = if (role == "developer") "DEV" else "TEAM",
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            } else {
+                Image(
+                    painter = painterResource(
+                        if (role == "developer") R.drawable.badge_role_developer
+                        else R.drawable.badge_role_team
+                    ),
+                    contentDescription = role,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(21.dp),
                 )
             }
         }
@@ -338,8 +342,7 @@ fun CloudAccountScreen(
     var showHistory by rememberSaveable(user?.id) { mutableStateOf(user?.showHistory ?: true) }
     var showFavorites by rememberSaveable(user?.id) { mutableStateOf(user?.showFavorites ?: true) }
 
-    // E2EE YT Vault passphrase
-    var vaultPass by rememberSaveable { mutableStateOf("") }
+    var showSecurityForm by rememberSaveable { mutableStateOf(false) }
     var oldPass by rememberSaveable { mutableStateOf("") }
     var newPass by rememberSaveable { mutableStateOf("") }
 
@@ -507,7 +510,7 @@ fun CloudAccountScreen(
                     }
                 }
             } else {
-                // Logged-in account overview
+                // Minimal Logged-in Profile Overview Card
                 item {
                     Card(shape = RoundedCornerShape(20.dp)) {
                         Box(modifier = Modifier.fillMaxWidth()) {
@@ -528,26 +531,65 @@ fun CloudAccountScreen(
                                 Box(
                                     modifier = Modifier
                                         .matchParentSize()
-                                        .background(Color.Black.copy(alpha = 0.55f))
+                                        .background(Color.Black.copy(alpha = 0.56f))
                                 )
                             }
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    CloudAvatar(user.avatarUrl, user.displayName, sizeDp = 56)
-                                    Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clickable(enabled = !busy) {
+                                                avatarPicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            }
+                                    ) {
+                                        CloudAvatar(user.avatarUrl, user.displayName, sizeDp = 60)
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary)
+                                                .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.edit),
+                                                contentDescription = "Ubah Avatar",
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(
-                                            text = "${user.displayName} (${user.uidLabel})",
-                                            fontWeight = FontWeight.ExtraBold,
+                                            text = user.displayName,
+                                            fontWeight = FontWeight.Bold,
                                             fontSize = 18.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             color = if (user.bannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurface,
                                         )
                                         Text(
-                                            text = "@${user.username}",
-                                            fontSize = 13.sp,
-                                            color = if (user.bannerUrl.isNotBlank()) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            text = "@${user.username} • ${user.uidLabel}",
+                                            fontSize = 12.sp,
+                                            color = if (user.bannerUrl.isNotBlank()) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        CloudUserBadgesRow(
+                                            level = user.level,
+                                            levelBadgeUrl = user.levelBadgeUrl,
+                                            isVerified = user.isVerified,
+                                            verifiedBadgeUrl = user.verifiedBadgeUrl,
+                                            role = user.role,
+                                            roleBadgeUrl = user.roleBadgeUrl,
+                                            isEarlyUser = user.isEarlyUser,
                                         )
                                     }
                                     IconButton(onClick = { scope.launch { repo.refreshMe() } }) {
@@ -558,26 +600,36 @@ fun CloudAccountScreen(
                                         )
                                     }
                                 }
-                                CloudUserBadgesRow(
-                                    level = user.level,
-                                    levelBadgeUrl = user.levelBadgeUrl,
-                                    isVerified = user.isVerified,
-                                    verifiedBadgeUrl = user.verifiedBadgeUrl,
-                                    role = user.role,
-                                    roleBadgeUrl = user.roleBadgeUrl,
-                                    isEarlyUser = user.isEarlyUser,
-                                )
-                                Text(
-                                    text = "${user.totalExp} XP • Streak ${user.currentStreak} hari (Terbaik ${user.bestStreak})",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (user.bannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = "EXP, Level, & Streak dikunci server (hanya admin dashboard yang dapat mengubah).",
-                                    fontSize = 11.sp,
-                                    color = if (user.bannerUrl.isNotBlank()) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${user.totalExp} XP • Streak ${user.currentStreak} hari",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (user.bannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.primary,
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (user.bannerUrl.isNotBlank()) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.clickable(enabled = !busy) {
+                                            bannerPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                            )
+                                        },
+                                    ) {
+                                        Text(
+                                            text = "Ubah Banner",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (user.bannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -586,36 +638,20 @@ fun CloudAccountScreen(
                 feedback?.let { msg ->
                     item {
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                            Text(msg, modifier = Modifier.padding(12.dp), fontSize = 13.sp)
+                            Text(msg, modifier = Modifier.padding(12.dp), fontSize = 12.5.sp)
                         }
                     }
                 }
 
-                // Media upload + profile edit
+                // Minimal Profile & Privacy Editor
                 item {
                     Card(shape = RoundedCornerShape(18.dp)) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Profil & Media Terkompresi", fontWeight = FontWeight.Bold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(
-                                    enabled = !busy,
-                                    onClick = {
-                                        avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) { Text("Ganti Avatar") }
-                                FilledTonalButton(
-                                    enabled = !busy,
-                                    onClick = {
-                                        bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) { Text("Banner Foto/Video") }
-                            }
+                            Text("Profil & Privasi", fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
                             OutlinedTextField(
                                 value = editName,
                                 onValueChange = { editName = it },
-                                label = { Text("Nama Tampilan (Unik)") },
+                                label = { Text("Nama Tampilan") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -623,6 +659,7 @@ fun CloudAccountScreen(
                                 value = editBio,
                                 onValueChange = { editBio = it },
                                 label = { Text("Bio") },
+                                maxLines = 2,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -643,136 +680,109 @@ fun CloudAccountScreen(
                                     scope.launch {
                                         busy = true
                                         when (val r = repo.updateProfile(editName, editBio, showOnline, showHistory, showFavorites)) {
-                                            is CloudApiResult.Success -> feedback = "Profil & privasi diperbarui!"
+                                            is CloudApiResult.Success -> feedback = "Profil diperbarui!"
                                             is CloudApiResult.Error -> feedback = r.message
                                         }
                                         busy = false
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text("Simpan Profil Cloud") }
+                            ) { Text("Simpan Perubahan") }
                         }
                     }
                 }
 
-                // Library Sync + E2EE YouTube Session Vault
+                // Cloud Library Sync
+                item {
+                    FilledTonalButton(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                feedback = "Menyinkronkan riwayat, favorit, & playlist ke Cloud..."
+                                feedback = when (val r = repo.syncLibraryToCloud()) {
+                                    is CloudApiResult.Success -> r.data
+                                    is CloudApiResult.Error -> r.message
+                                }
+                                busy = false
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sinkronkan Riwayat, Favorit & Playlist")
+                    }
+                }
+
+                // Collapsible Security + Logout
                 item {
                     Card(shape = RoundedCornerShape(18.dp)) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Sinkronisasi Playlist & Akun YouTube (E2EE)", fontWeight = FontWeight.Bold)
-                            Button(
-                                enabled = !busy,
-                                onClick = {
-                                    scope.launch {
-                                        busy = true
-                                        feedback = "Menyinkronkan riwayat, favorit, & playlist ke Cloud..."
-                                        feedback = when (val r = repo.syncLibraryToCloud()) {
-                                            is CloudApiResult.Success -> r.data
-                                            is CloudApiResult.Error -> r.message
-                                        }
-                                        busy = false
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showSecurityForm = !showSecurityForm },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Sinkronkan Riwayat, Favorit & Playlist")
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text("Ganti Password", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                }
+                                Text(
+                                    text = if (showSecurityForm) "Tutup" else "Buka",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            AnimatedVisibility(visible = showSecurityForm) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedTextField(
+                                        value = oldPass,
+                                        onValueChange = { oldPass = it },
+                                        label = { Text("Password Lama") },
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    OutlinedTextField(
+                                        value = newPass,
+                                        onValueChange = { newPass = it },
+                                        label = { Text("Password Baru") },
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    FilledTonalButton(
+                                        enabled = !busy,
+                                        onClick = {
+                                            scope.launch {
+                                                busy = true
+                                                feedback = when (val r = repo.changePassword(oldPass, newPass)) {
+                                                    is CloudApiResult.Success -> {
+                                                        oldPass = ""
+                                                        newPass = ""
+                                                        showSecurityForm = false
+                                                        "Password diperbarui!"
+                                                    }
+                                                    is CloudApiResult.Error -> r.message
+                                                }
+                                                busy = false
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) { Text("Simpan Password Baru") }
+                                }
                             }
                             HorizontalDivider()
-                            Text(
-                                text = if (session.hasYtSessionBackup) {
-                                    "Status Vault YT: Tersimpan terenkripsi (${formatEpochTime(session.vaultUpdatedAt)})"
-                                } else {
-                                    "Opsional: Enkripsi cookie sesi YouTube Music memakai sandi pribadi agar mudah pindah HP."
-                                },
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            OutlinedTextField(
-                                value = vaultPass,
-                                onValueChange = { vaultPass = it },
-                                label = { Text("Sandi Vault Pribadi (AES-GCM, min. 6 kar)") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
+                            OutlinedButton(
+                                onClick = { scope.launch { repo.logout() } },
                                 modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(
-                                    enabled = !busy,
-                                    onClick = {
-                                        scope.launch {
-                                            busy = true
-                                            feedback = when (val r = repo.uploadEncryptedYtSession(vaultPass)) {
-                                                is CloudApiResult.Success -> "Sesi YouTube Music terenkripsi & tersimpan di Cloud!"
-                                                is CloudApiResult.Error -> r.message
-                                            }
-                                            busy = false
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) { Text("Cadangkan Sesi YT") }
-                                OutlinedButton(
-                                    enabled = !busy,
-                                    onClick = {
-                                        scope.launch {
-                                            busy = true
-                                            feedback = when (val r = repo.restoreEncryptedYtSession(vaultPass)) {
-                                                is CloudApiResult.Success -> "Sesi YouTube dipulihkan (${r.data})!"
-                                                is CloudApiResult.Error -> r.message
-                                            }
-                                            busy = false
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) { Text("Pulihkan Sesi YT") }
-                            }
-                        }
-                    }
-                }
-
-                // Change password & Logout
-                item {
-                    Card(shape = RoundedCornerShape(18.dp)) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Keamanan Akun", fontWeight = FontWeight.Bold)
-                            OutlinedTextField(
-                                value = oldPass,
-                                onValueChange = { oldPass = it },
-                                label = { Text("Password Lama") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = newPass,
-                                onValueChange = { newPass = it },
-                                label = { Text("Password Baru") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(
-                                    enabled = !busy,
-                                    onClick = {
-                                        scope.launch {
-                                            busy = true
-                                            feedback = when (val r = repo.changePassword(oldPass, newPass)) {
-                                                is CloudApiResult.Success -> "Password diperbarui!"
-                                                is CloudApiResult.Error -> r.message
-                                            }
-                                            busy = false
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) { Text("Ubah Password") }
-                                OutlinedButton(
-                                    onClick = { scope.launch { repo.logout() } },
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                ) { Text("Keluar Akun") }
-                            }
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            ) { Text("Keluar Akun Beatles Cloud") }
                         }
                     }
                 }
@@ -1276,11 +1286,12 @@ fun CloudGlobalChatScreen(
     }
 
     // Polls ONLY while Chat screen is actively visible; zero push notifications or background jobs!
-    LaunchedEffect(isScreenActive) {
+    LaunchedEffect(isScreenActive, session.isLoggedIn) {
         while (isActive && isScreenActive) {
             val latestId = messages.lastOrNull()?.id ?: 0L
             when (val r = repo.fetchChatMessages(afterId = latestId)) {
                 is CloudApiResult.Success -> {
+                    statusNote = null
                     chatEnabled = r.data.chatEnabled
                     maxChars = r.data.maxChars
                     if (latestId == 0L) {
@@ -1333,14 +1344,15 @@ fun CloudGlobalChatScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(bottom = bottomPad),
+                .padding(bottom = bottomPad)
+                .imePadding(),
         ) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Maks $maxChars kar • Tanpa link/URL • Menyimpan 50 pesan terbaru • Tanpa notifikasi",
+                    text = "Maks $maxChars kar • Tanpa link/URL • 50 pesan terakhir",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
             }
             banBanner?.let { banner ->
@@ -1350,45 +1362,123 @@ fun CloudGlobalChatScreen(
             }
             statusNote?.let { note ->
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                    Text(note, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
+                    Text(note, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                 }
             }
 
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(messages, key = { it.id }) { m ->
-                    Card(shape = RoundedCornerShape(14.dp)) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable { navController.navigate("cloud_user/${m.userId}") },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    val isMine = me != null && m.userId == me.id
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        if (!isMine) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 8.dp, bottom = 2.dp)
+                                    .clickable { navController.navigate("cloud_user/${m.userId}") },
                             ) {
-                                CloudAvatar(m.avatarUrl, m.displayName, sizeDp = 30)
-                                Column(Modifier.weight(1f)) {
-                                    Text("${m.displayName} ${m.uidLabel}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    CloudUserBadgesRow(
-                                        level = m.level,
-                                        levelBadgeUrl = m.levelBadgeUrl,
-                                        isVerified = m.isVerified,
-                                        verifiedBadgeUrl = m.verifiedBadgeUrl,
-                                        role = m.role,
-                                        roleBadgeUrl = m.roleBadgeUrl,
-                                        isEarlyUser = m.isEarlyUser,
+                                CloudAvatar(m.avatarUrl, m.displayName, sizeDp = 32)
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(
+                                topStart = 16.dp,
+                                topEnd = 16.dp,
+                                bottomStart = if (isMine) 16.dp else 4.dp,
+                                bottomEnd = if (isMine) 4.dp else 16.dp,
+                            ),
+                            color = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.widthIn(max = 296.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .clickable { navController.navigate("cloud_user/${m.userId}") },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(
+                                        text = if (isMine) "Kamu (${m.uidLabel})" else "${m.displayName} ${m.uidLabel}",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (m.isVerified) {
+                                        if (!m.verifiedBadgeUrl.isNullOrBlank()) {
+                                            AsyncImage(model = m.verifiedBadgeUrl, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        } else {
+                                            Image(painterResource(R.drawable.badge_verified), contentDescription = null, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                    if (m.role == "developer" || m.role == "team") {
+                                        if (!m.roleBadgeUrl.isNullOrBlank()) {
+                                            AsyncImage(model = m.roleBadgeUrl, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        } else {
+                                            Image(
+                                                painter = painterResource(if (m.role == "developer") R.drawable.badge_role_developer else R.drawable.badge_role_team),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.weight(1f, fill = false))
+                                    Text(
+                                        text = formatEpochTime(m.createdAt),
+                                        fontSize = 10.sp,
+                                        color = (if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = 0.72f),
                                     )
                                 }
-                                Text(formatEpochTime(m.createdAt), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (m.message.isNotBlank()) {
-                                Text(m.message, fontSize = 14.sp)
-                            }
-                            m.sharedTrack?.let { tr ->
-                                TrackRowItem(tr) {
-                                    playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = tr.trackId)))
+
+                                if (m.message.isNotBlank()) {
+                                    Text(
+                                        text = m.message,
+                                        fontSize = 14.sp,
+                                        color = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+
+                                m.sharedTrack?.let { tr ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = tr.trackId)))
+                                            },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            AsyncImage(
+                                                model = tr.thumbnailUrl,
+                                                contentDescription = tr.title,
+                                                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)),
+                                                contentScale = ContentScale.Crop,
+                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text(tr.title, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(tr.artist, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            Icon(painterResource(R.drawable.play), contentDescription = "Putar", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1396,80 +1486,119 @@ fun CloudGlobalChatScreen(
                 }
             }
 
-            // Bottom composer
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                mediaMetadata?.let { meta ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable { attachNowPlaying = !attachNowPlaying }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = if (attachNowPlaying) "Dibagikan: ${meta.title}" else "+ Bagikan lagu diputar: ${meta.title}",
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = if (attachNowPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-
-                if (!session.isLoggedIn) {
-                    Button(onClick = { navController.navigate("cloud_account") }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Masuk Beatles Cloud untuk Ikut Chat")
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = inputText,
-                            onValueChange = { if (it.length <= maxChars) inputText = it },
-                            enabled = chatEnabled && banBanner == null && !sending,
-                            label = { Text(if (!chatEnabled) "Chat dinonaktifkan admin" else "Tulis pesan (${inputText.length}/$maxChars)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            enabled = chatEnabled && banBanner == null && !sending && (inputText.isNotBlank() || attachNowPlaying),
-                            onClick = {
-                                scope.launch {
-                                    sending = true
-                                    statusNote = null
-                                    val trackShare = if (attachNowPlaying) {
-                                        mediaMetadata?.let { m ->
-                                            CloudTrackItem(
-                                                trackId = m.id,
-                                                title = m.title,
-                                                artist = m.artists.joinToString(", ") { it.name }.ifBlank { "Artist" },
-                                                album = m.album?.title,
-                                                thumbnailUrl = m.thumbnailUrl,
-                                                durationSec = m.duration,
-                                            )
-                                        }
-                                    } else null
-                                    when (val r = repo.sendChatMessage(inputText, trackShare)) {
-                                        is CloudApiResult.Success -> {
-                                            messages = (messages + r.data).distinctBy { it.id }.takeLast(50)
-                                            inputText = ""
-                                            attachNowPlaying = false
-                                        }
-                                        is CloudApiResult.Error -> statusNote = r.message
-                                    }
-                                    sending = false
-                                }
-                            },
+            // Sleek bottom composer
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    mediaMetadata?.let { meta ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (attachNowPlaying) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                                )
+                                .clickable { attachNowPlaying = !attachNowPlaying }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Icon(Icons.Rounded.Send, contentDescription = "Kirim")
+                            Text(
+                                text = if (attachNowPlaying) "Dibagikan: ${meta.title}" else "+ Bagikan lagu diputar: ${meta.title}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = if (attachNowPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    if (!session.isLoggedIn) {
+                        Button(
+                            onClick = { navController.navigate("cloud_account") },
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Masuk Beatles Cloud untuk Ikut Chat")
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = inputText,
+                                onValueChange = { if (it.length <= maxChars) inputText = it },
+                                enabled = chatEnabled && banBanner == null && !sending,
+                                placeholder = {
+                                    Text(
+                                        if (!chatEnabled) "Chat dinonaktifkan admin"
+                                        else "Tulis pesan (${inputText.length}/$maxChars)..."
+                                    )
+                                },
+                                shape = RoundedCornerShape(24.dp),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            val canSend = chatEnabled && banBanner == null && !sending && (inputText.isNotBlank() || attachNowPlaying)
+                            IconButton(
+                                enabled = canSend,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (canSend) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ),
+                                onClick = {
+                                    scope.launch {
+                                        sending = true
+                                        statusNote = null
+                                        val trackShare = if (attachNowPlaying) {
+                                            mediaMetadata?.let { m ->
+                                                CloudTrackItem(
+                                                    trackId = m.id,
+                                                    title = m.title,
+                                                    artist = m.artists.joinToString(", ") { it.name }.ifBlank { "Artist" },
+                                                    album = m.album?.title,
+                                                    thumbnailUrl = m.thumbnailUrl,
+                                                    durationSec = m.duration,
+                                                )
+                                            }
+                                        } else null
+                                        when (val r = repo.sendChatMessage(inputText, trackShare)) {
+                                            is CloudApiResult.Success -> {
+                                                messages = (messages + r.data).distinctBy { it.id }.takeLast(50)
+                                                inputText = ""
+                                                attachNowPlaying = false
+                                            }
+                                            is CloudApiResult.Error -> statusNote = r.message
+                                        }
+                                        sending = false
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Send,
+                                    contentDescription = "Kirim",
+                                    tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
                 }

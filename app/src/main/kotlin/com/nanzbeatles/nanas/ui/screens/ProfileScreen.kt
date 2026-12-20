@@ -366,77 +366,41 @@ fun ProfileScreen(
     var localBannerUri by rememberPreference(ProfileLocalBannerUriKey, defaultValue = "")
     var localBannerIsVideo by rememberPreference(ProfileLocalBannerIsVideoKey, defaultValue = false)
 
-    val innerTubeCookie by rememberPreference(InnerTubeCookieKey, defaultValue = "")
-    val accountName by rememberPreference(AccountNameKey, defaultValue = "")
-    val accountHandle by rememberPreference(AccountChannelHandleKey, defaultValue = "")
-    val accountEmail by rememberPreference(AccountEmailKey, defaultValue = "")
-    val homeAccountName by homeViewModel.accountName.collectAsState()
-    val homeAccountImageUrl by homeViewModel.accountImageUrl.collectAsState()
-
     val providerVisualState = LocalProviderVisualState.current
     val spotifyName by rememberPreference(SpotifyAccountNameKey, defaultValue = "")
     val spotifyEmail by rememberPreference(SpotifyAccountEmailKey, defaultValue = "")
     val spotifyImage by rememberPreference(SpotifyAccountImageKey, defaultValue = "")
 
-    val isYtLoggedIn = remember(innerTubeCookie, providerVisualState.isYtMusicLoggedIn) {
-        providerVisualState.isYtMusicLoggedIn || "SAPISID" in parseCookieString(innerTubeCookie)
-    }
     val isSpotifyLoggedIn = providerVisualState.isSpotifyLoggedIn
-    val isLoggedIn = isYtLoggedIn || isSpotifyLoggedIn
+    val cloudProfileUser = cloudSession.user
 
-    val resolvedYtName = remember(accountName, homeAccountName, isYtLoggedIn) {
-        if (!isYtLoggedIn) ""
-        else accountName.ifBlank {
-            homeAccountName.takeUnless { it == "Tamu" || it == "Guest" || it == "Telah Masuk" }.orEmpty()
-        }
-    }
-
-    val resolvedAccountName = remember(isYtLoggedIn, resolvedYtName, isSpotifyLoggedIn, spotifyName) {
+    val resolvedAccountAvatarUrl = remember(cloudProfileUser?.avatarUrl, isSpotifyLoggedIn, spotifyImage) {
         when {
-            isYtLoggedIn && resolvedYtName.isNotBlank() -> resolvedYtName
-            isSpotifyLoggedIn && spotifyName.isNotBlank() -> spotifyName
-            isYtLoggedIn -> "YouTube Music"
-            isSpotifyLoggedIn -> "Spotify"
-            else -> ""
-        }
-    }
-
-    val resolvedAccountHandle = remember(isYtLoggedIn, accountHandle, accountEmail, isSpotifyLoggedIn, spotifyEmail, spotifyName) {
-        val raw = when {
-            isYtLoggedIn && accountHandle.isNotBlank() -> accountHandle
-            isYtLoggedIn && accountEmail.isNotBlank() -> accountEmail.substringBefore("@")
-            isSpotifyLoggedIn && spotifyEmail.isNotBlank() -> spotifyEmail.substringBefore("@")
-            isSpotifyLoggedIn && spotifyName.isNotBlank() -> spotifyName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._]"), "")
-            else -> ""
-        }
-        when {
-            raw.isBlank() -> ""
-            raw.startsWith("@") -> raw
-            else -> "@$raw"
-        }
-    }
-
-    val resolvedAccountAvatarUrl = remember(isYtLoggedIn, homeAccountImageUrl, isSpotifyLoggedIn, spotifyImage) {
-        when {
-            isYtLoggedIn && !homeAccountImageUrl.isNullOrBlank() -> homeAccountImageUrl.orEmpty()
+            !cloudProfileUser?.avatarUrl.isNullOrBlank() -> cloudProfileUser?.avatarUrl.orEmpty()
             isSpotifyLoggedIn && spotifyImage.isNotBlank() -> spotifyImage
-            !homeAccountImageUrl.isNullOrBlank() -> homeAccountImageUrl.orEmpty()
             else -> ""
         }
     }
 
-    val displayName = remember(localName, resolvedAccountName, isLoggedIn) {
+    val displayName = remember(localName, cloudProfileUser?.displayName, isSpotifyLoggedIn, spotifyName) {
         when {
             localName.isNotBlank() && localName != "User" -> localName
-            isLoggedIn && resolvedAccountName.isNotBlank() -> resolvedAccountName
+            !cloudProfileUser?.displayName.isNullOrBlank() -> cloudProfileUser!!.displayName
+            isSpotifyLoggedIn && spotifyName.isNotBlank() -> spotifyName
             localName.isNotBlank() -> localName
             else -> "User"
         }
     }
-    val displayHandle = remember(localHandle, resolvedAccountHandle, isLoggedIn) {
+    val displayHandle = remember(localHandle, cloudProfileUser?.username, isSpotifyLoggedIn, spotifyEmail, spotifyName) {
+        val spotifyHandle = when {
+            isSpotifyLoggedIn && spotifyEmail.isNotBlank() -> spotifyEmail.substringBefore("@")
+            isSpotifyLoggedIn && spotifyName.isNotBlank() -> spotifyName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._]"), "")
+            else -> ""
+        }
         val raw = when {
             localHandle.isNotBlank() && localHandle != "@user" -> localHandle
-            isLoggedIn && resolvedAccountHandle.isNotBlank() -> resolvedAccountHandle
+            !cloudProfileUser?.username.isNullOrBlank() -> "@${cloudProfileUser!!.username}"
+            spotifyHandle.isNotBlank() -> "@$spotifyHandle"
             localHandle.isNotBlank() -> localHandle
             else -> "@user"
         }
@@ -788,8 +752,8 @@ fun ProfileScreen(
                                 } else {
                                     Text(
                                         text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Sign in for server-locked EXP, leaderboard, YT vault & chat.",
-                                            "Login untuk simpan EXP/streak anti-reset, leaderboard, vault YT & chat."
+                                            "Sign in for server-locked EXP, leaderboard & global chat.",
+                                            "Masuk untuk simpan EXP/streak, leaderboard & chat global."
                                         ),
                                         fontSize = 11.5.sp,
                                         color = palette.textSecondary,
@@ -912,22 +876,6 @@ fun ProfileScreen(
                                 )
                         )
                     } else {
-                        // Subtle dual-provider or single-provider ambient glow when connected
-                        if (isYtLoggedIn && isSpotifyLoggedIn) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(
-                                                YtMusicBrandRed.copy(alpha = if (palette.isDark) 0.14f else 0.10f),
-                                                Color.Transparent,
-                                                SpotifyBrandGreen.copy(alpha = if (palette.isDark) 0.14f else 0.10f),
-                                            )
-                                        )
-                                    )
-                            )
-                        }
                         // Default decorative vinyl grooves inside the banner when no banner is uploaded yet
                         val grooveColor = if (palette.isDark) Color.White else Color(0xFF15181F)
                         Canvas(modifier = Modifier.matchParentSize()) {
@@ -1100,10 +1048,43 @@ fun ProfileScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    VerifiedSealBadgeIcon(
-                                        forceLightOnDark = hasCustomBanner,
-                                        modifier = Modifier.size(19.dp)
-                                    )
+                                    if (cloudProfileUser?.isVerified == true) {
+                                        if (!cloudProfileUser.verifiedBadgeUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = cloudProfileUser.verifiedBadgeUrl,
+                                                contentDescription = "Verified",
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        } else {
+                                            Image(
+                                                painter = painterResource(R.drawable.badge_verified),
+                                                contentDescription = "Verified",
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    if (cloudProfileUser?.role == "developer" || cloudProfileUser?.role == "team") {
+                                        if (!cloudProfileUser.roleBadgeUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = cloudProfileUser.roleBadgeUrl,
+                                                contentDescription = cloudProfileUser.role,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        } else {
+                                            Image(
+                                                painter = painterResource(
+                                                    if (cloudProfileUser.role == "developer") R.drawable.badge_role_developer
+                                                    else R.drawable.badge_role_team
+                                                ),
+                                                contentDescription = cloudProfileUser.role,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
                                     LevelEmblemIcon(
                                         level = journeyState.levelSpec.level,
                                         staticResId = journeyState.levelSpec.drawableResId,
@@ -1153,53 +1134,44 @@ fun ProfileScreen(
                             }
                         }
 
-                        // Connected Account Badges (YouTube Music & Spotify)
-                        Spacer(modifier = Modifier.height(12.dp))
+                        // Beatles Cloud status pill
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val isCloudSignedIn = cloudProfileUser != null
+                        val cloudBg = if (isCloudSignedIn) {
+                            palette.iconTonePrimary.copy(alpha = if (hasCustomBanner || palette.isDark) 0.22f else 0.14f)
+                        } else {
+                            headerTextPrimary.copy(alpha = 0.08f)
+                        }
+                        val cloudBorder = if (isCloudSignedIn) palette.iconTonePrimary.copy(alpha = 0.55f) else headerTextPrimary.copy(alpha = 0.16f)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(cloudBg)
+                                .border(1.dp, cloudBorder, RoundedCornerShape(50))
+                                .clickable { navController.navigate("cloud_account") }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .testTag("profile_cloud_status_chip"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            // YouTube Music status pill
-                            val ytBg = if (isYtLoggedIn) {
-                                YtMusicBrandRed.copy(alpha = if (hasCustomBanner || palette.isDark) 0.22f else 0.14f)
-                            } else {
-                                headerTextPrimary.copy(alpha = 0.08f)
-                            }
-                            val ytBorder = if (isYtLoggedIn) YtMusicBrandRed.copy(alpha = 0.55f) else headerTextPrimary.copy(alpha = 0.16f)
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(ytBg)
-                                    .border(1.dp, ytBorder, RoundedCornerShape(50))
-                                    .clickable {
-                                        if (isYtLoggedIn) navController.navigate("account")
-                                        else navController.navigate("login")
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    .testTag("profile_yt_status_chip"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isYtLoggedIn) YtMusicBrandRed else headerTextMuted)
-                                )
-                                Text(
-                                    text = if (isYtLoggedIn) {
-                                        "YT Music • ${resolvedYtName.ifBlank { com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Connected", "Terhubung") }}"
-                                    } else {
-                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sign in YT Music", "Masuk YT Music")
-                                    },
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = headerTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isCloudSignedIn) palette.iconTonePrimary else headerTextMuted)
+                            )
+                            Text(
+                                text = if (cloudProfileUser != null) {
+                                    "Beatles Cloud • ${cloudProfileUser.uidLabel}"
+                                } else {
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sign in Beatles Cloud", "Masuk Beatles Cloud")
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = headerTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -2124,8 +2096,6 @@ fun ProfileScreen(
             accountAvatarUri = resolvedAccountAvatarUrl,
             currentBannerUri = localBannerUri,
             currentBannerIsVideo = localBannerIsVideo,
-            isYtLoggedIn = isYtLoggedIn,
-            ytAccountName = resolvedYtName,
             onSave = { newName, newHandle, newBio, newAvatar, newBannerUri, newBannerIsVid ->
                 val cleanName = newName.trim().ifBlank { "User" }
                 val cleanBio = newBio.trim().ifBlank { com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No bio yet", "Belum ada bio") }
@@ -2181,24 +2151,6 @@ fun ProfileScreen(
                         }
                     }
                 }
-            },
-            onSyncFromAccount = {
-                localName = "User"
-                localHandle = "@user"
-                localAvatarUri = ""
-                showEditProfileDialog = false
-                Toast.makeText(
-                    context,
-                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                        "Profile automatically synced with connected account",
-                        "Profil otomatis disinkronkan dengan akun terhubung"
-                    ),
-                    Toast.LENGTH_SHORT
-                ).show()
-            },
-            onOpenYouTubeLogin = {
-                showEditProfileDialog = false
-                navController.navigate(if (isYtLoggedIn) "account" else "login")
             },
             onDismiss = { showEditProfileDialog = false }
         )
@@ -3125,11 +3077,7 @@ private fun EditLocalProfileDialog(
     accountAvatarUri: String,
     currentBannerUri: String,
     currentBannerIsVideo: Boolean,
-    isYtLoggedIn: Boolean,
-    ytAccountName: String,
     onSave: (String, String, String, String, String, Boolean) -> Unit,
-    onSyncFromAccount: () -> Unit,
-    onOpenYouTubeLogin: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = rememberProfilePalette()
@@ -3405,63 +3353,6 @@ private fun EditLocalProfileDialog(
                     modifier = Modifier.fillMaxWidth(),
                     colors = fieldColors
                 )
-
-                if (isYtLoggedIn) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    TextButton(onClick = onSyncFromAccount) {
-                        Text(
-                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Use Name, Username & Photo from Connected Account",
-                                "Gunakan Nama, Username & Foto dari Akun Terhubung"
-                            ),
-                            color = palette.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedButton(
-                    onClick = onOpenYouTubeLogin,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isYtLoggedIn) YtMusicBrandRed.copy(alpha = 0.55f) else palette.borderStrong
-                    )
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.account),
-                        contentDescription = null,
-                        tint = if (isYtLoggedIn) YtMusicBrandRed else palette.textPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isYtLoggedIn) {
-                            val label = ytAccountName.ifBlank {
-                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Connected", "Terhubung")
-                            }
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "YouTube Music: $label (Manage)",
-                                "YouTube Music: $label (Kelola)"
-                            )
-                        } else {
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Sign in to YouTube Music (Optional)",
-                                "Login YouTube Music (Opsional)"
-                            )
-                        },
-                        color = palette.textPrimary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
 
                 Spacer(modifier = Modifier.height(16.dp))
 

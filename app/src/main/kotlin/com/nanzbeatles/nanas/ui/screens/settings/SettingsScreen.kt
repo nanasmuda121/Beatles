@@ -73,6 +73,8 @@ import coil3.compose.AsyncImage
 import com.nanzbeatles.nanas.BuildConfig
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.R
+import com.nanzbeatles.nanas.cloud.BeatlesCloudViewModel
+import com.nanzbeatles.nanas.cloud.CloudUser
 import com.nanzbeatles.nanas.constants.AccountChannelHandleKey
 import com.nanzbeatles.nanas.constants.AccountEmailKey
 import com.nanzbeatles.nanas.constants.AccountNameKey
@@ -141,6 +143,8 @@ fun SettingsScreen(
 
     val homeViewModel: HomeViewModel = hiltViewModel()
     val accountSettingsViewModel: AccountSettingsViewModel = hiltViewModel()
+    val cloudViewModel: BeatlesCloudViewModel = hiltViewModel()
+    val cloudSession by cloudViewModel.repo.sessionState.collectAsState()
     val accountName by homeViewModel.accountName.collectAsState()
     val accountImageUrl by homeViewModel.accountImageUrl.collectAsState()
 
@@ -314,19 +318,9 @@ fun SettingsScreen(
                         context = context,
                         appLanguage = appLanguage,
                         onShowAppLanguageDialog = { showAppLanguageDialog = true },
-                        isLoggedIn = isLoggedIn,
-                        accountName = accountName,
-                        accountImageUrl = accountImageUrl,
-                        accountEmail = accountEmail,
-                        accountChannelHandle = accountChannelHandle,
-                        useLoginForBrowse = useLoginForBrowse,
-                        onUseLoginForBrowseChange = onUseLoginForBrowseChange,
-                        ytmSync = ytmSync,
-                        onYtmSyncChange = onYtmSyncChange,
+                        cloudUser = cloudSession.user,
                         newReleaseNotifications = newReleaseNotifications,
                         onNewReleaseNotificationsChange = onNewReleaseNotificationsChange,
-                        onShowTokenEditor = { showTokenEditor = true },
-                        onShowLogoutDialog = { showLogoutDialog = true },
                     )
                 }
 
@@ -358,19 +352,9 @@ fun SettingsScreen(
                         context = context,
                         appLanguage = appLanguage,
                         onShowAppLanguageDialog = { showAppLanguageDialog = true },
-                        isLoggedIn = isLoggedIn,
-                        accountName = accountName,
-                        accountImageUrl = accountImageUrl,
-                        accountEmail = accountEmail,
-                        accountChannelHandle = accountChannelHandle,
-                        useLoginForBrowse = useLoginForBrowse,
-                        onUseLoginForBrowseChange = onUseLoginForBrowseChange,
-                        ytmSync = ytmSync,
-                        onYtmSyncChange = onYtmSyncChange,
+                        cloudUser = cloudSession.user,
                         newReleaseNotifications = newReleaseNotifications,
                         onNewReleaseNotificationsChange = onNewReleaseNotificationsChange,
-                        onShowTokenEditor = { showTokenEditor = true },
-                        onShowLogoutDialog = { showLogoutDialog = true },
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -408,19 +392,9 @@ private fun GeneralSettingsContent(
     context: android.content.Context,
     appLanguage: String,
     onShowAppLanguageDialog: () -> Unit,
-    isLoggedIn: Boolean,
-    accountName: String,
-    accountImageUrl: String?,
-    accountEmail: String,
-    accountChannelHandle: String,
-    useLoginForBrowse: Boolean,
-    onUseLoginForBrowseChange: (Boolean) -> Unit,
-    ytmSync: Boolean,
-    onYtmSyncChange: (Boolean) -> Unit,
+    cloudUser: CloudUser?,
     newReleaseNotifications: Boolean,
     onNewReleaseNotificationsChange: (Boolean) -> Unit,
-    onShowTokenEditor: () -> Unit,
-    onShowLogoutDialog: () -> Unit,
 ) {
     // 0A. Theme & Logo Color Customization Quick Card (Visible immediately on Settings opening)
     Card(
@@ -546,15 +520,12 @@ private fun GeneralSettingsContent(
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    // 1. YouTube Music Account Card
+    // 1. Beatles Cloud Account Card
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable {
-                if (isLoggedIn) navController.navigate("account")
-                else navController.navigate("login")
-            },
+            .clickable { navController.navigate("cloud_account") },
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
@@ -564,10 +535,10 @@ private fun GeneralSettingsContent(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (isLoggedIn && accountImageUrl != null) {
+            if (cloudUser != null && cloudUser.avatarUrl.isNotBlank()) {
                 AsyncImage(
-                    model = accountImageUrl,
-                    contentDescription = null,
+                    model = cloudUser.avatarUrl,
+                    contentDescription = cloudUser.displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(44.dp)
@@ -578,13 +549,13 @@ private fun GeneralSettingsContent(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(com.nanzbeatles.nanas.ui.component.YtMusicBrandRed.copy(alpha = 0.16f)),
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(if (isLoggedIn) R.drawable.account else R.drawable.login),
+                        painter = painterResource(if (cloudUser != null) R.drawable.account else R.drawable.login),
                         contentDescription = null,
-                        tint = com.nanzbeatles.nanas.ui.component.YtMusicBrandRed,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -594,16 +565,18 @@ private fun GeneralSettingsContent(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isLoggedIn) accountName.ifEmpty { "YouTube Music" } else stringResource(R.string.settings_login_ytm),
+                    text = cloudUser?.displayName ?: "Beatles Cloud",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                val subtitle = when {
-                    isLoggedIn && accountEmail.isNotEmpty() -> "YouTube Music • $accountEmail"
-                    isLoggedIn && accountChannelHandle.isNotEmpty() -> "YouTube Music • $accountChannelHandle"
-                    isLoggedIn -> stringResource(R.string.settings_connected_ytm)
-                    else -> stringResource(R.string.settings_login_ytm_desc)
+                val subtitle = if (cloudUser != null) {
+                    "${cloudUser.uidLabel} • @${cloudUser.username} • Lv.${cloudUser.level}"
+                } else {
+                    AppLocaleManager.localized(
+                        "Sign in to sync playlists, history, EXP & streak",
+                        "Masuk untuk sinkronisasi playlist, riwayat, EXP & streak"
+                    )
                 }
                 Text(
                     text = subtitle,
@@ -612,20 +585,14 @@ private fun GeneralSettingsContent(
                 )
             }
 
-            if (isLoggedIn) {
-                OutlinedButton(
-                    onClick = onShowLogoutDialog,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(stringResource(R.string.action_logout))
-                }
-            } else {
-                Button(
-                    onClick = { navController.navigate("login") },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(stringResource(R.string.login))
-                }
+            Button(
+                onClick = { navController.navigate("cloud_account") },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    if (cloudUser != null) AppLocaleManager.localized("Manage", "Kelola")
+                    else stringResource(R.string.login)
+                )
             }
         }
     }
@@ -727,73 +694,25 @@ private fun GeneralSettingsContent(
     // Account Options
     Material3SettingsGroup(
         title = stringResource(R.string.account),
-        items = buildList {
-            add(
-                Material3SettingsItem(
-                    icon = painterResource(R.drawable.token),
-                    title = { Text(stringResource(R.string.advanced_login)) },
-                    description = {
-                        Text(
-                            if (isLoggedIn) stringResource(R.string.token_shown)
-                            else stringResource(R.string.token_adv_login_description)
-                        )
-                    },
-                    onClick = onShowTokenEditor
-                )
-            )
-            if (isLoggedIn) {
-                add(
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.add_circle),
-                        title = { Text(stringResource(R.string.more_content)) },
-                        trailingContent = {
-                            Switch(
-                                checked = useLoginForBrowse,
-                                onCheckedChange = {
-                                    YouTube.useLoginForBrowse = it
-                                    onUseLoginForBrowseChange(it)
-                                }
-                            )
-                        },
-                        onClick = {
-                            val newVal = !useLoginForBrowse
-                            YouTube.useLoginForBrowse = newVal
-                            onUseLoginForBrowseChange(newVal)
-                        }
+        items = listOf(
+            Material3SettingsItem(
+                icon = painterResource(R.drawable.account),
+                title = { Text("Beatles Cloud") },
+                description = {
+                    Text(
+                        if (cloudUser != null) "${cloudUser.displayName} (${cloudUser.uidLabel}) • Rank #${cloudUser.rankExp ?: "-"}"
+                        else AppLocaleManager.localized("Sign in or create account", "Masuk atau daftar akun Beatles Cloud")
                     )
-                )
-                add(
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.cached),
-                        title = { Text(stringResource(R.string.yt_sync)) },
-                        trailingContent = {
-                            Switch(
-                                checked = ytmSync,
-                                onCheckedChange = onYtmSyncChange
-                            )
-                        },
-                        onClick = { onYtmSyncChange(!ytmSync) }
-                    )
-                )
-                add(
-                    Material3SettingsItem(
-                        icon = painterResource(R.drawable.notification),
-                        title = { Text(stringResource(R.string.new_release_notifications)) },
-                        trailingContent = {
-                            Switch(
-                                checked = newReleaseNotifications,
-                                onCheckedChange = { enabled ->
-                                    onNewReleaseNotificationsChange(enabled)
-                                    if (enabled) {
-                                        NewReleaseNotificationScheduler.schedule(context)
-                                    } else {
-                                        NewReleaseNotificationScheduler.cancel(context)
-                                    }
-                                }
-                            )
-                        },
-                        onClick = {
-                            val enabled = !newReleaseNotifications
+                },
+                onClick = { navController.navigate("cloud_account") }
+            ),
+            Material3SettingsItem(
+                icon = painterResource(R.drawable.notification),
+                title = { Text(stringResource(R.string.new_release_notifications)) },
+                trailingContent = {
+                    Switch(
+                        checked = newReleaseNotifications,
+                        onCheckedChange = { enabled ->
                             onNewReleaseNotificationsChange(enabled)
                             if (enabled) {
                                 NewReleaseNotificationScheduler.schedule(context)
@@ -802,9 +721,18 @@ private fun GeneralSettingsContent(
                             }
                         }
                     )
-                )
-            }
-        }
+                },
+                onClick = {
+                    val enabled = !newReleaseNotifications
+                    onNewReleaseNotificationsChange(enabled)
+                    if (enabled) {
+                        NewReleaseNotificationScheduler.schedule(context)
+                    } else {
+                        NewReleaseNotificationScheduler.cancel(context)
+                    }
+                }
+            )
+        )
     )
 
     Spacer(modifier = Modifier.height(16.dp))
