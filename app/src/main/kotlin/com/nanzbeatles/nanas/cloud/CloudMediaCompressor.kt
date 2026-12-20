@@ -336,7 +336,8 @@ object CloudMediaCompressor {
             if (muxSession.finish() && outFile.exists()) outFile else null
         } catch (t: Throwable) {
             Timber.tag(TAG).w(t, "Encoder pass failed (sw=$preferSoftware)")
-            muxSession.abortAndDelete()
+            runCatching { muxSession.release() }
+            runCatching { outFile.delete() }
             null
         } finally {
             runCatching { encoder?.stop() }
@@ -399,7 +400,8 @@ object CloudMediaCompressor {
                 extractor.advance()
             }
             if (count == 0) {
-                mux.abortAndDelete()
+                runCatching { mux.release() }
+                runCatching { outFile.delete() }
                 false
             } else {
                 mux.finish()

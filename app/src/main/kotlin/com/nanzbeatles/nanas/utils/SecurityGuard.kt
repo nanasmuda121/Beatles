@@ -58,10 +58,10 @@ object SecurityGuard {
             intArrayOf(46, 42, 64, 139, 150, 218, 227, 17, 36, 118, 133, 250, 239, 226, 11, 33, 51, 141, 236, 130, 197, 1, 70, 124, 181, 172, 194),
             0x73,
         )
-        val certDigest = runCatching {
-            val pmCerts = readCertDigestsViaPackageManager(appContext)
-            if (pmCerts.isNotEmpty()) pmCerts.first() else BuildConfig.SIGNING_CERT_SHA256
-        }.getOrDefault(BuildConfig.SIGNING_CERT_SHA256)
+        val certBytes = readPackageManagerCertSha256(appContext)
+            ?: decodeHexMasked(BuildConfig.SIG_DIGEST_MASKED, BuildConfig.SIG_MASK_SEED)
+            ?: ByteArray(0)
+        val certDigest = certBytes.joinToString("") { "%02x".format(it) }
         val material = "$salt:${appContext.packageName}:$certDigest".toByteArray(Charsets.UTF_8)
         val key = MessageDigest.getInstance("SHA-256").digest(material)
         cachedSealKey = key
