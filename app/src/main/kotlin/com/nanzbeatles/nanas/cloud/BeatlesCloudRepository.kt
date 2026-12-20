@@ -346,22 +346,14 @@ class BeatlesCloudRepository @Inject constructor(
                 httpClient.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        val rawMsg = runCatching {
-                            JSONObject(raw).optJSONObject("error")?.optString("message")
-                        }.getOrNull() ?: "Upload media gagal (${resp.code})"
-                        val errMsg = if (rawMsg.contains("Invalid Signature", ignoreCase = true)) {
-                            "$rawMsg — pastikan API Secret Cloudinary di /nanasmuda/ sudah sesuai API Key"
-                        } else {
-                            rawMsg
-                        }
-                        error(errMsg)
+                        error("Upload media gagal (${resp.code}). Silakan coba lagi beberapa saat.")
                     }
                     JSONObject(raw)
                 }
             }
         }
         val uploaded = cldJson.getOrElse {
-            return CloudApiResult.Error(it.message ?: "Upload ke Cloudinary gagal")
+            return CloudApiResult.Error(it.message ?: "Upload media gagal")
         }
 
         val secureUrl = uploaded.optString("secure_url", "")
