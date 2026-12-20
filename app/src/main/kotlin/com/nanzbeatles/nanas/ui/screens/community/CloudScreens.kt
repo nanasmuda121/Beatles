@@ -446,21 +446,28 @@ fun CloudAccountScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                busy = true
-                feedback = "Mengompres avatar WebP (<=500 KB)..."
-                val comp = CloudMediaCompressor.compressAvatarToWebp(context, uri)
-                if (comp == null) {
-                    feedback = "Gagal mengompres gambar avatar"
-                } else if (session.isLoggedIn && user != null) {
-                    when (val res = repo.uploadCompressedMedia("avatar", comp)) {
-                        is CloudApiResult.Success -> feedback = "Foto profil diperbarui di Cloud!"
-                        is CloudApiResult.Error -> feedback = res.message
+                val isLogged = session.isLoggedIn && user != null
+                if (isLogged) {
+                    repo.beginMediaProcessing("avatar", uri.toString())
+                    val comp = CloudMediaCompressor.compressAvatarToWebp(context, uri)
+                    if (comp == null) {
+                        repo.failMediaProcessing("avatar", "Gagal mengompres gambar avatar")
+                    } else {
+                        repo.launchCompressedMediaUpload("avatar", comp)
                     }
                 } else {
-                    localAvatarUri = "${android.net.Uri.fromFile(comp.file)}?t=${System.currentTimeMillis()}"
-                    feedback = "Foto profil lokal diperbarui!"
+                    busy = true
+                    localAvatarUri = uri.toString()
+                    feedback = "Memproses avatar WebP..."
+                    val comp = CloudMediaCompressor.compressAvatarToWebp(context, uri)
+                    if (comp == null) {
+                        feedback = "Gagal mengompres gambar avatar"
+                    } else {
+                        localAvatarUri = android.net.Uri.fromFile(comp.file).toString()
+                        feedback = "Foto profil lokal diperbarui!"
+                    }
+                    busy = false
                 }
-                busy = false
             }
         }
     }
@@ -470,32 +477,40 @@ fun CloudAccountScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                busy = true
                 val isVid = context.contentResolver.getType(uri)?.startsWith("video/") == true
-                feedback = if (isVid) {
-                    "Mengompres video banner (maks 8 detik, 5 MB)..."
-                } else {
-                    "Mengompres foto banner (maks 1.4 MB)..."
-                }
-                val comp = if (isVid) {
-                    CloudMediaCompressor.compressBannerVideoToMp4(context, uri)
-                } else {
-                    CloudMediaCompressor.compressBannerImageToWebp(context, uri)
-                }
-                if (comp == null) {
-                    feedback = "Gagal mengompres banner (pastikan media valid)"
-                } else if (session.isLoggedIn && user != null) {
-                    val kind = if (isVid) "banner_video" else "banner_image"
-                    when (val res = repo.uploadCompressedMedia(kind, comp)) {
-                        is CloudApiResult.Success -> feedback = "Banner profil diperbarui di Cloud!"
-                        is CloudApiResult.Error -> feedback = res.message
+                val kind = if (isVid) "banner_video" else "banner_image"
+                val isLogged = session.isLoggedIn && user != null
+                if (isLogged) {
+                    repo.beginMediaProcessing(kind, uri.toString())
+                    val comp = if (isVid) {
+                        CloudMediaCompressor.compressBannerVideoToMp4(context, uri)
+                    } else {
+                        CloudMediaCompressor.compressBannerImageToWebp(context, uri)
+                    }
+                    if (comp == null) {
+                        repo.failMediaProcessing(kind, "Gagal mengompres banner (pastikan media valid)")
+                    } else {
+                        repo.launchCompressedMediaUpload(kind, comp)
                     }
                 } else {
-                    localBannerUri = "${android.net.Uri.fromFile(comp.file)}?t=${System.currentTimeMillis()}"
-                    localBannerIsVideo = comp.isVideo
-                    feedback = "Banner lokal diperbarui!"
+                    busy = true
+                    localBannerUri = uri.toString()
+                    localBannerIsVideo = isVid
+                    feedback = if (isVid) "Memproses video banner..." else "Memproses foto banner..."
+                    val comp = if (isVid) {
+                        CloudMediaCompressor.compressBannerVideoToMp4(context, uri)
+                    } else {
+                        CloudMediaCompressor.compressBannerImageToWebp(context, uri)
+                    }
+                    if (comp == null) {
+                        feedback = "Gagal mengompres banner (pastikan media valid)"
+                    } else {
+                        localBannerUri = android.net.Uri.fromFile(comp.file).toString()
+                        localBannerIsVideo = comp.isVideo
+                        feedback = "Banner lokal diperbarui!"
+                    }
+                    busy = false
                 }
-                busy = false
             }
         }
     }
@@ -700,19 +715,30 @@ fun CloudAccountScreen(
                     }
                 }
             } else {
-                // Minimal Logged-in Profile Overview Card
+                val mediaState by repo.mediaUploadState.collectAsState()
+                val displayedBannerUrl = mediaState.previewBannerUrl ?: user.bannerUrl
+                val displayedBannerIsVideo = if (mediaState.previewBannerUrl != null) {
+                    mediaState.previewBannerIsVideo
+                } else {
+                    user.bannerType == "video"
+                }
+                val displayedAvatarUrl = mediaState.previewAvatarUrl ?: user.avatarUrl
+                val avatarBusyNow = mediaState.isProcessingAvatar || mediaState.isUploadingAvatar
+                val bannerBusyNow = mediaState.isProcessingBanner || mediaState.isUploadingBanner
+
+                // Minimal Logged-in Profile Overview Card (instant media preview + auto Cloud sync)
                 item {
                     Card(shape = RoundedCornerShape(20.dp)) {
                         Box(modifier = Modifier.fillMaxWidth()) {
-                            if (user.bannerUrl.isNotBlank()) {
-                                if (user.bannerType == "video") {
+                            if (displayedBannerUrl.isNotBlank()) {
+                                if (displayedBannerIsVideo) {
                                     CloudVideoBannerPlayer(
-                                        url = user.bannerUrl,
+                                        url = displayedBannerUrl,
                                         modifier = Modifier.matchParentSize(),
                                     )
                                 } else {
                                     AsyncImage(
-                                        model = user.bannerUrl,
+                                        model = displayedBannerUrl,
                                         contentDescription = "Banner",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.matchParentSize(),
@@ -721,7 +747,7 @@ fun CloudAccountScreen(
                                 Box(
                                     modifier = Modifier
                                         .matchParentSize()
-                                        .background(Color.Black.copy(alpha = 0.56f))
+                                        .background(Color.Black.copy(alpha = 0.54f))
                                 )
                             }
                             Column(
@@ -734,13 +760,13 @@ fun CloudAccountScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .clickable(enabled = !busy) {
+                                            .clickable(enabled = !avatarBusyNow) {
                                                 avatarPicker.launch(
                                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                                 )
                                             }
                                     ) {
-                                        CloudAvatar(user.avatarUrl, user.displayName, sizeDp = 60)
+                                        CloudAvatar(displayedAvatarUrl, user.displayName, sizeDp = 60)
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.BottomEnd)
@@ -750,12 +776,20 @@ fun CloudAccountScreen(
                                                 .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.edit),
-                                                contentDescription = "Ubah Avatar",
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(12.dp),
-                                            )
+                                            if (avatarBusyNow) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(12.dp),
+                                                    strokeWidth = 1.8.dp,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                )
+                                            } else {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.edit),
+                                                    contentDescription = "Ubah Avatar",
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.size(12.dp),
+                                                )
+                                            }
                                         }
                                     }
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -765,12 +799,12 @@ fun CloudAccountScreen(
                                             fontSize = 18.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            color = if (user.bannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            color = if (displayedBannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurface,
                                         )
                                         Text(
                                             text = "@${user.username} • ${user.uidLabel}",
                                             fontSize = 12.sp,
-                                            color = if (user.bannerUrl.isNotBlank()) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (displayedBannerUrl.isNotBlank()) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                         CloudUserBadgesRow(
                                             level = user.level,
@@ -786,8 +820,39 @@ fun CloudAccountScreen(
                                         Icon(
                                             painterResource(R.drawable.refresh),
                                             contentDescription = "Segarkan",
-                                            tint = if (user.bannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.primary,
+                                            tint = if (displayedBannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.primary,
                                         )
+                                    }
+                                }
+
+                                val liveBannerOrStatus = mediaState.errorMessage ?: mediaState.statusMessage
+                                if (liveBannerOrStatus != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (mediaState.errorMessage != null) {
+                                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f)
+                                        } else {
+                                            Color.Black.copy(alpha = 0.45f)
+                                        },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            if (avatarBusyNow || bannerBusyNow) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(13.dp),
+                                                    strokeWidth = 1.8.dp,
+                                                    color = Color.White,
+                                                )
+                                            }
+                                            Text(
+                                                text = liveBannerOrStatus,
+                                                fontSize = 11.5.sp,
+                                                color = if (mediaState.errorMessage != null) MaterialTheme.colorScheme.onErrorContainer else Color.White,
+                                            )
+                                        }
                                     }
                                 }
 
@@ -800,26 +865,44 @@ fun CloudAccountScreen(
                                         text = "${user.totalExp} XP • Streak ${user.currentStreak} hari",
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (user.bannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.primary,
+                                        color = if (displayedBannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.primary,
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = if (user.bannerUrl.isNotBlank()) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        modifier = Modifier.clickable(enabled = !busy) {
+                                        color = if (displayedBannerUrl.isNotBlank()) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.clickable(enabled = !bannerBusyNow) {
                                             bannerPicker.launch(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                                             )
                                         },
                                     ) {
-                                        Text(
-                                            text = "Ubah Banner",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (user.bannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        Row(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        )
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            if (bannerBusyNow) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(11.dp),
+                                                    strokeWidth = 1.6.dp,
+                                                    color = if (displayedBannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                            Text(
+                                                text = if (bannerBusyNow) "Memproses..." else "Ubah Banner",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (displayedBannerUrl.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
                                     }
                                 }
+
+                                Text(
+                                    text = "Avatar & banner langsung tampil saat dipilih dan otomatis tersimpan ke Cloud.",
+                                    fontSize = 10.5.sp,
+                                    color = if (displayedBannerUrl.isNotBlank()) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -877,7 +960,7 @@ fun CloudAccountScreen(
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text("Simpan Perubahan") }
+                            ) { Text("Simpan Nama, Bio & Privasi") }
                         }
                     }
                 }

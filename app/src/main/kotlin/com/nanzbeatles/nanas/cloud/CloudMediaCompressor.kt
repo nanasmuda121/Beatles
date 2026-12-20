@@ -50,7 +50,15 @@ object CloudMediaCompressor {
     private const val MAX_BANNER_IMAGE_BYTES = 1400 * 1024
     private const val MAX_BANNER_VIDEO_BYTES = 4_900_000
     private const val MAX_VIDEO_DURATION_MS = 8_000L
-    private const val TARGET_VIDEO_FPS = 20
+    private const val TARGET_VIDEO_FPS = 15
+
+    private fun pruneOldFiles(dir: File, prefix: String, keepFile: File? = null) {
+        dir.listFiles()?.forEach { f ->
+            if (f.name.startsWith(prefix) && f.absolutePath != keepFile?.absolutePath) {
+                runCatching { f.delete() }
+            }
+        }
+    }
 
     suspend fun compressAvatarToWebp(context: Context, uri: Uri): CompressedMediaResult? =
         withContext(Dispatchers.IO) {
@@ -61,8 +69,9 @@ object CloudMediaCompressor {
                 try {
                     val bytes = encodeWebpUnderLimit(square, MAX_AVATAR_BYTES)
                     val outDir = File(context.filesDir, "cloud_media").apply { mkdirs() }
-                    val outFile = File(outDir, "avatar_compressed.webp")
+                    val outFile = File(outDir, "avatar_${System.currentTimeMillis()}.webp")
                     FileOutputStream(outFile).use { it.write(bytes) }
+                    pruneOldFiles(outDir, "avatar_", outFile)
                     CompressedMediaResult(
                         file = outFile,
                         mimeType = "image/webp",
@@ -80,12 +89,14 @@ object CloudMediaCompressor {
     suspend fun compressBannerImageToWebp(context: Context, uri: Uri): CompressedMediaResult? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val bmp = decodeScaledBitmap(context, uri, maxSide = 1440) ?: return@runCatching null
+                val bmp = decodeScaledBitmap(context, uri, maxSide = 1280) ?: return@runCatching null
                 try {
                     val bytes = encodeWebpUnderLimit(bmp, MAX_BANNER_IMAGE_BYTES)
                     val outDir = File(context.filesDir, "cloud_media").apply { mkdirs() }
-                    val outFile = File(outDir, "banner_compressed.webp")
+                    val outFile = File(outDir, "banner_${System.currentTimeMillis()}.webp")
                     FileOutputStream(outFile).use { it.write(bytes) }
+                    pruneOldFiles(outDir, "banner_compressed", outFile)
+                    dirPruneBannerImages(outDir, outFile)
                     CompressedMediaResult(
                         file = outFile,
                         mimeType = "image/webp",
@@ -100,10 +111,18 @@ object CloudMediaCompressor {
             }.getOrNull()
         }
 
+    private fun dirPruneBannerImages(dir: File, keepFile: File) {
+        dir.listFiles()?.forEach { f ->
+            if (f.name.startsWith("banner_") && f.name.endsWith(".webp") && f.absolutePath != keepFile.absolutePath) {
+                runCatching { f.delete() }
+            }
+        }
+    }
+
     suspend fun compressBannerVideoToMp4(context: Context, uri: Uri): CompressedMediaResult? =
         withContext(Dispatchers.IO) {
             val outDir = File(context.filesDir, "cloud_media").apply { mkdirs() }
-            val outFile = File(outDir, "banner_video_compressed.mp4")
+            val outFile = File(outDir, "banner_video_${System.currentTimeMillis()}.mp4")
 
             var durationMs = 0L
             var srcWidth = 0
@@ -133,13 +152,19 @@ object CloudMediaCompressor {
             val clippedDurationMs = durationMs.coerceIn(500L, MAX_VIDEO_DURATION_MS)
             val clippedDurationSec = (clippedDurationMs / 1000.0).coerceIn(0.5, 8.0)
 
-            // Fast remux video-only path if source H.264 MP4 already fits duration <= 8s and <= 4.7 MB
+            // Fast remux video-only path (even trimming >8s H.264 down to 8s instantaneously without re-encoding)
             val rawSize = queryUriSize(context, uri)
-            if (durationMs <= MAX_VIDEO_DURATION_MS && rawSize in 1024L..4_700_000L) {
+            val estClippedBytes = if (rawSize > 0L && durationMs > 0L) {
+                (rawSize.toDouble() * (clippedDurationMs.toDouble() / durationMs.toDouble())).toLong()
+            } else {
+                rawSize
+            }
+            if (estClippedBytes in 1024L..4_750_000L) {
                 if (tryFastVideoOnlyRemux(context, uri, outFile) &&
                     outFile.exists() && outFile.length() in 1024L..MAX_BANNER_VIDEO_BYTES.toLong()
                 ) {
                     runCatching { retriever.release() }
+                    pruneOldFiles(outDir, "banner_video_", outFile)
                     return@withContext CompressedMediaResult(
                         file = outFile,
                         mimeType = "video/mp4",
@@ -150,12 +175,12 @@ object CloudMediaCompressor {
             }
 
             // Re-encode muted FastStart H.264 <= 8s and <= 5 MB
-            val maxLongEdge = 720
+            val maxLongEdge = 640
             val scale = minOf(1f, maxLongEdge.toFloat() / maxOf(srcWidth, srcHeight).toFloat())
             val targetW = ((srcWidth * scale).toInt().coerceAtLeast(128) / 2) * 2
             val targetH = ((srcHeight * scale).toInt().coerceAtLeast(128) / 2) * 2
-            val targetBitrate = ((3_800_000L * 8L) / clippedDurationSec.coerceAtLeast(1.0)).toInt()
-                .coerceIn(500_000, 2_200_000)
+            val targetBitrate = ((3_400_000L * 8L) / clippedDurationSec.coerceAtLeast(1.0)).toInt()
+                .coerceIn(450_000, 1_800_000)
 
             val result = encodeRetrieverFramesToMp4(
                 retriever = retriever,
@@ -177,6 +202,7 @@ object CloudMediaCompressor {
             runCatching { retriever.release() }
 
             if (result != null && result.exists() && result.length() <= MAX_BANNER_VIDEO_BYTES) {
+                pruneOldFiles(outDir, "banner_video_", result)
                 CompressedMediaResult(
                     file = result,
                     mimeType = "video/mp4",
@@ -469,11 +495,11 @@ object CloudMediaCompressor {
             @Suppress("DEPRECATION")
             Bitmap.CompressFormat.WEBP
         }
-        for (q in intArrayOf(88, 78, 68, 56, 44, 34)) {
+        for (q in intArrayOf(82, 72, 60, 48, 36)) {
             val baos = ByteArrayOutputStream()
             bitmap.compress(compressFmt, q, baos)
             val bytes = baos.toByteArray()
-            if (bytes.size <= maxBytes || q == 34) {
+            if (bytes.size <= maxBytes || q == 36) {
                 return bytes
             }
         }

@@ -61,6 +61,18 @@ sealed class CloudApiResult<out T> {
     data class Error(val message: String, val code: Int = 0) : CloudApiResult<Nothing>()
 }
 
+data class CloudMediaUploadState(
+    val isProcessingAvatar: Boolean = false,
+    val isProcessingBanner: Boolean = false,
+    val isUploadingAvatar: Boolean = false,
+    val isUploadingBanner: Boolean = false,
+    val previewAvatarUrl: String? = null,
+    val previewBannerUrl: String? = null,
+    val previewBannerIsVideo: Boolean = false,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+)
+
 @Singleton
 class BeatlesCloudRepository @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -79,6 +91,9 @@ class BeatlesCloudRepository @Inject constructor(
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val _sessionState = MutableStateFlow(CloudSessionState())
     val sessionState: StateFlow<CloudSessionState> = _sessionState.asStateFlow()
+
+    private val _mediaUploadState = MutableStateFlow(CloudMediaUploadState())
+    val mediaUploadState: StateFlow<CloudMediaUploadState> = _mediaUploadState.asStateFlow()
 
     @Volatile
     private var tokenCache: String? = null
@@ -303,6 +318,111 @@ class BeatlesCloudRepository @Inject constructor(
                 CloudApiResult.Success(user)
             }
             is CloudApiResult.Error -> res
+        }
+    }
+
+    fun beginMediaProcessing(kind: String, rawUri: String) {
+        val isAv = kind == "avatar"
+        _mediaUploadState.value = _mediaUploadState.value.copy(
+            isProcessingAvatar = if (isAv) true else _mediaUploadState.value.isProcessingAvatar,
+            isProcessingBanner = if (!isAv) true else _mediaUploadState.value.isProcessingBanner,
+            previewAvatarUrl = if (isAv) rawUri else _mediaUploadState.value.previewAvatarUrl,
+            previewBannerUrl = if (!isAv) rawUri else _mediaUploadState.value.previewBannerUrl,
+            previewBannerIsVideo = if (!isAv) kind == "banner_video" else _mediaUploadState.value.previewBannerIsVideo,
+            statusMessage = if (isAv) "Memproses foto profil..." else "Memproses banner...",
+            errorMessage = null,
+        )
+    }
+
+    fun failMediaProcessing(kind: String, errorMsg: String) {
+        val isAv = kind == "avatar"
+        _mediaUploadState.value = _mediaUploadState.value.copy(
+            isProcessingAvatar = if (isAv) false else _mediaUploadState.value.isProcessingAvatar,
+            isProcessingBanner = if (!isAv) false else _mediaUploadState.value.isProcessingBanner,
+            previewAvatarUrl = if (isAv) null else _mediaUploadState.value.previewAvatarUrl,
+            previewBannerUrl = if (!isAv) null else _mediaUploadState.value.previewBannerUrl,
+            statusMessage = null,
+            errorMessage = errorMsg,
+        )
+    }
+
+    fun launchCompressedMediaUpload(kind: String, compressed: CompressedMediaResult) {
+        val isAv = kind == "avatar"
+        val localFileUri = android.net.Uri.fromFile(compressed.file).toString()
+        val prevUser = _sessionState.value.user
+
+        // Show processed media immediately across Profile & Account cards before network upload completes
+        _mediaUploadState.value = _mediaUploadState.value.copy(
+            isProcessingAvatar = if (isAv) false else _mediaUploadState.value.isProcessingAvatar,
+            isProcessingBanner = if (!isAv) false else _mediaUploadState.value.isProcessingBanner,
+            isUploadingAvatar = if (isAv) true else _mediaUploadState.value.isUploadingAvatar,
+            isUploadingBanner = if (!isAv) true else _mediaUploadState.value.isUploadingBanner,
+            previewAvatarUrl = if (isAv) localFileUri else _mediaUploadState.value.previewAvatarUrl,
+            previewBannerUrl = if (!isAv) localFileUri else _mediaUploadState.value.previewBannerUrl,
+            previewBannerIsVideo = if (!isAv) compressed.isVideo else _mediaUploadState.value.previewBannerIsVideo,
+            statusMessage = if (isAv) "Pratinjau tampil • mengunggah ke Cloud..." else "Banner tampil • mengunggah ke Cloud...",
+            errorMessage = null,
+        )
+
+        if (prevUser != null) {
+            val optimisticUser = if (isAv) {
+                prevUser.copy(avatarUrl = localFileUri)
+            } else {
+                prevUser.copy(
+                    bannerUrl = localFileUri,
+                    bannerType = if (compressed.isVideo) "video" else "image",
+                )
+            }
+            _sessionState.value = _sessionState.value.copy(user = optimisticUser)
+        }
+
+        scope.launch {
+            context.dataStore.edit { prefs ->
+                if (isAv) {
+                    prefs[ProfileLocalAvatarUriV2Key] = localFileUri
+                } else {
+                    prefs[ProfileLocalBannerUriKey] = localFileUri
+                    prefs[ProfileLocalBannerIsVideoKey] = compressed.isVideo
+                }
+            }
+            when (val res = uploadCompressedMedia(kind, compressed)) {
+                is CloudApiResult.Success -> {
+                    _mediaUploadState.value = _mediaUploadState.value.copy(
+                        isUploadingAvatar = if (isAv) false else _mediaUploadState.value.isUploadingAvatar,
+                        isUploadingBanner = if (!isAv) false else _mediaUploadState.value.isUploadingBanner,
+                        previewAvatarUrl = if (isAv) null else _mediaUploadState.value.previewAvatarUrl,
+                        previewBannerUrl = if (!isAv) null else _mediaUploadState.value.previewBannerUrl,
+                        statusMessage = if (isAv) "Foto profil tersimpan di Cloud!" else "Banner profil tersimpan di Cloud!",
+                        errorMessage = null,
+                    )
+                }
+                is CloudApiResult.Error -> {
+                    if (prevUser != null && _sessionState.value.user != null) {
+                        val reverted = _sessionState.value.user!!.copy(
+                            avatarUrl = if (isAv) prevUser.avatarUrl else _sessionState.value.user!!.avatarUrl,
+                            bannerUrl = if (!isAv) prevUser.bannerUrl else _sessionState.value.user!!.bannerUrl,
+                            bannerType = if (!isAv) prevUser.bannerType else _sessionState.value.user!!.bannerType,
+                        )
+                        _sessionState.value = _sessionState.value.copy(user = reverted)
+                    }
+                    context.dataStore.edit { prefs ->
+                        if (isAv && prevUser != null) {
+                            prefs[ProfileLocalAvatarUriV2Key] = prevUser.avatarUrl
+                        } else if (!isAv && prevUser != null) {
+                            prefs[ProfileLocalBannerUriKey] = prevUser.bannerUrl
+                            prefs[ProfileLocalBannerIsVideoKey] = prevUser.bannerType == "video"
+                        }
+                    }
+                    _mediaUploadState.value = _mediaUploadState.value.copy(
+                        isUploadingAvatar = if (isAv) false else _mediaUploadState.value.isUploadingAvatar,
+                        isUploadingBanner = if (!isAv) false else _mediaUploadState.value.isUploadingBanner,
+                        previewAvatarUrl = if (isAv) null else _mediaUploadState.value.previewAvatarUrl,
+                        previewBannerUrl = if (!isAv) null else _mediaUploadState.value.previewBannerUrl,
+                        statusMessage = null,
+                        errorMessage = res.message,
+                    )
+                }
+            }
         }
     }
 
@@ -764,38 +884,45 @@ class BeatlesCloudRepository @Inject constructor(
         hasYtBackup: Boolean?,
         vaultUpdatedAt: Long?,
     ) {
+        val mState = _mediaUploadState.value
+        val effectiveUser = user.copy(
+            avatarUrl = if (mState.isUploadingAvatar && !mState.previewAvatarUrl.isNullOrBlank()) mState.previewAvatarUrl else user.avatarUrl,
+            bannerUrl = if (mState.isUploadingBanner && !mState.previewBannerUrl.isNullOrBlank()) mState.previewBannerUrl else user.bannerUrl,
+            bannerType = if (mState.isUploadingBanner && !mState.previewBannerUrl.isNullOrBlank()) (if (mState.previewBannerIsVideo) "video" else "image") else user.bannerType,
+        )
+
         tokenCache = token
         BeatlesCloudBridge.isCloudLoggedIn = true
 
-        val userJson = serializeUserJson(user)
+        val userJson = serializeUserJson(effectiveUser)
         context.dataStore.edit { prefs ->
             prefs[BeatlesCloudTokenKey] = token
             prefs[BeatlesCloudUserJsonKey] = userJson
-            prefs[ProfileLocalNameV2Key] = user.displayName
-            prefs[ProfileLocalHandleV2Key] = "@${user.username}"
-            if (user.bio.isNotBlank()) prefs[ProfileLocalBioV2Key] = user.bio
-            if (user.avatarUrl.isNotBlank()) prefs[ProfileLocalAvatarUriV2Key] = user.avatarUrl
-            if (user.bannerUrl.isNotBlank()) {
-                prefs[ProfileLocalBannerUriKey] = user.bannerUrl
-                prefs[ProfileLocalBannerIsVideoKey] = user.bannerType == "video"
+            prefs[ProfileLocalNameV2Key] = effectiveUser.displayName
+            prefs[ProfileLocalHandleV2Key] = "@${effectiveUser.username}"
+            if (effectiveUser.bio.isNotBlank()) prefs[ProfileLocalBioV2Key] = effectiveUser.bio
+            if (effectiveUser.avatarUrl.isNotBlank()) prefs[ProfileLocalAvatarUriV2Key] = effectiveUser.avatarUrl
+            if (effectiveUser.bannerUrl.isNotBlank()) {
+                prefs[ProfileLocalBannerUriKey] = effectiveUser.bannerUrl
+                prefs[ProfileLocalBannerIsVideoKey] = effectiveUser.bannerType == "video"
             }
         }
 
         val todayWib = currentWibDateString()
         MusicJourneyManager.applyServerAuthoritativeState(
             context = context,
-            totalExp = user.totalExp,
-            serverLevel = user.level,
-            currentStreak = user.currentStreak,
-            bestStreak = user.bestStreak,
-            checkedInToday = user.lastCheckinDate == todayWib,
+            totalExp = effectiveUser.totalExp,
+            serverLevel = effectiveUser.level,
+            currentStreak = effectiveUser.currentStreak,
+            bestStreak = effectiveUser.bestStreak,
+            checkedInToday = effectiveUser.lastCheckinDate == todayWib,
         )
 
         val prev = _sessionState.value
         _sessionState.value = CloudSessionState(
             isLoggedIn = true,
             isLoading = false,
-            user = user,
+            user = effectiveUser,
             hasYtSessionBackup = hasYtBackup ?: prev.hasYtSessionBackup,
             vaultUpdatedAt = vaultUpdatedAt ?: prev.vaultUpdatedAt,
             lastError = null,
