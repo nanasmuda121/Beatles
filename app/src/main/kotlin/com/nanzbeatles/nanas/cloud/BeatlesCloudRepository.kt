@@ -346,9 +346,14 @@ class BeatlesCloudRepository @Inject constructor(
                 httpClient.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        val errMsg = runCatching {
+                        val rawMsg = runCatching {
                             JSONObject(raw).optJSONObject("error")?.optString("message")
                         }.getOrNull() ?: "Upload media gagal (${resp.code})"
+                        val errMsg = if (rawMsg.contains("Invalid Signature", ignoreCase = true)) {
+                            "$rawMsg — pastikan API Secret Cloudinary di /nanasmuda/ sudah sesuai API Key"
+                        } else {
+                            rawMsg
+                        }
                         error(errMsg)
                     }
                     JSONObject(raw)

@@ -56,10 +56,18 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -1343,42 +1351,12 @@ class MainActivity : ComponentActivity() {
                                         ) {
                                             val iconTint = MaterialTheme.colorScheme.onSurface
                                             val activeGlassAccent = com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors.current.glassAccent
-                                            val isLibraryRoute = currentRoute == Screens.Library.route
                                             val hasUpdateAvailable = latestVersionName != BuildConfig.VERSION_NAME || Updater.hasNewerCachedUpdate(this@MainActivity)
                                             val isIslandActive = (dynamicIslandAutoMode || dynamicIslandEnabled) && !dynamicIslandDismissed
                                             val showIslandPill = isIslandActive || dynamicIslandEnabled || isPlaybackPlaying
+                                            var showHomeOverflowMenu by remember { mutableStateOf(false) }
 
-                                            if (!isLibraryRoute) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .liquidGlassPill(isSelected = false, shape = CircleShape)
-                                                        .clickable { navController.navigate("history") },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.history),
-                                                        contentDescription = stringResource(R.string.history),
-                                                        tint = iconTint,
-                                                        modifier = Modifier.size(17.dp)
-                                                    )
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .liquidGlassPill(isSelected = false, shape = CircleShape)
-                                                        .clickable { navController.navigate("stats") },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.stats),
-                                                        contentDescription = stringResource(R.string.stats),
-                                                        tint = iconTint,
-                                                        modifier = Modifier.size(17.dp)
-                                                    )
-                                                }
-                                            }
-                                            // Show Dynamic Island shortcut only when active/enabled/playing ("cukup muncul pas dibutuhin")
+                                            // Show Dynamic Island shortcut only when active/enabled/playing
                                             if (showIslandPill) {
                                                 Box(
                                                     modifier = Modifier
@@ -1413,26 +1391,14 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 }
                                             }
-                                            // Show Profile shortcut in TopBar only when bottom bar is hidden OR an update badge needs attention
-                                            if (!shouldShowNavigationBar || showRail || hasUpdateAvailable) {
-                                                val (localProfileAvatarUri, _) = rememberPreference(
-                                                    com.nanzbeatles.nanas.constants.ProfileLocalAvatarUriV2Key,
-                                                    defaultValue = ""
-                                                )
+
+                                            // Consolidated 3-Dot Overflow Menu (Chat Publik, Cari User, Top Rank, Riwayat, Statistik, Profil)
+                                            Box {
                                                 Box(
                                                     modifier = Modifier
                                                         .size(34.dp)
                                                         .liquidGlassPill(isSelected = false, shape = CircleShape)
-                                                        .clickable {
-                                                            val startDestId = navController.graph.startDestinationId
-                                                            navController.navigate(Screens.Profile.route) {
-                                                                popUpTo(startDestId) {
-                                                                    saveState = true
-                                                                }
-                                                                launchSingleTop = true
-                                                                restoreState = true
-                                                            }
-                                                        },
+                                                        .clickable { showHomeOverflowMenu = true },
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     BadgedBox(badge = {
@@ -1440,23 +1406,150 @@ class MainActivity : ComponentActivity() {
                                                             Badge()
                                                         }
                                                     }) {
-                                                        val avatarModel = localProfileAvatarUri.ifBlank { accountImageUrl.orEmpty() }
-                                                        if (avatarModel.isNotBlank()) {
-                                                            AsyncImage(
-                                                                model = avatarModel,
-                                                                contentDescription = stringResource(R.string.account),
-                                                                modifier = Modifier
-                                                                    .size(22.dp)
-                                                                    .clip(CircleShape)
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.more_vert),
+                                                            contentDescription = "Menu",
+                                                            tint = iconTint,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+
+                                                DropdownMenu(
+                                                    expanded = showHomeOverflowMenu,
+                                                    onDismissRequest = { showHomeOverflowMenu = false }
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Chat Publik Beatles") },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.ChatBubbleOutline,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary
                                                             )
-                                                        } else {
+                                                        },
+                                                        onClick = {
+                                                            showHomeOverflowMenu = false
+                                                            navController.navigate("cloud_chat")
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Cari Pengguna") },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.PersonSearch,
+                                                                contentDescription = null,
+                                                                tint = Color(0xFF0EA5E9)
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showHomeOverflowMenu = false
+                                                            navController.navigate("cloud_user_search")
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Top Rank (EXP & Streak)") },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.EmojiEvents,
+                                                                contentDescription = null,
+                                                                tint = Color(0xFFF59E0B)
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showHomeOverflowMenu = false
+                                                            navController.navigate("cloud_leaderboard")
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Lapor Bug & Saran") },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.BugReport,
+                                                                contentDescription = null,
+                                                                tint = Color(0xFFF43F5E)
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showHomeOverflowMenu = false
+                                                            navController.navigate("cloud_reports")
+                                                        }
+                                                    )
+                                                    HorizontalDivider()
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.history)) },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                painter = painterResource(R.drawable.history),
+                                                                contentDescription = null
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showHomeOverflowMenu = false
+                                                            navController.navigate("history")
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.stats)) },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                painter = painterResource(R.drawable.stats),
+                                                                contentDescription = null
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showHomeOverflowMenu = false
+                                                            navController.navigate("stats")
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Kelola Profil & Akun") },
+                                                        leadingIcon = {
                                                             Icon(
                                                                 painter = painterResource(R.drawable.account),
-                                                                contentDescription = stringResource(R.string.account),
-                                                                tint = iconTint,
-                                                                modifier = Modifier.size(18.dp)
+                                                                contentDescription = null
                                                             )
+                                                        },
+                                                        onClick = {
+                                                            showHomeOverflowMenu = false
+                                                            navController.navigate("cloud_account")
                                                         }
+                                                    )
+                                                    if (hasUpdateAvailable) {
+                                                        DropdownMenuItem(
+                                                            text = { Text(stringResource(R.string.new_version_available)) },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    painter = painterResource(R.drawable.update),
+                                                                    contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.primary
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                showHomeOverflowMenu = false
+                                                                navController.navigate("settings/updater")
+                                                            }
+                                                        )
+                                                    }
+                                                    if (!shouldShowNavigationBar || showRail) {
+                                                        DropdownMenuItem(
+                                                            text = { Text(stringResource(R.string.account)) },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    painter = painterResource(R.drawable.person),
+                                                                    contentDescription = null
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                showHomeOverflowMenu = false
+                                                                val startDestId = navController.graph.startDestinationId
+                                                                navController.navigate(Screens.Profile.route) {
+                                                                    popUpTo(startDestId) { saveState = true }
+                                                                    launchSingleTop = true
+                                                                    restoreState = true
+                                                                }
+                                                            }
+                                                        )
                                                     }
                                                 }
                                             }

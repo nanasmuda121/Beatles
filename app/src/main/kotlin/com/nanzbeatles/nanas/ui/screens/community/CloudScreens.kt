@@ -133,7 +133,14 @@ import com.nanzbeatles.nanas.cloud.CloudReportItem
 import com.nanzbeatles.nanas.cloud.CloudTrackItem
 import com.nanzbeatles.nanas.cloud.CloudUser
 import com.nanzbeatles.nanas.constants.AppBarHeight
+import com.nanzbeatles.nanas.constants.ProfileLocalAvatarUriV2Key
+import com.nanzbeatles.nanas.constants.ProfileLocalBannerIsVideoKey
+import com.nanzbeatles.nanas.constants.ProfileLocalBannerUriKey
+import com.nanzbeatles.nanas.constants.ProfileLocalBioV2Key
+import com.nanzbeatles.nanas.constants.ProfileLocalHandleV2Key
+import com.nanzbeatles.nanas.constants.ProfileLocalNameV2Key
 import com.nanzbeatles.nanas.playback.queues.YouTubeQueue
+import com.nanzbeatles.nanas.utils.rememberPreference
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -346,21 +353,36 @@ fun CloudAccountScreen(
     var oldPass by rememberSaveable { mutableStateOf("") }
     var newPass by rememberSaveable { mutableStateOf("") }
 
+    // Unified Local/Offline profile state (shown only when not signed into Beatles Cloud)
+    var localName by rememberPreference(ProfileLocalNameV2Key, "User")
+    var localHandle by rememberPreference(ProfileLocalHandleV2Key, "@user")
+    var localBio by rememberPreference(ProfileLocalBioV2Key, "Belum ada bio")
+    var localAvatarUri by rememberPreference(ProfileLocalAvatarUriV2Key, "")
+    var localBannerUri by rememberPreference(ProfileLocalBannerUriKey, "")
+    var localBannerIsVideo by rememberPreference(ProfileLocalBannerIsVideoKey, false)
+    var showOfflineProfileForm by rememberSaveable { mutableStateOf(false) }
+    var offName by rememberSaveable(localName) { mutableStateOf(localName) }
+    var offHandle by rememberSaveable(localHandle) { mutableStateOf(localHandle) }
+    var offBio by rememberSaveable(localBio) { mutableStateOf(localBio) }
+
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             scope.launch {
                 busy = true
-                feedback = "Mengompres & mengunggah avatar WebP (<=500 KB)..."
+                feedback = "Mengompres avatar WebP (<=500 KB)..."
                 val comp = CloudMediaCompressor.compressAvatarToWebp(context, uri)
                 if (comp == null) {
                     feedback = "Gagal mengompres gambar avatar"
-                } else {
+                } else if (session.isLoggedIn && user != null) {
                     when (val res = repo.uploadCompressedMedia("avatar", comp)) {
                         is CloudApiResult.Success -> feedback = "Foto profil diperbarui di Cloud!"
                         is CloudApiResult.Error -> feedback = res.message
                     }
+                } else {
+                    localAvatarUri = "${android.net.Uri.fromFile(comp.file)}?t=${System.currentTimeMillis()}"
+                    feedback = "Foto profil lokal diperbarui!"
                 }
                 busy = false
             }
@@ -386,12 +408,16 @@ fun CloudAccountScreen(
                 }
                 if (comp == null) {
                     feedback = "Gagal mengompres banner (pastikan media valid)"
-                } else {
+                } else if (session.isLoggedIn && user != null) {
                     val kind = if (isVid) "banner_video" else "banner_image"
                     when (val res = repo.uploadCompressedMedia(kind, comp)) {
                         is CloudApiResult.Success -> feedback = "Banner profil diperbarui di Cloud!"
                         is CloudApiResult.Error -> feedback = res.message
                     }
+                } else {
+                    localBannerUri = "${android.net.Uri.fromFile(comp.file)}?t=${System.currentTimeMillis()}"
+                    localBannerIsVideo = comp.isVideo
+                    feedback = "Banner lokal diperbarui!"
                 }
                 busy = false
             }
@@ -401,7 +427,7 @@ fun CloudAccountScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Beatles Cloud") },
+                title = { Text("Kelola Profil & Akun") },
                 navigationIcon = {
                     IconButton(onClick = { navController.navigateUp() }) {
                         Icon(painterResource(R.drawable.arrow_back), contentDescription = "Kembali")
@@ -504,6 +530,94 @@ fun CloudAccountScreen(
                                             else -> "Kirim Permintaan Reset ke Admin"
                                         }
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Card(shape = RoundedCornerShape(18.dp)) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showOfflineProfileForm = !showOfflineProfileForm },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Edit Tampilan Profil Offline", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(
+                                        "Opsional jika belum masuk Akun Beatles Cloud",
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = if (showOfflineProfileForm) "Tutup" else "Buka",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            AnimatedVisibility(visible = showOfflineProfileForm) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilledTonalButton(
+                                            enabled = !busy,
+                                            onClick = { avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text("Foto Profil") }
+                                        FilledTonalButton(
+                                            enabled = !busy,
+                                            onClick = { bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text("Banner") }
+                                    }
+                                    OutlinedTextField(
+                                        value = offName,
+                                        onValueChange = { offName = it },
+                                        label = { Text("Nama Tampilan") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    OutlinedTextField(
+                                        value = offHandle,
+                                        onValueChange = { offHandle = it },
+                                        label = { Text("Username (@user)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    OutlinedTextField(
+                                        value = offBio,
+                                        onValueChange = { offBio = it },
+                                        label = { Text("Bio Musik") },
+                                        maxLines = 2,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (localBannerUri.isNotBlank()) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    localBannerUri = ""
+                                                    localBannerIsVideo = false
+                                                    feedback = "Banner lokal dihapus"
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            ) { Text("Hapus Banner") }
+                                        }
+                                        Button(
+                                            onClick = {
+                                                localName = offName.trim().ifBlank { "User" }
+                                                localHandle = offHandle.trim().let {
+                                                    if (it.isBlank()) "@user" else if (it.startsWith("@")) it else "@$it"
+                                                }
+                                                localBio = offBio.trim().ifBlank { "Belum ada bio" }
+                                                feedback = "Profil offline disimpan!"
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text("Simpan Lokal") }
+                                    }
                                 }
                             }
                         }
