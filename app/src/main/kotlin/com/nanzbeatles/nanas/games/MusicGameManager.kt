@@ -6,6 +6,7 @@ package com.nanzbeatles.nanas.games
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import com.nanzbeatles.nanas.cloud.BeatlesCloudBridge
 import com.nanzbeatles.nanas.constants.GameStatsJsonKey
 import com.nanzbeatles.nanas.streak.MusicJourneyManager
 import com.nanzbeatles.nanas.utils.dataStore
@@ -219,6 +220,7 @@ object MusicGameManager {
             MusicJourneyManager.ensureInitialized(appContext)
             previousLevel = MusicJourneyManager.state.value.levelSpec.level
             MusicJourneyManager.grantMissionXp(appContext, grantedXp)
+            BeatlesCloudBridge.onGameXpEarned?.invoke(gameType.name, grantedXp)
             val newLevel = MusicJourneyManager.state.value.levelSpec.level
             if (newLevel > previousLevel) {
                 leveledFrom = previousLevel

@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.nanzbeatles.innertube.YouTube
 import com.nanzbeatles.innertube.models.WatchEndpoint
+import com.nanzbeatles.nanas.constants.ListenTogetherServerUrlKey
 import com.nanzbeatles.nanas.constants.ListenTogetherSyncVolumeKey
 import com.nanzbeatles.nanas.extensions.currentMetadata
 import com.nanzbeatles.nanas.extensions.metadata
@@ -20,6 +21,7 @@ import com.nanzbeatles.nanas.models.toMediaMetadata
 import com.nanzbeatles.nanas.playback.PlayerConnection
 import com.nanzbeatles.nanas.playback.queues.YouTubeQueue
 import com.nanzbeatles.nanas.utils.dataStore
+import com.nanzbeatles.nanas.utils.get
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1262,11 +1264,18 @@ class ListenTogetherManager @Inject constructor(
     }
 
     /**
-     * Create a new LAN listening room
+     * Create a new listening room (Online Global Relay via Cloudflare DO, or Local Wi-Fi LAN).
      */
-    fun createRoom(username: String) {
-        Timber.tag(TAG).d("Creating LAN room with username: $username")
+    fun createRoom(username: String, onlineOverride: Boolean? = null) {
+        val configuredUrl = context.dataStore.get(ListenTogetherServerUrlKey, ListenTogetherServers.defaultServerUrl)
+        val useOnline = onlineOverride ?: ListenTogetherServers.isOnlineUrl(configuredUrl)
         stopLanServer()
+        if (useOnline) {
+            Timber.tag(TAG).d("Creating Online Listen Together room with username: $username")
+            client.createRoom(username, ListenTogetherServers.onlineServerUrl)
+            return
+        }
+        Timber.tag(TAG).d("Creating LAN room with username: $username")
         try {
             val server = LanListenTogetherServer(LanListenTogetherServer.DEFAULT_PORT)
             server.start()
@@ -1275,13 +1284,24 @@ class ListenTogetherManager @Inject constructor(
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed to start local LAN WebSocket server")
         }
-        client.createRoom(username, "ws://127.0.0.1:${LanListenTogetherServer.DEFAULT_PORT}")
+        client.createRoom(username, ListenTogetherServers.LAN_SERVER_URL)
     }
 
     /**
-     * Join an existing LAN room
+     * Join an existing listening room (Online room code via Cloudflare DO, or LAN host IP/code).
      */
-    fun joinRoom(roomCode: String, username: String, hostAddress: String? = null) {
+    fun joinRoom(roomCode: String, username: String, hostAddress: String? = null, onlineOverride: Boolean? = null) {
+        val configuredUrl = context.dataStore.get(ListenTogetherServerUrlKey, ListenTogetherServers.defaultServerUrl)
+        val useOnline = if (hostAddress != null && !ListenTogetherServers.isOnlineUrl(hostAddress)) {
+            false
+        } else {
+            onlineOverride ?: ListenTogetherServers.isOnlineUrl(configuredUrl)
+        }
+        if (useOnline) {
+            Timber.tag(TAG).d("Joining Online room $roomCode as $username")
+            client.joinRoom(roomCode.trim().uppercase(), username, ListenTogetherServers.onlineServerUrl)
+            return
+        }
         Timber.tag(TAG).d("Joining LAN room $roomCode as $username at host: $hostAddress")
         val targetUrl = formatLanServerUrl(hostAddress ?: roomCode)
         client.joinRoom(roomCode, username, targetUrl)

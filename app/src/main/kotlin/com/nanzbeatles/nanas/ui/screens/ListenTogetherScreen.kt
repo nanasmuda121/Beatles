@@ -89,6 +89,7 @@ import com.nanzbeatles.nanas.LocalListenTogetherManager
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.constants.AppBarHeight
+import com.nanzbeatles.nanas.constants.ListenTogetherServerUrlKey
 import com.nanzbeatles.nanas.constants.ListenTogetherUsernameKey
 import com.nanzbeatles.nanas.db.entities.PlaylistEntity
 import com.nanzbeatles.nanas.db.entities.PlaylistSongMap
@@ -96,6 +97,7 @@ import com.nanzbeatles.nanas.db.entities.SongEntity
 import com.nanzbeatles.nanas.listentogether.ConnectionState
 import com.nanzbeatles.nanas.listentogether.JoinRequestPayload
 import com.nanzbeatles.nanas.listentogether.ListenTogetherEvent
+import com.nanzbeatles.nanas.listentogether.ListenTogetherServers
 import com.nanzbeatles.nanas.listentogether.RoomRole
 import com.nanzbeatles.nanas.listentogether.SuggestionReceivedPayload
 import com.nanzbeatles.nanas.listentogether.TrackInfo
@@ -129,6 +131,8 @@ fun ListenTogetherScreen(
     val discoveredLanRooms by listenTogetherManager.discoveredLanRooms.collectAsState()
 
     var savedUsername by rememberPreference(ListenTogetherUsernameKey, "")
+    var serverUrl by rememberPreference(ListenTogetherServerUrlKey, ListenTogetherServers.defaultServerUrl)
+    val isOnlineMode = remember(serverUrl) { ListenTogetherServers.isOnlineUrl(serverUrl) }
     var roomCodeInput by rememberSaveable { mutableStateOf("") }
     var usernameInput by rememberSaveable { mutableStateOf(savedUsername) }
 
@@ -180,9 +184,11 @@ fun ListenTogetherScreen(
     val isInRoom = listenTogetherManager.isInRoom
     val isHost = roomState?.hostId == userId
 
-    androidx.compose.runtime.DisposableEffect(listenTogetherManager, isInRoom) {
-        if (!isInRoom) {
+    androidx.compose.runtime.DisposableEffect(listenTogetherManager, isInRoom, isOnlineMode) {
+        if (!isInRoom && !isOnlineMode) {
             listenTogetherManager.startLanDiscovery()
+        } else {
+            listenTogetherManager.stopLanDiscovery()
         }
         onDispose {
             listenTogetherManager.stopLanDiscovery()
@@ -262,18 +268,75 @@ fun ListenTogetherScreen(
             HeaderSection()
         }
 
+        // Online Global vs LAN Mode Switch
+        if (!isInRoom) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val onlineBg = if (isOnlineMode) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent
+                    val onlineFg = if (isOnlineMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    val lanBg = if (!isOnlineMode) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent
+                    val lanFg = if (!isOnlineMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(onlineBg)
+                            .clickable {
+                                serverUrl = ListenTogetherServers.onlineServerUrl
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Online (Global)", "Online (Global)"),
+                            color = onlineFg,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(lanBg)
+                            .clickable {
+                                serverUrl = ListenTogetherServers.LAN_SERVER_URL
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("LAN (Local Wi-Fi)", "LAN (Wi-Fi Lokal)"),
+                            color = lanFg,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
+
         // Connection status card
         item {
             ConnectionStatusCard(
                 connectionState = connectionState,
                 isInRoom = isInRoom,
+                isOnlineMode = isOnlineMode,
                 onConnect = { listenTogetherManager.connect() },
                 onDisconnect = { listenTogetherManager.disconnect() },
                 onReconnect = { listenTogetherManager.forceReconnect() }
             )
         }
 
-        if (!isInRoom && discoveredLanRooms.isNotEmpty()) {
+        if (!isInRoom && !isOnlineMode && discoveredLanRooms.isNotEmpty()) {
             item {
                 DiscoveredRoomsCard(
                     rooms = discoveredLanRooms,
@@ -442,7 +505,7 @@ fun ListenTogetherScreen(
                             isCreatingRoom = true
                             isJoiningRoom = false
                             joinErrorMessage = null
-                            listenTogetherManager.createRoom(finalUsername)
+                            listenTogetherManager.createRoom(finalUsername, onlineOverride = isOnlineMode)
                         } else {
                             Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
                         }
@@ -460,7 +523,7 @@ fun ListenTogetherScreen(
                             isJoiningRoom = true
                             isCreatingRoom = false
                             joinErrorMessage = null
-                            listenTogetherManager.joinRoom(roomCodeInput, finalUsername)
+                            listenTogetherManager.joinRoom(roomCodeInput, finalUsername, onlineOverride = isOnlineMode)
                         } else {
                             Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
                         }
@@ -559,6 +622,7 @@ private fun HeaderSection() {
 private fun ConnectionStatusCard(
     connectionState: ConnectionState,
     isInRoom: Boolean = false,
+    isOnlineMode: Boolean = true,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onReconnect: () -> Unit
@@ -609,11 +673,13 @@ private fun ConnectionStatusCard(
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = when {
+                        isInRoom && isOnlineMode -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active in Online Room (Global)", "Aktif di Ruang Online (Global)")
                         isInRoom -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Active in Music Room (LAN)", "Aktif di Ruang Musik (LAN)")
                         connectionState == ConnectionState.CONNECTED -> stringResource(R.string.listen_together_connected)
                         connectionState == ConnectionState.CONNECTING -> stringResource(R.string.listen_together_connecting)
                         connectionState == ConnectionState.RECONNECTING -> stringResource(R.string.listen_together_reconnecting)
                         connectionState == ConnectionState.ERROR -> stringResource(R.string.listen_together_error)
+                        isOnlineMode -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Ready on Beatles Online Server", "Siap di Server Online Beatles")
                         else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Ready on Local Network (Wi-Fi / Hotspot)", "Siap di Jaringan Lokal (Wi-Fi / Hotspot)")
                     },
                     style = MaterialTheme.typography.titleMedium,

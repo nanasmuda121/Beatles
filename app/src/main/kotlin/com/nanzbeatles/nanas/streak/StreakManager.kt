@@ -8,6 +8,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.edit
+import com.nanzbeatles.nanas.BuildConfig
+import com.nanzbeatles.nanas.cloud.BeatlesCloudBridge
 import com.nanzbeatles.nanas.constants.StreakCountKey
 import com.nanzbeatles.nanas.constants.StreakFreezeResetKey
 import com.nanzbeatles.nanas.constants.StreakHistoryEpochDaysKey
@@ -16,6 +18,7 @@ import com.nanzbeatles.nanas.constants.StreakLastListenEpochDayKey
 import com.nanzbeatles.nanas.constants.StreakLongestKey
 import com.nanzbeatles.nanas.extensions.tryOrNull
 import com.nanzbeatles.nanas.extensions.zipInputStream
+import com.nanzbeatles.nanas.utils.SecurityGuard
 import com.nanzbeatles.nanas.utils.dataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -352,9 +355,9 @@ object StreakManager {
                 runCatching { if (file.exists()) file.delete() }
             }
         } else if (count == 0 && lastDay == -1L && file.exists()) {
-            // If DataStore has no streak yet, check if streak_data.json exists (e.g. from file restore)
+            // If DataStore has no streak yet, check if streak_data.json exists (only if cryptographically sealed)
             runCatching {
-                val parsed = parseJson(file.readText())
+                val parsed = parseJson(file.readText(), appContext, requireSeal = !BuildConfig.DEBUG)
                 if (parsed != null && !(parsed.currentStreak == 32 && parsed.longestStreak == 47)) {
                     count = parsed.currentStreak
                     lastDay = parsed.lastListenEpochDay
@@ -427,6 +430,7 @@ object StreakManager {
 
             val today = LocalDate.now().toEpochDay()
             if (loaded.lastListenEpochDay == today && loaded.currentStreak > 0) {
+                BeatlesCloudBridge.onCheckinNeeded?.invoke()
                 return@launch
             }
 
@@ -451,19 +455,71 @@ object StreakManager {
             )
             _state.value = updated
             persistState(appContext, updated)
+            BeatlesCloudBridge.onCheckinNeeded?.invoke()
             Timber.tag("StreakManager").i("Music streak updated: day=$newStreak (flame=${updated.activeFlame.title})")
         }
     }
 
     /**
-     * Allows the user to customize their streak level/day count specifically to see the
-     * level-up and color-evolution animations across the fixed StreakTiers.
+     * Allows the user to customize their streak level/day count in DEBUG builds only.
+     * Locked out in release builds to prevent client-side streak tampering.
      */
     fun setCustomStreakCount(
         context: Context,
         days: Int,
         longestDays: Int? = null,
         markListenedToday: Boolean = true,
+    ) {
+        if (!BuildConfig.DEBUG) return
+        applyStreakCountInternal(context, days, longestDays, markListenedToday)
+    }
+
+    internal fun resetToZeroInternal(context: Context) {
+        if (BeatlesCloudBridge.isCloudLoggedIn && !BuildConfig.DEBUG) return
+        applyStreakCountInternal(context, days = 0, longestDays = 0, markListenedToday = false)
+    }
+
+    fun applyServerAuthoritativeState(
+        context: Context,
+        currentStreak: Int,
+        bestStreak: Int,
+        checkedInToday: Boolean,
+    ) {
+        val appContext = context.applicationContext
+        scope.launch {
+            val loaded = if (!initialized.get()) {
+                initialized.set(true)
+                loadAndEvaluate(appContext)
+            } else {
+                _state.value
+            }
+            val today = LocalDate.now().toEpochDay()
+            val safeCurrent = currentStreak.coerceAtLeast(0)
+            val safeBest = maxOf(bestStreak.coerceAtLeast(0), safeCurrent)
+            val lastDay = when {
+                safeCurrent == 0 -> -1L
+                checkedInToday -> today
+                loaded.lastListenEpochDay == today -> today
+                else -> today - 1L
+            }
+            val updated = loaded.copy(
+                previousStreak = loaded.currentStreak,
+                currentStreak = safeCurrent,
+                longestStreak = safeBest,
+                lastListenEpochDay = lastDay,
+                historyEpochDays = if (checkedInToday && safeCurrent > 0) (loaded.historyEpochDays + today).toSortedSet() else loaded.historyEpochDays,
+                todayEpochDay = today,
+            )
+            _state.value = updated
+            persistState(appContext, updated)
+        }
+    }
+
+    private fun applyStreakCountInternal(
+        context: Context,
+        days: Int,
+        longestDays: Int?,
+        markListenedToday: Boolean,
     ) {
         val appContext = context.applicationContext
         scope.launch {
@@ -535,14 +591,17 @@ object StreakManager {
         }
         runCatching {
             val file = File(context.filesDir, STREAK_FILENAME)
-            file.writeText(toJsonString(state))
+            file.writeText(toJsonString(state, context))
         }
     }
+
+    fun exportSealedJsonSync(context: Context, state: StreakState): String =
+        toJsonString(state, context)
 
     fun writeBackupFileSync(context: Context): File {
         val file = File(context.filesDir, STREAK_FILENAME)
         runCatching {
-            file.writeText(toJsonString(_state.value))
+            file.writeText(toJsonString(_state.value, context))
         }
         return file
     }
@@ -552,7 +611,8 @@ object StreakManager {
         rawJson: String,
         ignoreElapsedReset: Boolean = false,
     ): Boolean {
-        val parsed = parseJson(rawJson) ?: return false
+        if (BeatlesCloudBridge.isCloudLoggedIn && !BuildConfig.DEBUG) return false
+        val parsed = parseJson(rawJson, context, requireSeal = !BuildConfig.DEBUG) ?: return false
         val today = LocalDate.now().toEpochDay()
         val effectiveStreak = if (
             !ignoreElapsedReset &&
@@ -575,7 +635,7 @@ object StreakManager {
         )
         _state.value = restored
         runCatching {
-            File(context.filesDir, STREAK_FILENAME).writeText(toJsonString(restored))
+            File(context.filesDir, STREAK_FILENAME).writeText(toJsonString(restored, context))
         }
         scope.launch {
             persistState(context.applicationContext, restored)
@@ -586,7 +646,7 @@ object StreakManager {
     suspend fun exportStreakToUri(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val current = evaluateMidnightReset(context)
-            val json = toJsonString(current)
+            val json = toJsonString(current, context)
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
                 out.flush()
@@ -625,7 +685,10 @@ object StreakManager {
         }
     }
 
-    private fun toJsonString(state: StreakState): String {
+    private fun sealPayload(state: StreakState): String =
+        "S:${state.currentStreak}:${state.lastListenEpochDay}:${state.longestStreak}:${state.freezeReset}"
+
+    private fun toJsonString(state: StreakState, context: Context? = null): String {
         val obj = JSONObject().apply {
             put("version", 2)
             put("currentStreak", state.currentStreak)
@@ -634,15 +697,30 @@ object StreakManager {
             put("historyEpochDays", JSONArray(state.historyEpochDays.sorted()))
             put("freezeReset", state.freezeReset)
             put("updatedAt", System.currentTimeMillis())
+            if (context != null) {
+                put("_seal", SecurityGuard.signLocalState(context, sealPayload(state)))
+            }
         }
         return obj.toString(2)
     }
 
-    private fun parseJson(raw: String): StreakState? = runCatching {
+    private fun parseJson(
+        raw: String,
+        context: Context? = null,
+        requireSeal: Boolean = false,
+    ): StreakState? = runCatching {
         val obj = JSONObject(raw)
         val count = obj.optInt("currentStreak", 0).coerceAtLeast(0)
         val lastDay = obj.optLong("lastListenEpochDay", -1L)
         val longest = obj.optInt("longestStreak", count).coerceAtLeast(count)
+        val freeze = obj.optBoolean("freezeReset", false)
+        if (requireSeal && context != null) {
+            val mac = obj.optString("_seal", "")
+            val canonical = "S:$count:$lastDay:$longest:$freeze"
+            if (!SecurityGuard.verifyLocalState(context, canonical, mac)) {
+                return@runCatching null
+            }
+        }
         val historySet = mutableSetOf<Long>()
         val arr = obj.optJSONArray("historyEpochDays")
         if (arr != null) {
@@ -658,7 +736,7 @@ object StreakManager {
             longestStreak = longest,
             historyEpochDays = historySet,
             todayEpochDay = LocalDate.now().toEpochDay(),
-            freezeReset = obj.optBoolean("freezeReset", false),
+            freezeReset = freeze,
         )
     }.getOrNull()
 

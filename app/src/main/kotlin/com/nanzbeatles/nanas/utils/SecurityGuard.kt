@@ -19,6 +19,8 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.ZipFile
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import kotlin.system.exitProcess
 
 /**
@@ -33,6 +35,56 @@ import kotlin.system.exitProcess
  * 5. Native stripped C++ verification inside libvibra_fp.so (zero plaintext strings).
  */
 object SecurityGuard {
+
+    val cloudBaseUrl: String
+        get() = decode(
+            intArrayOf(8, 63, 90, 129, 167, 133, 173, 74, 42, 118, 151, 173, 208, 226, 25, 99, 126, 154, 176, 219, 254, 65, 80, 124, 130, 237, 207, 237),
+            0x73,
+        )
+
+    val listenTogetherOnlineUrl: String
+        get() = decode(
+            intArrayOf(23, 56, 93, 203, 251, 144, 224, 0, 41, 103, 154, 188, 207, 169, 4, 44, 126, 129, 164, 143, 230, 6, 72, 59, 145, 167, 137, 255, 93, 24, 110, 146, 167, 206, 250, 57, 81, 109),
+            0x73,
+        )
+
+    @Volatile
+    private var cachedSealKey: ByteArray? = null
+
+    private fun resolveSealKey(context: Context): ByteArray {
+        cachedSealKey?.let { return it }
+        val appContext = context.applicationContext ?: context
+        val salt = decode(
+            intArrayOf(46, 42, 64, 139, 150, 218, 227, 17, 36, 118, 133, 250, 239, 226, 11, 33, 51, 141, 236, 130, 197, 1, 70, 124, 181, 172, 194),
+            0x73,
+        )
+        val certDigest = runCatching {
+            val pmCerts = readCertDigestsViaPackageManager(appContext)
+            if (pmCerts.isNotEmpty()) pmCerts.first() else BuildConfig.SIGNING_CERT_SHA256
+        }.getOrDefault(BuildConfig.SIGNING_CERT_SHA256)
+        val material = "$salt:${appContext.packageName}:$certDigest".toByteArray(Charsets.UTF_8)
+        val key = MessageDigest.getInstance("SHA-256").digest(material)
+        cachedSealKey = key
+        return key
+    }
+
+    fun signLocalState(context: Context, payload: String): String = runCatching {
+        val alg = decode(intArrayOf(40, 38, 79, 146, 135, 247, 195, 87, 125, 37), 0x73)
+        val mac = Mac.getInstance(alg)
+        mac.init(SecretKeySpec(resolveSealKey(context), alg))
+        mac.doFinal(payload.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }.getOrDefault("")
+
+    fun verifyLocalState(context: Context, payload: String, expectedMacHex: String): Boolean {
+        if (expectedMacHex.isBlank()) return false
+        val actual = signLocalState(context, payload)
+        if (actual.length != expectedMacHex.length) return false
+        var diff = 0
+        for (i in actual.indices) {
+            diff = diff or (actual[i].code xor expectedMacHex[i].lowercaseChar().code)
+        }
+        return diff == 0
+    }
 
     private fun decode(data: IntArray, seed: Int): String {
         val bytes = ByteArray(data.size)

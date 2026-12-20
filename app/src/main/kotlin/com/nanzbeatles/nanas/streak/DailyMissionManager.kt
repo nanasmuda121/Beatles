@@ -10,6 +10,7 @@ package com.nanzbeatles.nanas.streak
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import com.nanzbeatles.nanas.cloud.BeatlesCloudBridge
 import com.nanzbeatles.nanas.constants.ProfileDailyMissionsJsonKey
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.utils.dataStore
@@ -1041,6 +1042,7 @@ object DailyMissionManager {
                 MusicJourneyManager.grantMissionXp(appContext, xpToGrant)
                 rewardEvents.forEach { ev ->
                     _missionCompletedEvent.tryEmit(ev)
+                    BeatlesCloudBridge.onMissionCompleted?.invoke(ev.missionId)
                 }
             }
         }
@@ -1067,6 +1069,7 @@ object DailyMissionManager {
     }
 
     fun restoreFromBackupJsonSync(context: Context, rawJson: String): Boolean {
+        if (BeatlesCloudBridge.isCloudLoggedIn && !com.nanzbeatles.nanas.BuildConfig.DEBUG) return false
         val parsed = DailyMissionEngine.parseJson(rawJson) ?: return false
         val appContext = context.applicationContext
         cachedAppContext = appContext

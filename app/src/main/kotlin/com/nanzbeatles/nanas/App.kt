@@ -73,6 +73,9 @@ class App : Application(), SingletonImageLoader.Factory {
     @Inject
     lateinit var database: MusicDatabase
 
+    @Inject
+    lateinit var beatlesCloudRepository: com.nanzbeatles.nanas.cloud.BeatlesCloudRepository
+
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(com.nanzbeatles.nanas.utils.AppLocaleManager.wrapContext(base))
     }

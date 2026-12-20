@@ -4,8 +4,8 @@
 
 package com.nanzbeatles.nanas.listentogether
 
+import com.nanzbeatles.nanas.utils.SecurityGuard
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 @Serializable
 data class ListenTogetherServer(
@@ -16,25 +16,34 @@ data class ListenTogetherServer(
 )
 
 object ListenTogetherServers {
-    private const val ServersJson = """
-        [
-          {
-            "name": "Beatles LAN (Wi-Fi Lokal)",
-            "url": "ws://127.0.0.1:8887",
-            "location": "Jaringan Lokal / Wi-Fi",
-            "operator": "Beatles Offline LAN"
-          }
-        ]
-    """
+    val onlineServerUrl: String
+        get() = SecurityGuard.listenTogetherOnlineUrl
 
-    private val json = Json { ignoreUnknownKeys = true }
+    const val LAN_SERVER_URL = "ws://127.0.0.1:8887"
 
-    val servers: List<ListenTogetherServer> by lazy {
-        json.decodeFromString(ServersJson)
-    }
+    val servers: List<ListenTogetherServer>
+        get() = listOf(
+            ListenTogetherServer(
+                name = "Beatles Online (Global)",
+                url = onlineServerUrl,
+                location = "Cloudflare Global Edge",
+                operator = "Beatles Cloud",
+            ),
+            ListenTogetherServer(
+                name = "Beatles LAN (Wi-Fi Lokal)",
+                url = LAN_SERVER_URL,
+                location = "Jaringan Lokal / Wi-Fi",
+                operator = "Beatles Offline LAN",
+            ),
+        )
 
     val defaultServerUrl: String
-        get() = servers.first().url
+        get() = onlineServerUrl
+
+    fun isOnlineUrl(url: String?): Boolean {
+        val clean = url?.trim().orEmpty()
+        return clean.startsWith("wss://", ignoreCase = true) || clean == onlineServerUrl
+    }
 
     fun findByUrl(url: String): ListenTogetherServer? = servers.firstOrNull { it.url == url }
 }

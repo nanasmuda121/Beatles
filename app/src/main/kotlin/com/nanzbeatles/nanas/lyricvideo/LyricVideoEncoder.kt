@@ -530,7 +530,7 @@ object LyricVideoEncoder {
      * Supports I420/YV12 (planar), NV12 (U-before-V semi-planar), NV21 (V-before-U semi-planar),
      * and arbitrary pixel/row strides with strict bounds checking.
      */
-    private fun copyArgbToImageYuvFast(
+    internal fun copyArgbToImageYuvFast(
         argb: IntArray,
         image: Image,
         width: Int,
@@ -685,7 +685,7 @@ object LyricVideoEncoder {
     /**
      * Converts ARGB pixels into a contiguous NV12 ByteArray for single bulk ByteBuffer.put().
      */
-    private fun fillNv12ByteArray(argb: IntArray, out: ByteArray, width: Int, height: Int) {
+    internal fun fillNv12ByteArray(argb: IntArray, out: ByteArray, width: Int, height: Int) {
         var yIndex = 0
         var uvIndex = width * height
         for (y in 0 until height) {

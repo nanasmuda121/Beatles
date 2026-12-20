@@ -7,13 +7,17 @@ package com.nanzbeatles.nanas.streak
 import android.content.Context
 import android.net.Uri
 import androidx.datastore.preferences.core.edit
+import com.nanzbeatles.nanas.BuildConfig
 import com.nanzbeatles.nanas.R
+import com.nanzbeatles.nanas.cloud.BeatlesCloudBridge
 import com.nanzbeatles.nanas.constants.ProfileJourneyJsonV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalBioV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalHandleV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalNameV2Key
+import com.nanzbeatles.nanas.constants.ProfileSealMigratedV1Key
 import com.nanzbeatles.nanas.extensions.tryOrNull
 import com.nanzbeatles.nanas.extensions.zipInputStream
+import com.nanzbeatles.nanas.utils.SecurityGuard
 import com.nanzbeatles.nanas.utils.dataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -431,12 +435,16 @@ object MusicJourneyManager {
 
     private suspend fun loadStateLocked(appContext: Context): MusicJourneyState {
         val prefs = appContext.dataStore.data.first()
+        val sealMigrated = prefs[ProfileSealMigratedV1Key] ?: false
+        val requireSeal = sealMigrated && !BuildConfig.DEBUG
         val rawJson = prefs[ProfileJourneyJsonV2Key]
         val file = File(appContext.filesDir, JOURNEY_FILENAME)
 
         val parsed = when {
-            !rawJson.isNullOrBlank() -> parseJson(rawJson)
-            file.exists() -> runCatching { parseJson(file.readText()) }.getOrNull()
+            !rawJson.isNullOrBlank() -> parseJson(rawJson, appContext, requireSeal = requireSeal)
+            file.exists() -> runCatching {
+                parseJson(file.readText(), appContext, requireSeal = !BuildConfig.DEBUG)
+            }.getOrNull()
             else -> null
         }
 
@@ -579,6 +587,8 @@ object MusicJourneyManager {
             }
             DailyMissionManager.syncActiveLevel(appContext, completedLevel)
             DailyMissionManager.onSongCompleted(appContext, songId, artist)
+            val addSeconds = (listenedMs / 1000L).coerceAtLeast(30L)
+            BeatlesCloudBridge.onTrackPlayed?.invoke(songId, addSeconds)
         }
     }
 
@@ -615,6 +625,7 @@ object MusicJourneyManager {
      * Updates both level and threshold XP, and optionally triggers celebratory animation.
      */
     fun setCustomLevel(context: Context, targetLevel: Int, triggerCelebration: Boolean = true) {
+        if (!BuildConfig.DEBUG) return
         val appContext = context.applicationContext
         scope.launch {
             val specLevel = stateMutex.withLock {
@@ -645,9 +656,10 @@ object MusicJourneyManager {
     }
 
     /**
-     * Increment level by 1 and immediately trigger the level-up celebratory animation.
+     * Increment level by 1 in DEBUG builds only.
      */
     fun levelUpOne(context: Context) {
+        if (!BuildConfig.DEBUG) return
         val current = _state.value.levelSpec.level
         if (current < 10) {
             setCustomLevel(context, current + 1, triggerCelebration = true)
@@ -657,9 +669,10 @@ object MusicJourneyManager {
     }
 
     /**
-     * Decrement level by 1 (no animation) so user can test leveling up again.
+     * Decrement level by 1 in DEBUG builds only.
      */
     fun levelDownOne(context: Context) {
+        if (!BuildConfig.DEBUG) return
         val current = _state.value.levelSpec.level
         if (current > 1) {
             setCustomLevel(context, current - 1, triggerCelebration = false)
@@ -674,6 +687,7 @@ object MusicJourneyManager {
         monthlyRecordHours: Int,
         xp: Int,
     ) {
+        if (!BuildConfig.DEBUG) return
         val appContext = context.applicationContext
         scope.launch {
             val targetLevel = stateMutex.withLock {
@@ -696,13 +710,58 @@ object MusicJourneyManager {
         }
     }
 
+    /**
+     * Applies authoritative server EXP, Level, and Streak returned by Beatles Cloud API.
+     */
+    fun applyServerAuthoritativeState(
+        context: Context,
+        totalExp: Int,
+        serverLevel: Int,
+        currentStreak: Int,
+        bestStreak: Int,
+        checkedInToday: Boolean,
+    ) {
+        val appContext = context.applicationContext
+        StreakManager.applyServerAuthoritativeState(
+            context = appContext,
+            currentStreak = currentStreak,
+            bestStreak = bestStreak,
+            checkedInToday = checkedInToday,
+        )
+        scope.launch {
+            val resolvedLevel = stateMutex.withLock {
+                if (initialized.compareAndSet(false, true)) {
+                    loadStateLocked(appContext)
+                }
+                val current = _state.value
+                val safeXp = totalExp.coerceAtLeast(0)
+                val safeLevel = serverLevel.coerceIn(1, 10)
+                val prevLevel = current.levelSpec.level
+                val updated = current.copy(
+                    xp = safeXp,
+                    level = safeLevel,
+                    currentStreak = currentStreak.coerceAtLeast(0),
+                    longestStreak = maxOf(bestStreak.coerceAtLeast(0), currentStreak.coerceAtLeast(0)),
+                )
+                if (safeLevel > prevLevel) {
+                    _levelUpEvent.tryEmit(prevLevel to safeLevel)
+                }
+                _state.value = updated
+                persistState(appContext, updated)
+                safeLevel
+            }
+            DailyMissionManager.syncActiveLevel(appContext, resolvedLevel)
+        }
+    }
+
     fun resetAllToZero(context: Context) {
+        if (BeatlesCloudBridge.isCloudLoggedIn && !BuildConfig.DEBUG) return
         val appContext = context.applicationContext
         scope.launch {
             stateMutex.withLock {
                 val zeroState = MusicJourneyState()
                 _state.value = zeroState
-                StreakManager.setCustomStreakCount(appContext, days = 0, longestDays = 0)
+                StreakManager.resetToZeroInternal(appContext)
                 persistState(appContext, zeroState)
             }
             DailyMissionManager.resetAll(appContext, activeLevel = 1)
@@ -710,9 +769,10 @@ object MusicJourneyManager {
     }
 
     private suspend fun persistState(context: Context, state: MusicJourneyState) {
-        val json = toJsonString(state)
+        val json = toJsonString(state, context)
         runCatching {
             context.dataStore.edit { prefs ->
+                prefs[ProfileSealMigratedV1Key] = true
                 prefs[ProfileJourneyJsonV2Key] = json
             }
         }
@@ -724,16 +784,17 @@ object MusicJourneyManager {
     fun writeBackupFileSync(context: Context): File {
         val file = File(context.filesDir, JOURNEY_FILENAME)
         runCatching {
-            file.writeText(toJsonString(_state.value))
+            file.writeText(toJsonString(_state.value, context))
         }
         return file
     }
 
     fun restoreFromBackupJsonSync(context: Context, rawJson: String): Boolean {
-        val parsed = parseJson(rawJson) ?: return false
+        if (BeatlesCloudBridge.isCloudLoggedIn && !BuildConfig.DEBUG) return false
+        val parsed = parseJson(rawJson, context, requireSeal = !BuildConfig.DEBUG) ?: return false
         _state.value = parsed
         runCatching {
-            File(context.filesDir, JOURNEY_FILENAME).writeText(toJsonString(parsed))
+            File(context.filesDir, JOURNEY_FILENAME).writeText(toJsonString(parsed, context))
         }
         scope.launch {
             persistState(context.applicationContext, parsed)
@@ -753,15 +814,8 @@ object MusicJourneyManager {
                 currentStreak = streakState.currentStreak,
                 longestStreak = maxOf(streakState.longestStreak, _state.value.longestStreak),
             )
-            val journeyJsonObj = JSONObject(toJsonString(journeyState))
-            val streakJsonObj = JSONObject().apply {
-                put("version", 2)
-                put("currentStreak", streakState.currentStreak)
-                put("lastListenEpochDay", streakState.lastListenEpochDay)
-                put("longestStreak", streakState.longestStreak)
-                put("historyEpochDays", JSONArray(streakState.historyEpochDays.sorted()))
-                put("freezeReset", streakState.freezeReset)
-            }
+            val journeyJsonObj = JSONObject(toJsonString(journeyState, appContext))
+            val streakJsonObj = JSONObject(StreakManager.exportSealedJsonSync(appContext, streakState))
             val profileJsonObj = JSONObject().apply {
                 put("name", prefs[ProfileLocalNameV2Key] ?: "User")
                 put("handle", prefs[ProfileLocalHandleV2Key] ?: "@user")
@@ -849,13 +903,6 @@ object MusicJourneyManager {
                 // Case B: Direct MusicJourneyState JSON
                 if (!restoredAny && obj.has("totalListeningSeconds")) {
                     restoredAny = restoreFromBackupJsonSync(appContext, rawText)
-                    if (obj.has("currentStreak")) {
-                        StreakManager.setCustomStreakCount(
-                            appContext,
-                            days = obj.optInt("currentStreak", 0),
-                            longestDays = obj.optInt("longestStreak", 0)
-                        )
-                    }
                 }
 
                 // Case C: Direct StreakState JSON
@@ -906,7 +953,16 @@ object MusicJourneyManager {
         }
     }
 
-    fun toJsonString(state: MusicJourneyState): String {
+    private fun journeySealCanonical(
+        xp: Int,
+        level: Int,
+        totalSec: Long,
+        totalSongs: Int,
+        curStreak: Int,
+        longStreak: Int,
+    ): String = "J:$xp:$level:$totalSec:$totalSongs:$curStreak:$longStreak"
+
+    fun toJsonString(state: MusicJourneyState, context: Context? = null): String {
         val songsObj = JSONObject()
         state.topSongs.forEach { item ->
             songsObj.put(
@@ -956,11 +1012,31 @@ object MusicJourneyManager {
             put("monthlyHistory", monthlyArr)
             put("dailyHistory", dailyArr)
             put("weekdaySeconds", weekdayArr)
+            if (context != null) {
+                put(
+                    "_seal",
+                    SecurityGuard.signLocalState(
+                        context,
+                        journeySealCanonical(
+                            xp = state.xp,
+                            level = state.level,
+                            totalSec = state.totalListeningSeconds,
+                            totalSongs = state.totalSongsPlayed,
+                            curStreak = state.currentStreak,
+                            longStreak = state.longestStreak,
+                        )
+                    )
+                )
+            }
         }
         return root.toString(2)
     }
 
-    private fun parseJson(raw: String): MusicJourneyState? = runCatching {
+    private fun parseJson(
+        raw: String,
+        context: Context? = null,
+        requireSeal: Boolean = false,
+    ): MusicJourneyState? = runCatching {
         val obj = JSONObject(raw)
         val totalSec = obj.optLong("totalListeningSeconds", 0L).coerceAtLeast(0L)
         val totalSongs = obj.optInt("totalSongsPlayed", 0).coerceAtLeast(0)
@@ -970,6 +1046,16 @@ object MusicJourneyManager {
         val monthlyRec = obj.optLong("monthlyRecordSeconds", 0L).coerceAtLeast(0L)
         val xp = obj.optInt("xp", 0).coerceAtLeast(0)
         val level = resolveLevelSpec(xp, null).level
+        if (requireSeal && context != null) {
+            val mac = obj.optString("_seal", "")
+            val storedLevel = obj.optInt("level", level)
+            val canonicalCur = journeySealCanonical(xp, storedLevel, totalSec, totalSongs, curStreak, longStreak)
+            val canonicalResolved = journeySealCanonical(xp, level, totalSec, totalSongs, curStreak, longStreak)
+            if (!SecurityGuard.verifyLocalState(context, canonicalCur, mac)
+                && !SecurityGuard.verifyLocalState(context, canonicalResolved, mac)) {
+                return@runCatching null
+            }
+        }
 
         val parsedSongs = mutableListOf<TopSongStatItem>()
         val songsObj = obj.optJSONObject("songs")

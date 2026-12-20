@@ -333,6 +333,7 @@ private fun rememberProfilePalette(): ProfileThemePalette {
 fun ProfileScreen(
     navController: NavController,
     homeViewModel: HomeViewModel = hiltViewModel(),
+    cloudViewModel: com.nanzbeatles.nanas.cloud.BeatlesCloudViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -340,6 +341,7 @@ fun ProfileScreen(
     val database = LocalDatabase.current
     val palette = rememberProfilePalette()
     val activeLangTag = com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag
+    val cloudSession by cloudViewModel.repo.sessionState.collectAsState()
 
     LaunchedEffect(Unit) {
         StreakManager.ensureInitialized(context)
@@ -444,25 +446,48 @@ fun ProfileScreen(
         localAvatarUri.ifBlank { resolvedAccountAvatarUrl }
     }
 
-    // Direct Banner Picker (supports both Photo and Video)
+    // Direct Banner Picker (auto-compresses WebP <= 1.4MB / Video <= 8s & <= 5MB + syncs Cloud)
     val bannerMediaPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             coroutineScope.launch {
-                val saved = copyPickedMediaToInternalFile(context, uri, "profile_banner_media")
-                if (saved != null) {
-                    localBannerUri = saved.first
-                    localBannerIsVideo = saved.second
-                    Toast.makeText(
-                        context,
-                        if (saved.second) com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Video banner applied!", "Banner video berhasil dipasang!")
-                        else com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Photo banner applied!", "Banner foto berhasil dipasang!"),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                val isVid = context.contentResolver.getType(uri)?.startsWith("video/") == true
+                val compressed = if (isVid) {
+                    com.nanzbeatles.nanas.cloud.CloudMediaCompressor.compressBannerVideoToMp4(context, uri)
                 } else {
-                    localBannerUri = uri.toString()
-                    localBannerIsVideo = context.contentResolver.getType(uri)?.startsWith("video/") == true
+                    com.nanzbeatles.nanas.cloud.CloudMediaCompressor.compressBannerImageToWebp(context, uri)
+                }
+                if (compressed != null) {
+                    localBannerUri = "${android.net.Uri.fromFile(compressed.file)}?t=${System.currentTimeMillis()}"
+                    localBannerIsVideo = compressed.isVideo
+                    if (cloudSession.isLoggedIn) {
+                        val kind = if (compressed.isVideo) "banner_video" else "banner_image"
+                        when (val up = cloudViewModel.repo.uploadCompressedMedia(kind, compressed)) {
+                            is com.nanzbeatles.nanas.cloud.CloudApiResult.Success -> Toast.makeText(
+                                context,
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Compressed & synced banner to Cloud!", "Banner dikompresi & disinkronkan ke Cloud!"),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            is com.nanzbeatles.nanas.cloud.CloudApiResult.Error -> Toast.makeText(context, up.message, Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        Toast.makeText(
+                            context,
+                            if (compressed.isVideo) com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Compressed video banner applied!", "Banner video terkompresi dipasang!")
+                            else com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Photo banner applied!", "Banner foto berhasil dipasang!"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                } else {
+                    val saved = copyPickedMediaToInternalFile(context, uri, "profile_banner_media")
+                    if (saved != null) {
+                        localBannerUri = saved.first
+                        localBannerIsVideo = saved.second
+                    } else {
+                        localBannerUri = uri.toString()
+                        localBannerIsVideo = isVid
+                    }
                 }
             }
         }
@@ -713,6 +738,114 @@ fun ProfileScreen(
                                 tint = palette.textPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
+                        }
+                    }
+                }
+            }
+
+            // =========================================================================
+            // 1B. BEATLES CLOUD & COMMUNITY QUICK HUB
+            // =========================================================================
+            item(key = "profile_cloud_hub") {
+                val cUser = cloudSession.user
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(cardBgBrush, RoundedCornerShape(18.dp))
+                        .border(1.dp, cardBorderBrush, RoundedCornerShape(18.dp))
+                        .padding(14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { navController.navigate("cloud_account") },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (cUser != null) {
+                                        "Beatles Cloud • ${cUser.uidLabel} @${cUser.username}"
+                                    } else {
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Beatles Cloud (Offline / Local)", "Beatles Cloud (Masuk untuk Sync & Rank)")
+                                    },
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary,
+                                )
+                                if (cUser != null) {
+                                    com.nanzbeatles.nanas.ui.screens.community.CloudUserBadgesRow(
+                                        level = cUser.level,
+                                        levelBadgeUrl = cUser.levelBadgeUrl,
+                                        isVerified = cUser.isVerified,
+                                        verifiedBadgeUrl = cUser.verifiedBadgeUrl,
+                                        role = cUser.role,
+                                        roleBadgeUrl = cUser.roleBadgeUrl,
+                                        isEarlyUser = cUser.isEarlyUser,
+                                    )
+                                } else {
+                                    Text(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Sign in for server-locked EXP, leaderboard, YT vault & chat.",
+                                            "Login untuk simpan EXP/streak anti-reset, leaderboard, vault YT & chat."
+                                        ),
+                                        fontSize = 11.5.sp,
+                                        color = palette.textSecondary,
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = palette.primaryButtonBg,
+                            ) {
+                                Text(
+                                    text = if (cUser != null) "Kelola" else "Masuk",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.primaryButtonFg,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { navController.navigate("cloud_leaderboard") },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                border = BorderStroke(1.dp, palette.borderSubtle),
+                            ) {
+                                Text("Top Rank", fontSize = 10.5.sp, maxLines = 1, color = palette.textPrimary)
+                            }
+                            OutlinedButton(
+                                onClick = { navController.navigate("cloud_user_search") },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                border = BorderStroke(1.dp, palette.borderSubtle),
+                            ) {
+                                Text("Cari User", fontSize = 10.5.sp, maxLines = 1, color = palette.textPrimary)
+                            }
+                            OutlinedButton(
+                                onClick = { navController.navigate("cloud_chat") },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                border = BorderStroke(1.dp, palette.borderSubtle),
+                            ) {
+                                Text("Chat", fontSize = 10.5.sp, maxLines = 1, color = palette.textPrimary)
+                            }
+                            OutlinedButton(
+                                onClick = { navController.navigate("cloud_reports") },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                border = BorderStroke(1.dp, palette.borderSubtle),
+                            ) {
+                                Text("Lapor", fontSize = 10.5.sp, maxLines = 1, color = palette.textPrimary)
+                            }
                         }
                     }
                 }
@@ -1994,16 +2127,60 @@ fun ProfileScreen(
             isYtLoggedIn = isYtLoggedIn,
             ytAccountName = resolvedYtName,
             onSave = { newName, newHandle, newBio, newAvatar, newBannerUri, newBannerIsVid ->
-                localName = newName.trim().ifBlank { "User" }
+                val cleanName = newName.trim().ifBlank { "User" }
+                val cleanBio = newBio.trim().ifBlank { com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No bio yet", "Belum ada bio") }
+                val prevAvatar = localAvatarUri
+                val prevBanner = localBannerUri
+                localName = cleanName
                 localHandle = newHandle.trim().let {
                     if (it.isBlank()) "@user"
                     else if (it.startsWith("@")) it else "@$it"
                 }
-                localBio = newBio.trim().ifBlank { com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No bio yet", "Belum ada bio") }
+                localBio = cleanBio
                 localAvatarUri = newAvatar
                 localBannerUri = newBannerUri
                 localBannerIsVideo = newBannerIsVid
                 showEditProfileDialog = false
+                if (cloudSession.isLoggedIn) {
+                    coroutineScope.launch {
+                        cloudSession.user?.let { cu ->
+                            cloudViewModel.repo.updateProfile(
+                                displayName = cleanName,
+                                bio = cleanBio,
+                                showOnline = cu.showOnline,
+                                showHistory = cu.showHistory,
+                                showFavorites = cu.showFavorites,
+                            )
+                        }
+                        if (newAvatar != prevAvatar && newAvatar.contains("avatar_compressed.webp")) {
+                            val avFile = java.io.File(context.filesDir, "cloud_media/avatar_compressed.webp")
+                            if (avFile.exists()) {
+                                cloudViewModel.repo.uploadCompressedMedia(
+                                    "avatar",
+                                    com.nanzbeatles.nanas.cloud.CompressedMediaResult(avFile, "image/webp", false, 0.0),
+                                )
+                            }
+                        }
+                        if (newBannerUri != prevBanner && newBannerUri.contains("cloud_media")) {
+                            val bnFile = if (newBannerIsVid) {
+                                java.io.File(context.filesDir, "cloud_media/banner_video_compressed.mp4")
+                            } else {
+                                java.io.File(context.filesDir, "cloud_media/banner_compressed.webp")
+                            }
+                            if (bnFile.exists()) {
+                                cloudViewModel.repo.uploadCompressedMedia(
+                                    if (newBannerIsVid) "banner_video" else "banner_image",
+                                    com.nanzbeatles.nanas.cloud.CompressedMediaResult(
+                                        bnFile,
+                                        if (newBannerIsVid) "video/mp4" else "image/webp",
+                                        newBannerIsVid,
+                                        if (newBannerIsVid) 8.0 else 0.0,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
             },
             onSyncFromAccount = {
                 localName = "User"
@@ -2971,8 +3148,13 @@ private fun EditLocalProfileDialog(
     ) { uri ->
         if (uri != null) {
             coroutineScope.launch {
-                val saved = copyPickedMediaToInternalFile(context, uri, "profile_avatar_media")
-                avatarUri = saved?.first ?: uri.toString()
+                val compressed = com.nanzbeatles.nanas.cloud.CloudMediaCompressor.compressAvatarToWebp(context, uri)
+                if (compressed != null) {
+                    avatarUri = "${android.net.Uri.fromFile(compressed.file)}?t=${System.currentTimeMillis()}"
+                } else {
+                    val saved = copyPickedMediaToInternalFile(context, uri, "profile_avatar_media")
+                    avatarUri = saved?.first ?: uri.toString()
+                }
             }
         }
     }
@@ -2982,13 +3164,24 @@ private fun EditLocalProfileDialog(
     ) { uri ->
         if (uri != null) {
             coroutineScope.launch {
-                val saved = copyPickedMediaToInternalFile(context, uri, "profile_banner_media")
-                if (saved != null) {
-                    bannerUri = saved.first
-                    bannerIsVideo = saved.second
+                val isVid = context.contentResolver.getType(uri)?.startsWith("video/") == true
+                val compressed = if (isVid) {
+                    com.nanzbeatles.nanas.cloud.CloudMediaCompressor.compressBannerVideoToMp4(context, uri)
                 } else {
-                    bannerUri = uri.toString()
-                    bannerIsVideo = context.contentResolver.getType(uri)?.startsWith("video/") == true
+                    com.nanzbeatles.nanas.cloud.CloudMediaCompressor.compressBannerImageToWebp(context, uri)
+                }
+                if (compressed != null) {
+                    bannerUri = "${android.net.Uri.fromFile(compressed.file)}?t=${System.currentTimeMillis()}"
+                    bannerIsVideo = compressed.isVideo
+                } else {
+                    val saved = copyPickedMediaToInternalFile(context, uri, "profile_banner_media")
+                    if (saved != null) {
+                        bannerUri = saved.first
+                        bannerIsVideo = saved.second
+                    } else {
+                        bannerUri = uri.toString()
+                        bannerIsVideo = isVid
+                    }
                 }
             }
         }
@@ -4067,9 +4260,9 @@ private fun ListenerLevelsModalDialog(
                 ) {
                     Text(
                         text = if (showStatEditor) {
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Hide Stats Customization", "Sembunyikan Kustomisasi Statistik")
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Hide Stats Options", "Sembunyikan Opsi Statistik")
                         } else {
-                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Customize / Reset Stats (Start from 0)", "Kustomisasi / Reset Statistik (Mulai dari 0)")
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Stats Status & Reset", "Status & Reset Statistik")
                         },
                         color = palette.textSecondary,
                         fontSize = 12.sp
@@ -4086,73 +4279,71 @@ private fun ListenerLevelsModalDialog(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Preview Streak Flame Stages:", "Uji Coba Kondisi Api Streak:"),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary
-                        )
-                        val presets = listOf(
-                            0 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("0 Days (Off)", "0 Hari (Mati)"),
-                            5 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("5 Days (Yellow)", "5 Hari (Kuning)"),
-                            15 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("15 Days (Orange)", "15 Hari (Oranye)"),
-                            40 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("40 Days (Bright)", "40 Hari (Tebal)"),
-                            80 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("80 Days (Purple)", "80 Hari (Ungu)"),
-                            150 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("150 Days (Blue)", "150 Hari (Biru)"),
-                            250 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("250+ (Cosmic)", "250+ (Kosmik)")
-                        )
-                        presets.chunked(3).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                rowItems.forEach { (days, label) ->
-                                    OutlinedButton(
-                                        onClick = {
-                                            customStreakText = days.toString()
-                                            StreakManager.setCustomStreakCount(context, days = days)
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                                        border = BorderStroke(1.dp, palette.borderStrong)
-                                    ) {
-                                        Text(label, fontSize = 10.sp, color = palette.textPrimary, maxLines = 1)
+                        if (com.nanzbeatles.nanas.BuildConfig.DEBUG) {
+                            Text(
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Debug Stat Controls:", "Kontrol Debug Statistik:"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary
+                            )
+                            val presets = listOf(
+                                0 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("0 Days (Off)", "0 Hari (Mati)"),
+                                5 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("5 Days (Yellow)", "5 Hari (Kuning)"),
+                                15 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("15 Days (Orange)", "15 Hari (Oranye)"),
+                                40 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("40 Days (Bright)", "40 Hari (Tebal)"),
+                                80 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("80 Days (Purple)", "80 Hari (Ungu)"),
+                                150 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("150 Days (Blue)", "150 Hari (Biru)"),
+                                250 to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("250+ (Cosmic)", "250+ (Kosmik)")
+                            )
+                            presets.chunked(3).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    rowItems.forEach { (days, label) ->
+                                        OutlinedButton(
+                                            onClick = {
+                                                customStreakText = days.toString()
+                                                StreakManager.setCustomStreakCount(context, days = days)
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                            border = BorderStroke(1.dp, palette.borderStrong)
+                                        ) {
+                                            Text(label, fontSize = 10.sp, color = palette.textPrimary, maxLines = 1)
+                                        }
                                     }
                                 }
                             }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = customXpText,
-                                onValueChange = { customXpText = it },
-                                label = { Text("XP") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f),
-                                colors = statFieldColors
-                            )
-                            OutlinedTextField(
-                                value = customHoursText,
-                                onValueChange = { customHoursText = it },
-                                label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Total Hours", "Total Jam")) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f),
-                                colors = statFieldColors
-                            )
-                            OutlinedTextField(
-                                value = customSongsText,
-                                onValueChange = { customSongsText = it },
-                                label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Total Songs", "Total Lagu")) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f),
-                                colors = statFieldColors
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = customXpText,
+                                    onValueChange = { customXpText = it },
+                                    label = { Text("XP") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f),
+                                    colors = statFieldColors
+                                )
+                                OutlinedTextField(
+                                    value = customHoursText,
+                                    onValueChange = { customHoursText = it },
+                                    label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Total Hours", "Total Jam")) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f),
+                                    colors = statFieldColors
+                                )
+                                OutlinedTextField(
+                                    value = customSongsText,
+                                    onValueChange = { customSongsText = it },
+                                    label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Total Songs", "Total Lagu")) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f),
+                                    colors = statFieldColors
+                                )
+                            }
                             Button(
                                 onClick = {
                                     MusicJourneyManager.updateCustomStats(
@@ -4164,7 +4355,7 @@ private fun ListenerLevelsModalDialog(
                                         xp = customXpText.toIntOrNull() ?: journeyState.xp,
                                     )
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = palette.primaryButtonBg,
                                     contentColor = palette.primaryButtonFg
@@ -4172,14 +4363,26 @@ private fun ListenerLevelsModalDialog(
                             ) {
                                 Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Apply", "Terapkan"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
+                        }
+
+                        if (com.nanzbeatles.nanas.cloud.BeatlesCloudBridge.isCloudLoggedIn) {
+                            Text(
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Your EXP, Level, and Streak are synced with Beatles Cloud and protected against local edits.",
+                                    "EXP, Level, dan Streak tersinkronisasi aman di server Beatles Cloud dan dilindungi dari modifikasi lokal."
+                                ),
+                                fontSize = 12.sp,
+                                color = palette.textSecondary,
+                            )
+                        } else {
                             OutlinedButton(
                                 onClick = {
                                     MusicJourneyManager.resetAllToZero(context)
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                                 border = BorderStroke(1.dp, palette.borderStrong)
                             ) {
-                                Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Reset to 0", "Reset ke 0"), fontSize = 12.sp, color = palette.textPrimary)
+                                Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Reset Local Stats to 0", "Reset Statistik Lokal ke 0"), fontSize = 12.sp, color = palette.textPrimary)
                             }
                         }
                     }

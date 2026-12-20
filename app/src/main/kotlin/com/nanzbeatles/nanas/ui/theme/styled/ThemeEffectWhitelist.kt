@@ -109,6 +109,12 @@ object ThemeEffectWhitelist {
         Screens.GameSongQuiz.route,
         Screens.GameLyricScramble.route,
         Screens.GameMemoryMatch.route,
+        "cloud_account",
+        "cloud_leaderboard",
+        "cloud_user_search",
+        "cloud_user/{userId}",
+        "cloud_chat",
+        "cloud_reports",
     )
 
     /**

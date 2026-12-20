@@ -28,6 +28,12 @@ import com.nanzbeatles.nanas.ui.screens.artist.ArtistAlbumsScreen
 import com.nanzbeatles.nanas.ui.screens.artist.ArtistItemsScreen
 import com.nanzbeatles.nanas.ui.screens.artist.ArtistScreen
 import com.nanzbeatles.nanas.ui.screens.artist.ArtistSongsScreen
+import com.nanzbeatles.nanas.ui.screens.community.CloudAccountScreen
+import com.nanzbeatles.nanas.ui.screens.community.CloudGlobalChatScreen
+import com.nanzbeatles.nanas.ui.screens.community.CloudLeaderboardScreen
+import com.nanzbeatles.nanas.ui.screens.community.CloudPublicProfileScreen
+import com.nanzbeatles.nanas.ui.screens.community.CloudReportsScreen
+import com.nanzbeatles.nanas.ui.screens.community.CloudUserSearchScreen
 import com.nanzbeatles.nanas.ui.screens.equalizer.EqScreen
 import com.nanzbeatles.nanas.ui.screens.library.LibraryScreen
 import com.nanzbeatles.nanas.ui.screens.playlist.AutoPlaylistScreen
@@ -130,6 +136,34 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("listen_together") {
         ListenTogetherScreen(navController)
+    }
+
+    composable("cloud_account") {
+        CloudAccountScreen(navController)
+    }
+
+    composable("cloud_leaderboard") {
+        CloudLeaderboardScreen(navController)
+    }
+
+    composable("cloud_user_search") {
+        CloudUserSearchScreen(navController)
+    }
+
+    composable(
+        route = "cloud_user/{userId}",
+        arguments = listOf(navArgument("userId") { type = NavType.LongType }),
+    ) { backStackEntry ->
+        val uid = backStackEntry.arguments?.getLong("userId") ?: 0L
+        CloudPublicProfileScreen(userId = uid, navController = navController)
+    }
+
+    composable("cloud_chat") {
+        CloudGlobalChatScreen(navController)
+    }
+
+    composable("cloud_reports") {
+        CloudReportsScreen(navController)
     }
 
     composable("history") {
