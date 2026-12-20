@@ -86,6 +86,32 @@ object CloudMediaCompressor {
             }.getOrNull()
         }
 
+    suspend fun compressPlaylistCoverToWebp(context: Context, uri: Uri): CompressedMediaResult? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val decoded = decodeScaledBitmap(context, uri, maxSide = 720) ?: return@runCatching null
+                val square = cropCenterSquare(decoded, 720)
+                if (square !== decoded) decoded.recycle()
+                try {
+                    val bytes = encodeWebpUnderLimit(square, 850 * 1024)
+                    val outDir = File(context.filesDir, "cloud_media").apply { mkdirs() }
+                    val outFile = File(outDir, "playlist_cover_${System.currentTimeMillis()}.webp")
+                    FileOutputStream(outFile).use { it.write(bytes) }
+                    pruneOldFiles(outDir, "playlist_cover_", outFile)
+                    CompressedMediaResult(
+                        file = outFile,
+                        mimeType = "image/webp",
+                        isVideo = false,
+                        durationSec = 0.0,
+                    )
+                } finally {
+                    square.recycle()
+                }
+            }.onFailure {
+                Timber.tag(TAG).e(it, "Playlist cover WebP compression failed")
+            }.getOrNull()
+        }
+
     suspend fun compressBannerImageToWebp(context: Context, uri: Uri): CompressedMediaResult? =
         withContext(Dispatchers.IO) {
             runCatching {

@@ -661,10 +661,145 @@ class BeatlesCloudRepository @Inject constructor(
         }
     }
 
+    suspend fun uploadImageViaWorker(kind: String, compressed: CompressedMediaResult): CloudApiResult<JSONObject> =
+        withContext(Dispatchers.IO) {
+            val tok = tokenCache ?: return@withContext CloudApiResult.Error("Login Beatles Cloud untuk sinkronisasi media")
+            runCatching {
+                val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("kind", kind)
+                    .addFormDataPart(
+                        "file",
+                        compressed.file.name,
+                        compressed.file.asRequestBody(compressed.mimeType.toMediaType()),
+                    )
+                    .build()
+                val req = Request.Builder()
+                    .url("$baseUrl/v1/media/upload-image")
+                    .header("Authorization", "Bearer $tok")
+                    .post(multipart)
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    val obj = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+                    if (!resp.isSuccessful || !obj.optBoolean("ok", resp.isSuccessful)) {
+                        val err = obj.optString("error", "").ifBlank { "Upload gambar gagal (${resp.code})" }
+                        return@withContext CloudApiResult.Error(err, resp.code)
+                    }
+                    CloudApiResult.Success(obj)
+                }
+            }.getOrElse { e ->
+                CloudApiResult.Error("Koneksi upload gambar gagal: ${e.localizedMessage ?: "offline"}")
+            }
+        }
+
+    suspend fun uploadPlaylistCover(localPlaylistId: String, uri: android.net.Uri): CloudApiResult<String> {
+        val tok = tokenCache ?: return CloudApiResult.Error("Belum login Beatles Cloud")
+        val comp = CloudMediaCompressor.compressPlaylistCoverToWebp(context, uri)
+            ?: return CloudApiResult.Error("Gagal mengompres foto sampul playlist")
+        // Route image via Worker proxy first; fallback to direct signed upload if proxy returns 503
+        val imgRes = uploadImageViaWorker("playlist_cover", comp)
+        if (imgRes is CloudApiResult.Success) {
+            val url = imgRes.data.optString("url", "")
+            if (url.startsWith("https://")) {
+                scheduleAutoLibraryPush()
+                return CloudApiResult.Success(url)
+            }
+        } else if (imgRes is CloudApiResult.Error && imgRes.code != 503) {
+            return imgRes
+        }
+        return when (val r = uploadMediaDirectUrl("playlist_cover", comp, tok)) {
+            is CloudApiResult.Success -> {
+                scheduleAutoLibraryPush()
+                r
+            }
+            is CloudApiResult.Error -> r
+        }
+    }
+
+    private suspend fun uploadMediaDirectUrl(
+        kind: String,
+        compressed: CompressedMediaResult,
+        tok: String,
+    ): CloudApiResult<String> {
+        val signReq = JSONObject().apply {
+            put("kind", kind)
+            put("mimeType", compressed.mimeType)
+            put("bytes", compressed.file.length())
+            if (compressed.isVideo) put("durationSec", compressed.durationSec)
+        }
+        val signRes = when (val r = requestJson("POST", "/v1/media/sign", signReq, tok)) {
+            is CloudApiResult.Success -> r.data
+            is CloudApiResult.Error -> return r
+        }
+        val uploadUrl = signRes.optString("uploadUrl", "")
+        val apiKey = signRes.optString("apiKey", "")
+        val timestamp = signRes.optLong("timestamp", 0L).toString()
+        val publicId = signRes.optString("publicId", "")
+        val signature = signRes.optString("signature", "")
+        if (uploadUrl.isBlank() || signature.isBlank() || publicId.isBlank()) {
+            return CloudApiResult.Error("Signature upload server tidak valid")
+        }
+        val cldJson = withContext(Dispatchers.IO) {
+            runCatching {
+                val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("api_key", apiKey)
+                    .addFormDataPart("timestamp", timestamp)
+                    .addFormDataPart("public_id", publicId)
+                    .addFormDataPart("signature", signature)
+                    .addFormDataPart(
+                        "file",
+                        compressed.file.name,
+                        compressed.file.asRequestBody(compressed.mimeType.toMediaType()),
+                    )
+                    .build()
+                val req = Request.Builder().url(uploadUrl).post(multipart).build()
+                httpClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) error("Upload media gagal (${resp.code}). Silakan coba lagi beberapa saat.")
+                    JSONObject(raw)
+                }
+            }
+        }
+        val uploaded = cldJson.getOrElse { return CloudApiResult.Error(it.message ?: "Upload media gagal") }
+        val secureUrl = uploaded.optString("secure_url", "")
+        val uploadedBytes = uploaded.optLong("bytes", compressed.file.length())
+        val format = uploaded.optString("format", if (compressed.isVideo) "mp4" else "webp")
+        val confirmBody = JSONObject().apply {
+            put("kind", kind)
+            put("publicId", publicId)
+            put("secureUrl", secureUrl)
+            put("bytes", uploadedBytes)
+            put("format", format)
+        }
+        return when (val conf = requestJson("POST", "/v1/media/confirm", confirmBody, tok)) {
+            is CloudApiResult.Success -> CloudApiResult.Success(conf.data.optString("url", secureUrl))
+            is CloudApiResult.Error -> conf
+        }
+    }
+
     suspend fun uploadCompressedMedia(kind: String, compressed: CompressedMediaResult): CloudApiResult<CloudUser> {
         val tok = tokenCache ?: return CloudApiResult.Error("Login Beatles Cloud untuk sinkronisasi media")
         if (!compressed.file.exists() || compressed.file.length() <= 0L) {
             return CloudApiResult.Error("File media hasil kompresi tidak valid")
+        }
+        // Filter: images go via Worker image proxy; videos use signed direct upload
+        if (!compressed.isVideo) {
+            val imgRes = uploadImageViaWorker(kind, compressed)
+            if (imgRes is CloudApiResult.Success) {
+                val userObj = imgRes.data.optJSONObject("user")
+                val user = if (userObj != null) {
+                    CloudUser.fromJson(userObj)
+                } else {
+                    val confirmedUrl = imgRes.data.optString("url", "")
+                    val cur = _sessionState.value.user ?: return CloudApiResult.Error("Upload gagal menerapkan profil")
+                    if (kind == "avatar") cur.copy(avatarUrl = confirmedUrl)
+                    else cur.copy(bannerUrl = confirmedUrl, bannerType = "image", bannerDurationSec = 0.0)
+                }
+                applyAuthenticatedUser(tok, user, null, null)
+                return CloudApiResult.Success(user)
+            } else if (imgRes is CloudApiResult.Error && imgRes.code != 503) {
+                return imgRes
+            }
         }
         val signReq = JSONObject().apply {
             put("kind", kind)
@@ -1106,7 +1241,9 @@ class BeatlesCloudRepository @Inject constructor(
                     ).toJson()
                 )
             }
-            val cover = pl.thumbnails.firstOrNull()?.takeIf { it.startsWith("https://") } ?: ""
+            val cover = pl.playlist.thumbnailUrl?.takeIf { it.startsWith("https://") }
+                ?: pl.thumbnails.firstOrNull()?.takeIf { it.startsWith("https://") }
+                ?: ""
             val isPublicFlag = playlistPublicMap[pl.playlist.id] ?: true
             val plBody = JSONObject().apply {
                 put("title", pl.playlist.name.take(80))

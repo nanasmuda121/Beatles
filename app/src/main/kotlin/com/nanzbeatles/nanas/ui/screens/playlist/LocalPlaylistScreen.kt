@@ -915,13 +915,29 @@ fun LocalPlaylistHeader(
         val uri = result.value ?: return@LaunchedEffect
         withContext(Dispatchers.IO) {
             when {
-                playlist.playlist.browseId == null -> {
+                playlist.playlist.browseId == null || playlist.playlist.browseId?.startsWith("cloud:") == true -> {
                     overrideThumbnail.value = uri.toString()
                     isCustomThumbnail = true
 
-                    // Update the database with the new thumbnail
-                    database.query {
+                    // Update local database immediately for instant preview
+                    database.withTransaction {
                         update(playlist.playlist.copy(thumbnailUrl = uri.toString()))
+                    }
+
+                    // If logged into Beatles Cloud, compress & upload cover via Worker proxy and sync!
+                    if (com.nanzbeatles.nanas.cloud.BeatlesCloudBridge.isCloudLoggedIn) {
+                        val repo = com.nanzbeatles.nanas.cloud.provideBeatlesCloudRepo(context)
+                        when (val r = repo.uploadPlaylistCover(playlist.id, uri)) {
+                            is com.nanzbeatles.nanas.cloud.CloudApiResult.Success -> {
+                                overrideThumbnail.value = r.data
+                                database.withTransaction {
+                                    update(playlist.playlist.copy(thumbnailUrl = r.data))
+                                }
+                            }
+                            is com.nanzbeatles.nanas.cloud.CloudApiResult.Error -> {
+                                snackbarHostState.showSnackbar("Cover tersimpan lokal (${r.message})")
+                            }
+                        }
                     }
                 }
 
@@ -1061,7 +1077,7 @@ fun LocalPlaylistHeader(
                                                 },
                                                 onRemove = {
                                                     when {
-                                                        playlist.playlist.browseId == null -> {
+                                                        playlist.playlist.browseId == null || playlist.playlist.browseId?.startsWith("cloud:") == true -> {
                                                             overrideThumbnail.value = null
                                                             database.query {
                                                                 update(playlist.playlist.copy(thumbnailUrl = null))
@@ -1136,7 +1152,7 @@ fun LocalPlaylistHeader(
                                                 },
                                                 onRemove = {
                                                     when {
-                                                        playlist.playlist.browseId == null -> {
+                                                        playlist.playlist.browseId == null || playlist.playlist.browseId?.startsWith("cloud:") == true -> {
                                                             overrideThumbnail.value = null
                                                             database.query {
                                                                 update(playlist.playlist.copy(thumbnailUrl = null))
