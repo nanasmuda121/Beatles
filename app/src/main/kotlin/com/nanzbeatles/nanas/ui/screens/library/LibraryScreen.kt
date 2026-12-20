@@ -5,6 +5,8 @@
 package com.nanzbeatles.nanas.ui.screens.library
 
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -114,6 +116,7 @@ import com.nanzbeatles.nanas.ui.component.SpotifyImportDialog
 import com.nanzbeatles.nanas.ui.component.SpotifyLogoIcon
 import com.nanzbeatles.nanas.ui.component.YouTubeMusicLogoIcon
 import com.nanzbeatles.nanas.ui.menu.SongMenu
+import com.nanzbeatles.nanas.utils.SaveToDeviceUtils
 import com.nanzbeatles.nanas.utils.rememberPreference
 import com.nanzbeatles.nanas.viewmodels.LibraryArtistsViewModel
 import com.nanzbeatles.nanas.viewmodels.LibraryPlaylistsViewModel
@@ -220,6 +223,24 @@ fun LibraryScreen(
     var selectedTab by rememberSaveable { mutableStateOf(PustakaTab.PLAYLISTS) }
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
     var showSpotifyImportDialog by rememberSaveable { mutableStateOf(false) }
+    var hasAudioPermission by remember { mutableStateOf(SaveToDeviceUtils.hasAudioReadPermission(context)) }
+    var scanningOfflineFolder by remember { mutableStateOf(false) }
+    var offlineScanTick by remember { mutableStateOf(0) }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasAudioPermission = granted || SaveToDeviceUtils.hasAudioReadPermission(context)
+        offlineScanTick++
+    }
+
+    LaunchedEffect(selectedTab, hasAudioPermission, offlineScanTick) {
+        if (selectedTab == PustakaTab.OFFLINE || offlineScanTick == 0) {
+            scanningOfflineFolder = true
+            SaveToDeviceUtils.scanBeatlesMusicFolderToDatabase(context, database)
+            scanningOfflineFolder = false
+        }
+    }
 
     val playlists by playlistsViewModel.allPlaylists.collectAsState()
     val artists by artistsViewModel.allArtists.collectAsState()
@@ -567,13 +588,41 @@ fun LibraryScreen(
                                 )
                             }
 
+                            item(key = "rescan_beatles_folder") {
+                                CreateNewPlaylistGlassButton(
+                                    text = when {
+                                        !hasAudioPermission -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Allow Access to Music/Beatles Folder",
+                                            "Izinkan Akses Folder Music/Beatles"
+                                        )
+                                        scanningOfflineFolder -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Scanning Music/Beatles folder...",
+                                            "Memindai folder Music/Beatles..."
+                                        )
+                                        else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Rescan Music/Beatles Folder",
+                                            "Pindai Ulang Folder Music/Beatles"
+                                        )
+                                    },
+                                    onClick = {
+                                        if (!hasAudioPermission) {
+                                            audioPermissionLauncher.launch(SaveToDeviceUtils.requiredAudioReadPermission())
+                                        } else {
+                                            offlineScanTick++
+                                        }
+                                    },
+                                    isDark = isDark,
+                                    isGlass = liquidGlassEnabled
+                                )
+                            }
+
                             if (downloadedSongs.isEmpty()) {
                                 item(key = "empty_offline_card") {
                                     FrostedEmptyStateCard(
                                         title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No Offline Songs Yet", "Belum Ada Lagu Offline"),
                                         subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Download your favorite songs to listen anytime without an internet connection.",
-                                            "Unduh lagu favoritmu agar tetap bisa didengarkan kapan saja tanpa koneksi internet."
+                                            "Songs saved inside Music/Beatles/ or downloaded in Beatles appear here automatically.",
+                                            "Lagu yang tersimpan di folder Music/Beatles/ atau diunduh di Beatles otomatis terdeteksi di sini."
                                         ),
                                         isDark = isDark,
                                         isGlass = liquidGlassEnabled,

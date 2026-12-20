@@ -1138,6 +1138,205 @@ object SaveToDeviceManager {
             runCatching { tempTranscodedFile?.delete() }
         }
     }
+
+    fun requiredAudioReadPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+    fun hasAudioReadPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, requiredAudioReadPermission()) == PackageManager.PERMISSION_GRANTED
+
+    private val SUPPORTED_LOCAL_AUDIO_EXTS = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "webm")
+
+    /**
+     * Auto-discovers audio files saved inside `Music/Beatles/` (and `Download/Beatles/`)
+     * via both MediaStore and direct filesystem scan, syncing them into Room as playable offline songs.
+     */
+    suspend fun scanBeatlesMusicFolderToDatabase(
+        context: Context,
+        database: com.nanzbeatles.nanas.db.MusicDatabase,
+    ): Int = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val canReadMedia = hasAudioReadPermission(appContext)
+        data class FoundAudio(
+            val uriString: String,
+            val title: String,
+            val artist: String,
+            val durationSec: Int,
+            val fileKey: String,
+        )
+
+        val found = LinkedHashMap<String, FoundAudio>()
+
+        // 1. MediaStore scan (Android 10+ scoped storage & indexed files)
+        if (canReadMedia) {
+            runCatching {
+                val resolver = appContext.contentResolver
+                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                }
+                val projection = buildList {
+                    add(MediaStore.Audio.Media._ID)
+                    add(MediaStore.Audio.Media.DISPLAY_NAME)
+                    add(MediaStore.Audio.Media.TITLE)
+                    add(MediaStore.Audio.Media.ARTIST)
+                    add(MediaStore.Audio.Media.DURATION)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        add(MediaStore.Audio.Media.RELATIVE_PATH)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        add(MediaStore.Audio.Media.DATA)
+                    }
+                }.toTypedArray()
+
+                resolver.query(collection, projection, null, null, null)?.use { cursor ->
+                    val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    val nameIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                    val titleIdx = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                    val artistIdx = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                    val durIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                    val pathIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+                    }
+                    while (cursor.moveToNext()) {
+                        val rawPath = if (pathIdx >= 0) cursor.getString(pathIdx).orEmpty() else ""
+                        val normPath = rawPath.replace('\\', '/').trim('/').lowercase(java.util.Locale.ROOT)
+                        val inBeatlesFolder = normPath == "music/beatles" ||
+                            normPath.startsWith("music/beatles/") ||
+                            normPath.contains("/music/beatles/") ||
+                            normPath == "download/beatles" ||
+                            normPath.startsWith("download/beatles/") ||
+                            normPath.contains("/download/beatles/")
+                        if (!inBeatlesFolder) continue
+
+                        val id = cursor.getLong(idIdx)
+                        val displayName = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                        val ext = displayName.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
+                        if (ext.isNotEmpty() && ext !in SUPPORTED_LOCAL_AUDIO_EXTS) continue
+
+                        val uriStr = android.content.ContentUris.withAppendedId(collection, id).toString()
+                        val rawTitle = if (titleIdx >= 0) cursor.getString(titleIdx).orEmpty().trim() else ""
+                        val cleanTitle = rawTitle.ifBlank {
+                            displayName.substringBeforeLast('.').ifBlank { "Beatles Audio" }
+                        }
+                        val rawArtist = if (artistIdx >= 0) cursor.getString(artistIdx).orEmpty().trim() else ""
+                        val cleanArtist = if (rawArtist.isBlank() || rawArtist.equals("<unknown>", true)) "Beatles Offline" else rawArtist
+                        val durSec = if (durIdx >= 0) (cursor.getLong(durIdx) / 1000L).toInt().coerceAtLeast(0) else 0
+                        val key = displayName.ifBlank { cleanTitle }.lowercase(java.util.Locale.ROOT)
+                        found[key] = FoundAudio(uriStr, cleanTitle, cleanArtist, durSec, key)
+                    }
+                }
+            }
+        }
+
+        // 2. Direct filesystem scan for Music/Beatles & Download/Beatles (catches un-indexed files)
+        val dirs = listOfNotNull(
+            runCatching { File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), TARGET_SUBFOLDER) }.getOrNull(),
+            runCatching { File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), TARGET_SUBFOLDER) }.getOrNull(),
+        )
+        dirs.forEach { dir ->
+            runCatching {
+                if (dir.exists() && dir.isDirectory) {
+                    dir.listFiles()?.forEach { file ->
+                        if (!file.isFile || file.length() <= 1024L) return@forEach
+                        val ext = file.extension.lowercase(java.util.Locale.ROOT)
+                        if (ext !in SUPPORTED_LOCAL_AUDIO_EXTS) return@forEach
+                        val key = file.name.lowercase(java.util.Locale.ROOT)
+                        if (found.containsKey(key)) return@forEach
+
+                        var title = file.nameWithoutExtension.ifBlank { "Beatles Audio" }
+                        var artist = "Beatles Offline"
+                        var durSec = 0
+                        val mmr = android.media.MediaMetadataRetriever()
+                        runCatching {
+                            mmr.setDataSource(file.absolutePath)
+                            mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE)
+                                ?.trim()?.takeIf { it.isNotBlank() }?.let { title = it }
+                            mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                                ?.trim()?.takeIf { it.isNotBlank() && !it.equals("<unknown>", true) }?.let { artist = it }
+                            mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                                ?.toLongOrNull()?.let { durSec = (it / 1000L).toInt().coerceAtLeast(0) }
+                        }
+                        runCatching { mmr.release() }
+                        found[key] = FoundAudio(Uri.fromFile(file).toString(), title, artist, durSec, key)
+                    }
+                }
+            }
+        }
+
+        val activeUris = found.values.map { it.uriString }.toSet()
+        val now = java.time.LocalDateTime.now()
+
+        // Upsert discovered songs into Room so they show up immediately in Offline tab
+        database.withTransaction {
+            found.values.forEach { item ->
+                runCatching {
+                    val existing = getSongByIdBlocking(item.uriString)?.song
+                    val entity = if (existing != null) {
+                        existing.copy(
+                            title = item.title,
+                            duration = if (item.durationSec > 0) item.durationSec else existing.duration,
+                            isLocal = true,
+                            isDownloaded = true,
+                            dateDownload = existing.dateDownload ?: now,
+                        )
+                    } else {
+                        com.nanzbeatles.nanas.db.entities.SongEntity(
+                            id = item.uriString,
+                            title = item.title,
+                            duration = item.durationSec,
+                            albumName = "Music/Beatles",
+                            isLocal = true,
+                            isDownloaded = true,
+                            dateDownload = now,
+                            inLibrary = now,
+                        )
+                    }
+                    upsert(entity)
+                    val artistId = "LOCAL_ARTIST_" + item.artist.lowercase(java.util.Locale.ROOT).hashCode().toUInt().toString(16)
+                    insert(
+                        com.nanzbeatles.nanas.db.entities.ArtistEntity(
+                            id = artistId,
+                            name = item.artist,
+                            isLocal = true,
+                        )
+                    )
+                    insert(
+                        com.nanzbeatles.nanas.db.entities.SongArtistMap(
+                            songId = item.uriString,
+                            artistId = artistId,
+                            position = 0,
+                        )
+                    )
+                }
+            }
+        }
+
+        // Remove stale scanned local file rows whose underlying file/URI is gone (only when read permission is granted)
+        if (canReadMedia) {
+            runCatching {
+                val existingLocal = database.downloadedSongsByCreateDateAsc().firstOrNull().orEmpty()
+                    .filter { it.song.isLocal && (it.song.id.startsWith("content://") || it.song.id.startsWith("file://")) }
+                database.withTransaction {
+                    existingLocal.forEach { s ->
+                        if (s.song.id !in activeUris) {
+                            delete(s.song)
+                        }
+                    }
+                }
+            }
+        }
+
+        found.size
+    }
 }
 
 /**

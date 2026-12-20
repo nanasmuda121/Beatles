@@ -37,7 +37,7 @@ private fun Bundle.putArtworkExtras(artworkUrl: String?) {
 }
 
 fun Song.toMediaItem(): MediaItem {
-    val artworkUrl = song.thumbnailUrl.toLockScreenArtworkUrl(song.id)
+    val artworkUrl = if (song.isLocal) song.thumbnailUrl else song.thumbnailUrl.toLockScreenArtworkUrl(song.id)
     return MediaItem.Builder()
         .setMediaId(song.id)
         .setUri(song.id)

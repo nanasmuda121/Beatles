@@ -3371,7 +3371,7 @@ class MusicService :
             if (uri.startsWith("https://") && (uri.contains("googlevideo.com") || uri.contains("youtube.com/videoplayback"))) {
                 return@Factory dataSpec.subrange(0, requestedChunkLength)
             }
-            if (uri.startsWith("https://") || uri.startsWith("http://") || uri.startsWith("file://")) {
+            if (uri.startsWith("https://") || uri.startsWith("http://") || uri.startsWith("file://") || uri.startsWith("content://")) {
                 return@Factory dataSpec
             }
 
