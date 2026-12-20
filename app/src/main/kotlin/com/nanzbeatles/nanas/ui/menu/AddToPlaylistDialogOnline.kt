@@ -171,22 +171,22 @@ fun AddToPlaylistDialogOnline(
                                     try {
                                         YouTube.search(query, YouTube.SearchFilter.FILTER_SONG)
                                             .onSuccess { result ->
-                                                viewStateMap[YouTube.SearchFilter.FILTER_SONG.value] =
-                                                    ItemsPage(result.items.distinctBy { it.id }, result.continuation)
-                                                val itemsPage = viewStateMap.entries.first().value!!
-                                                val firstSong = itemsPage.items[0] as SongItem
-                                                val firstSongMedia = firstSong.toMediaMetadata()
-                                                val ids = List(1) {firstSong.id}
-                                                withContext(Dispatchers.IO) {
-                                                    try {
-                                                        database.insert(firstSongMedia)
-                                                    } catch (e: Exception) {
-                                                        Timber.tag("Exception inserting song in database:")
-                                                            .e(e.toString())
+                                                val firstSong = result.items.firstOrNull { it is SongItem } as? SongItem
+                                                if (firstSong != null) {
+                                                    val firstSongMedia = firstSong.toMediaMetadata()
+                                                    val ids = listOf(firstSong.id)
+                                                    withContext(Dispatchers.IO) {
+                                                        try {
+                                                            database.withTransaction {
+                                                                insert(firstSongMedia)
+                                                            }
+                                                        } catch (e: Exception) {
+                                                            Timber.tag("Exception inserting song in database:")
+                                                                .e(e.toString())
+                                                        }
+                                                        database.addSongToPlaylist(playlist, ids)
                                                     }
-                                                    database.addSongToPlaylist(playlist, ids)
                                                 }
-                                                viewStateMap.clear()
                                                 songsIdx += 1
                                             }
                                             .onFailure {

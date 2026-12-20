@@ -126,8 +126,8 @@ fun YouTubePlaylistMenu(
                 }.map {
                     it.toMediaMetadata()
                 }
-            database.transaction {
-                allSongs.forEach(::insert)
+            database.withTransaction {
+                allSongs.forEach { insert(it) }
             }
             coroutineScope.launch(Dispatchers.IO) {
                 targetPlaylist.playlist.browseId?.let { playlistId ->
@@ -268,8 +268,8 @@ fun YouTubePlaylistMenu(
                 }.map {
                     it.toMediaMetadata()
                 }
-            database.transaction {
-                allSongs.forEach(::insert)
+            database.withTransaction {
+                allSongs.forEach { insert(it) }
             }
             allSongs.map { it.id }
         },

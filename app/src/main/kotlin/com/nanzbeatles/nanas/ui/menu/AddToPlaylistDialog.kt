@@ -49,6 +49,7 @@ import com.nanzbeatles.nanas.utils.rememberEnumPreference
 import com.nanzbeatles.nanas.utils.rememberPreference
 import com.nanzbeatles.nanas.viewmodels.PlaylistsViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
@@ -147,12 +148,20 @@ fun AddToPlaylistDialog(
                             if (songIds == null) {
                                 songIds = onGetSong(playlist)
                             }
-                            duplicates = database.playlistDuplicates(playlist.id, songIds!!)
+                            val targetIds = songIds.orEmpty()
+                            if (targetIds.isNotEmpty()) {
+                                var attempts = 0
+                                while (attempts < 15 && targetIds.any { database.getSongByIdBlocking(it) == null }) {
+                                    delay(40L)
+                                    attempts++
+                                }
+                            }
+                            duplicates = database.playlistDuplicates(playlist.id, targetIds)
                             if (duplicates.isNotEmpty()) {
                                 showDuplicateDialog = true
                             } else {
                                 onDismiss()
-                                database.addSongToPlaylist(playlist, songIds!!)
+                                database.addSongToPlaylist(playlist, targetIds)
 
                                 playlist.playlist.browseId?.let { plist ->
                                     songIds?.forEach { sid ->

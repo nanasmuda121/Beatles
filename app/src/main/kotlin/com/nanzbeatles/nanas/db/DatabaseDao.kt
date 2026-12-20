@@ -1034,22 +1034,38 @@ interface DatabaseDao {
         songIds: List<String>,
     ): List<String>
 
+    @Query(
+        """
+        INSERT OR IGNORE INTO playlist_song_map (playlistId, songId, position)
+        SELECT :playlistId, :songId, :position
+        WHERE EXISTS (SELECT 1 FROM playlist WHERE id = :playlistId)
+          AND EXISTS (SELECT 1 FROM song WHERE id = :songId)
+        """
+    )
+    fun insertPlaylistSongIfExists(playlistId: String, songId: String, position: Int)
+
+    @Query("SELECT COALESCE(MAX(position) + 1, 0) FROM playlist_song_map WHERE playlistId = :playlistId")
+    fun nextPlaylistSongPosition(playlistId: String): Int
+
     @Transaction
     fun addSongToPlaylist(playlist: Playlist, songIds: List<String>) {
-        var position = playlist.songCount
+        var position = nextPlaylistSongPosition(playlist.id)
+        val insertedIds = mutableListOf<String>()
         songIds.forEach { id ->
-            insert(
-                PlaylistSongMap(
-                    songId = id,
+            val exists = getSongByIdBlocking(id) != null
+            if (exists) {
+                insertPlaylistSongIfExists(
                     playlistId = playlist.id,
-                    position = position++
+                    songId = id,
+                    position = position++,
                 )
-            )
+                insertedIds.add(id)
+            }
         }
-        if (songIds.isNotEmpty()) {
+        if (insertedIds.isNotEmpty()) {
             com.nanzbeatles.nanas.streak.DailyMissionManager.onSongAddedToPlaylist(
                 playlistId = playlist.id,
-                songIds = songIds,
+                songIds = insertedIds,
             )
         }
     }

@@ -132,7 +132,7 @@ fun QueueMenu(
     AddToPlaylistDialog(
         isVisible = showChoosePlaylistDialog,
         onGetSong = {
-            database.transaction {
+            database.withTransaction {
                 insert(mediaMetadata)
             }
             listOf(mediaMetadata.id)
