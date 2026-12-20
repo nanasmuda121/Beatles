@@ -116,7 +116,7 @@ import com.nanzbeatles.nanas.ui.component.SpotifyImportDialog
 import com.nanzbeatles.nanas.ui.component.SpotifyLogoIcon
 import com.nanzbeatles.nanas.ui.component.YouTubeMusicLogoIcon
 import com.nanzbeatles.nanas.ui.menu.SongMenu
-import com.nanzbeatles.nanas.utils.SaveToDeviceUtils
+import com.nanzbeatles.nanas.utils.SaveToDeviceManager
 import com.nanzbeatles.nanas.utils.rememberPreference
 import com.nanzbeatles.nanas.viewmodels.LibraryArtistsViewModel
 import com.nanzbeatles.nanas.viewmodels.LibraryPlaylistsViewModel
@@ -223,21 +223,21 @@ fun LibraryScreen(
     var selectedTab by rememberSaveable { mutableStateOf(PustakaTab.PLAYLISTS) }
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
     var showSpotifyImportDialog by rememberSaveable { mutableStateOf(false) }
-    var hasAudioPermission by remember { mutableStateOf(SaveToDeviceUtils.hasAudioReadPermission(context)) }
+    var hasAudioPermission by remember { mutableStateOf(SaveToDeviceManager.hasAudioReadPermission(context)) }
     var scanningOfflineFolder by remember { mutableStateOf(false) }
     var offlineScanTick by remember { mutableStateOf(0) }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        hasAudioPermission = granted || SaveToDeviceUtils.hasAudioReadPermission(context)
+        hasAudioPermission = granted || SaveToDeviceManager.hasAudioReadPermission(context)
         offlineScanTick++
     }
 
     LaunchedEffect(selectedTab, hasAudioPermission, offlineScanTick) {
         if (selectedTab == PustakaTab.OFFLINE || offlineScanTick == 0) {
             scanningOfflineFolder = true
-            SaveToDeviceUtils.scanBeatlesMusicFolderToDatabase(context, database)
+            SaveToDeviceManager.scanBeatlesMusicFolderToDatabase(context, database)
             scanningOfflineFolder = false
         }
     }
@@ -606,7 +606,7 @@ fun LibraryScreen(
                                     },
                                     onClick = {
                                         if (!hasAudioPermission) {
-                                            audioPermissionLauncher.launch(SaveToDeviceUtils.requiredAudioReadPermission())
+                                            audioPermissionLauncher.launch(SaveToDeviceManager.requiredAudioReadPermission())
                                         } else {
                                             offlineScanTick++
                                         }
