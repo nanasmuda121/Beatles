@@ -52,8 +52,10 @@ object PosterLiveVideoExporter {
     const val VIDEO_FPS = PosterLivePhotoSpec.FPS // 30 fps
     const val TOTAL_FRAMES = PosterLivePhotoSpec.TOTAL_FRAMES // 96 frame (3,2 detik @ 30fps)
     private const val VIDEO_BITRATE = 8_500_000 // 8.5 Mbps untuk microvideo Foto Live 720p 30fps
-    private const val I_FRAME_INTERVAL = 1
+    private const val I_FRAME_INTERVAL = 2
     private const val TIMEOUT_US = 8_000L
+
+    private enum class YuvTargetMode { AUTO, PLANAR_I420, NV12, NV21, GENERIC }
 
     /** Sesi render off-screen per-frame langsung ke Canvas encoder video (.MP4). */
     interface NativeVideoRenderSession {
@@ -256,7 +258,7 @@ object PosterLiveVideoExporter {
             initSession = {
                 createSession(videoWidth, videoHeight).also { renderSession = it }
             },
-            renderFrameToSlot = { frameIdx, canvas, argbScratch, yuvWorkers, outSlot ->
+            renderFrameToSlot = { frameIdx, canvas, argbScratch, yuvWorkers, outSlot, yuvMode ->
                 val session = renderSession ?: error("Sesi render Foto Live belum siap")
                 val queryTimeSec: Float? = when {
                     frameIdx == 0 -> null
@@ -273,7 +275,7 @@ object PosterLiveVideoExporter {
                 } else {
                     session.renderFrame(canvas, frameIdx, totalFrames, queryTimeSec)
                     canvasBitmapGetPixels(canvasBitmap, argbScratch, videoWidth, videoHeight)
-                    fillYuvPlanesParallel(argbScratch, outSlot, videoWidth, videoHeight, yuvWorkers)
+                    fillYuvPlanesParallel(argbScratch, outSlot, videoWidth, videoHeight, yuvWorkers, yuvMode)
                     if (queryTimeSec == null && staticCacheSlot == null) {
                         staticCacheSlot = YuvFrameSlot(videoWidth, videoHeight).apply { copyFrom(outSlot) }
                     }
@@ -289,17 +291,17 @@ object PosterLiveVideoExporter {
     }
 
     /**
-     * Mengekspor **Video Poster (.mp4)** beresolusi penuh (1080p Full HD @ 14 Mbps atau 720p HD @ 9 Mbps)
-     * menggunakan native off-screen Canvas + double-buffered Producer-Consumer + Parallel YUV conversion.
+     * Mengekspor **Video Poster (.mp4)** dengan pipeline off-screen double-buffered + adaptive YUV
+     * (default `FAST_720` = 720p @ 24fps, 4-6× lebih cepat tanpa preview di latar belakang).
      */
     suspend fun exportPosterVideoNative(
         outputFile: File,
         origWidth: Int,
         origHeight: Int,
         durationSec: Float,
-        quality: PosterVideoQuality = PosterVideoQuality.FHD_1080,
+        quality: PosterVideoQuality = PosterVideoQuality.FAST_720,
         audioFile: File? = null,
-        fps: Int = VIDEO_FPS,
+        fps: Int = quality.fps,
         createFrameSession: suspend (videoWidth: Int, videoHeight: Int) -> NativeVideoRenderSession,
         onProgress: (stage: String, progress: Float) -> Unit = { _, _ -> },
     ): Result<File> {
@@ -324,6 +326,7 @@ object PosterLiveVideoExporter {
                         videoHeight = primaryH,
                         bitrate = quality.bitrate,
                         fps = safeFps,
+                        iFrameInterval = quality.iFrameInterval,
                         totalFrames = totalFrames,
                         durationMs = durationMs,
                         audioFile = audioFile,
@@ -350,8 +353,9 @@ object PosterLiveVideoExporter {
                         outputFile = outputFile,
                         videoWidth = fallbackW,
                         videoHeight = fallbackH,
-                        bitrate = PosterVideoQuality.HD_720.bitrate,
+                        bitrate = PosterVideoQuality.FAST_720.bitrate,
                         fps = safeFps,
+                        iFrameInterval = 2,
                         totalFrames = totalFrames,
                         durationMs = durationMs,
                         audioFile = audioFile,
@@ -376,6 +380,7 @@ object PosterLiveVideoExporter {
         videoHeight: Int,
         bitrate: Int,
         fps: Int,
+        iFrameInterval: Int = I_FRAME_INTERVAL,
         totalFrames: Int,
         durationMs: Long,
         audioFile: File?,
@@ -390,6 +395,7 @@ object PosterLiveVideoExporter {
             videoHeight = videoHeight,
             bitrate = bitrate,
             fps = fps,
+            iFrameInterval = iFrameInterval,
             totalFrames = totalFrames,
             durationMs = durationMs,
             audioFile = audioFile,
@@ -397,12 +403,12 @@ object PosterLiveVideoExporter {
             initSession = {
                 createFrameSession(videoWidth, videoHeight).also { renderSession = it }
             },
-            renderFrameToSlot = { frameIdx, canvas, argbScratch, yuvWorkers, outSlot ->
+            renderFrameToSlot = { frameIdx, canvas, argbScratch, yuvWorkers, outSlot, yuvMode ->
                 val session = renderSession ?: error("Sesi render video belum siap")
                 val timeSec = frameIdx.toFloat() / fps.toFloat()
                 session.renderFrame(canvas, frameIdx, totalFrames, timeSec)
                 canvasBitmapGetPixels(canvasBitmap, argbScratch, videoWidth, videoHeight)
-                fillYuvPlanesParallel(argbScratch, outSlot, videoWidth, videoHeight, yuvWorkers)
+                fillYuvPlanesParallel(argbScratch, outSlot, videoWidth, videoHeight, yuvWorkers, yuvMode)
             },
             releaseSession = {
                 try { renderSession?.release() } catch (_: Exception) {}
@@ -433,6 +439,7 @@ object PosterLiveVideoExporter {
         videoHeight: Int,
         bitrate: Int,
         fps: Int,
+        iFrameInterval: Int = I_FRAME_INTERVAL,
         totalFrames: Int,
         durationMs: Long,
         audioFile: File?,
@@ -444,6 +451,7 @@ object PosterLiveVideoExporter {
             argbScratch: IntArray,
             yuvWorkers: ExecutorService?,
             outSlot: YuvFrameSlot,
+            yuvMode: YuvTargetMode,
         ) -> Unit,
         releaseSession: () -> Unit,
         onProgress: (stage: String, progress: Float) -> Unit,
@@ -457,7 +465,7 @@ object PosterLiveVideoExporter {
 
         var encoder: MediaCodec? = null
         var frameBitmap: Bitmap? = null
-        val yuvWorkerCount = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4)
+        val yuvWorkerCount = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
         var yuvWorkers: ExecutorService? = null
         val producerDispatcher = Executors.newSingleThreadExecutor { r ->
             Thread(r, "PosterFrameProducerThread").apply { isDaemon = true }
@@ -470,6 +478,7 @@ object PosterLiveVideoExporter {
                 preferSoftwareCodec = preferSoftwareCodec,
                 bitrate = bitrate,
                 fps = fps,
+                iFrameInterval = iFrameInterval,
             )
             encoder = enc
             initSession()
@@ -479,7 +488,7 @@ object PosterLiveVideoExporter {
             val renderScope = FrameRenderScope(localBitmap, Canvas(localBitmap))
             val argbScratch = IntArray(videoWidth * videoHeight)
 
-            if (videoWidth * videoHeight >= 350_000) {
+            if (videoWidth * videoHeight >= 250_000) {
                 yuvWorkers = Executors.newFixedThreadPool(yuvWorkerCount) { r ->
                     Thread(r, "PosterYuvWorker").apply { isDaemon = true }
                 }
@@ -493,6 +502,7 @@ object PosterLiveVideoExporter {
             val stopRequested = AtomicBoolean(false)
             val producerFinished = AtomicBoolean(false)
             val producerError = AtomicReference<Throwable?>(null)
+            val detectedYuvMode = AtomicReference(YuvTargetMode.AUTO)
 
             val halfW = videoWidth ushr 1
             val rowScratch = ByteArray(maxOf(videoWidth, halfW * 2))
@@ -505,7 +515,8 @@ object PosterLiveVideoExporter {
             var isInputEOS = false
             var isOutputEOS = false
             var pendingSlot: YuvFrameSlot? = null
-            var lastActivityNs = System.nanoTime()
+            val encodeStartNs = System.nanoTime()
+            var lastActivityNs = encodeStartNs
 
             coroutineScope {
                 val producerJob = launch(producerDispatcher) {
@@ -524,7 +535,14 @@ object PosterLiveVideoExporter {
 
                             slot.frameIndex = idx
                             slot.presentationTimeUs = (idx * 1_000_000L) / fps
-                            renderScope.renderFrameToSlot(idx, renderScope.canvas, argbScratch, yuvWorkers, slot)
+                            renderScope.renderFrameToSlot(
+                                idx,
+                                renderScope.canvas,
+                                argbScratch,
+                                yuvWorkers,
+                                slot,
+                                detectedYuvMode.get(),
+                            )
 
                             while (!stopRequested.get() && isActive) {
                                 if (readyQueue.offer(slot, 60, TimeUnit.MILLISECONDS)) {
@@ -575,11 +593,23 @@ object PosterLiveVideoExporter {
                                         var queuedSize = nvFallbackScratch.size
                                         if (inputImage != null) {
                                             try {
+                                                if (detectedYuvMode.get() == YuvTargetMode.AUTO) {
+                                                    val up = inputImage.planes[1]
+                                                    val vp = inputImage.planes[2]
+                                                    val mode = when {
+                                                        up.pixelStride == 1 && vp.pixelStride == 1 -> YuvTargetMode.PLANAR_I420
+                                                        up.pixelStride == 2 && vp.pixelStride == 2 && up.rowStride == vp.rowStride && up.buffer.capacity() > vp.buffer.capacity() -> YuvTargetMode.NV12
+                                                        up.pixelStride == 2 && vp.pixelStride == 2 && up.rowStride == vp.rowStride && up.buffer.capacity() < vp.buffer.capacity() -> YuvTargetMode.NV21
+                                                        else -> YuvTargetMode.GENERIC
+                                                    }
+                                                    detectedYuvMode.compareAndSet(YuvTargetMode.AUTO, mode)
+                                                }
                                                 writeYuvSlotToImage(slot, inputImage, videoWidth, videoHeight, rowScratch)
                                             } finally {
                                                 try { inputImage.close() } catch (_: Exception) {}
                                             }
                                         } else {
+                                            detectedYuvMode.compareAndSet(YuvTargetMode.AUTO, YuvTargetMode.NV12)
                                             val inputBuffer = enc.getInputBuffer(inputBufferIndex)
                                             if (inputBuffer != null) {
                                                 fillNv12FromSlot(slot, nvFallbackScratch, videoWidth, videoHeight)
@@ -594,16 +624,20 @@ object PosterLiveVideoExporter {
                                         currentFrame++
                                         if (currentFrame == 1 || currentFrame == totalFrames || (currentFrame % 4) == 0) {
                                             val frac = (currentFrame.toFloat() / totalFrames.toFloat()).coerceIn(0f, 1f)
+                                            val elapsedSec = ((System.nanoTime() - encodeStartNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+                                            val etaSec = if (currentFrame >= 4) {
+                                                ((elapsedSec / currentFrame) * (totalFrames - currentFrame)).roundToInt().coerceAtLeast(1)
+                                            } else -1
+                                            val etaText = if (etaSec > 0) " • ~${etaSec}d" else ""
                                             onProgress(
-                                                "Merender ${videoWidth}×${videoHeight} ($currentFrame/$totalFrames frame)...",
+                                                "Merender ${videoWidth}×${videoHeight} ($currentFrame/$totalFrames frame)$etaText",
                                                 frac * 0.90f,
                                             )
                                         }
                                     }
                                 }
                             } else {
-                                // Tunggu sebentar jika producer sedang menyiapkan frame agar CPU tidak spin-wait
-                                pendingSlot = readyQueue.poll(4, TimeUnit.MILLISECONDS)
+                                pendingSlot = readyQueue.poll(2, TimeUnit.MILLISECONDS)
                             }
                         }
 
@@ -708,20 +742,21 @@ object PosterLiveVideoExporter {
         width: Int,
         height: Int,
         workers: ExecutorService?,
+        yuvMode: YuvTargetMode = YuvTargetMode.AUTO,
     ) {
         val halfH = height ushr 1
         if (workers == null || halfH < 16) {
-            convertArgbBandToYuv(argb, slot, width, 0, height)
+            convertArgbBandToYuv(argb, slot, width, 0, height, yuvMode)
             return
         }
-        val bands = 4
+        val bands = 6
         val latch = CountDownLatch(bands)
         for (b in 0 until bands) {
             val yStart = ((b * halfH) / bands) shl 1
             val yEnd = if (b == bands - 1) height else (((b + 1) * halfH) / bands) shl 1
             workers.execute {
                 try {
-                    convertArgbBandToYuv(argb, slot, width, yStart, yEnd)
+                    convertArgbBandToYuv(argb, slot, width, yStart, yEnd, yuvMode)
                 } finally {
                     latch.countDown()
                 }
@@ -740,7 +775,10 @@ object PosterLiveVideoExporter {
         width: Int,
         yStart: Int,
         yEnd: Int,
+        yuvMode: YuvTargetMode = YuvTargetMode.AUTO,
     ) {
+        val writePlanar = yuvMode != YuvTargetMode.NV12
+        val writeNv12 = yuvMode == YuvTargetMode.AUTO || yuvMode == YuvTargetMode.NV12 || yuvMode == YuvTargetMode.GENERIC
         val yArr = slot.y
         val uArr = slot.u
         val vArr = slot.v
@@ -770,10 +808,14 @@ object PosterLiveVideoExporter {
                     if (vVal < 0) vVal = 0 else if (vVal > 255) vVal = 255
                     val uB = uVal.toByte()
                     val vB = vVal.toByte()
-                    uArr[uvIdx] = uB
-                    vArr[uvIdx] = vB
-                    nv12Arr[nvIdx] = uB
-                    nv12Arr[nvIdx + 1] = vB
+                    if (writePlanar) {
+                        uArr[uvIdx] = uB
+                        vArr[uvIdx] = vB
+                    }
+                    if (writeNv12) {
+                        nv12Arr[nvIdx] = uB
+                        nv12Arr[nvIdx + 1] = vB
+                    }
                     uvIdx++
                     nvIdx += 2
 
@@ -927,7 +969,12 @@ object PosterLiveVideoExporter {
 
             val lastIdx = halfH * halfW - 1
             if (lastIdx >= 0) {
-                val trailByte = if (isNv12) slot.v[lastIdx] else slot.u[lastIdx]
+                val trailByte = if (isNv12) {
+                    val nvLast = (lastIdx shl 1) + 1
+                    if (nvLast in slot.nv12.indices) slot.nv12[nvLast] else slot.v[lastIdx]
+                } else {
+                    slot.u[lastIdx]
+                }
                 val lastTrailPos = (halfH - 1) * uRowStride + (halfW - 1) * 2
                 if (lastTrailPos in 0 until trailCap) {
                     trailBuf.put(lastTrailPos, trailByte)
@@ -1184,6 +1231,7 @@ object PosterLiveVideoExporter {
         preferSoftwareCodec: Boolean,
         bitrate: Int = VIDEO_BITRATE,
         fps: Int = VIDEO_FPS,
+        iFrameInterval: Int = I_FRAME_INTERVAL,
     ): MediaCodec {
         val format = MediaFormat.createVideoFormat(MIME_TYPE_VIDEO, width, height).apply {
             setInteger(
@@ -1192,7 +1240,10 @@ object PosterLiveVideoExporter {
             )
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameInterval)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                setInteger(MediaFormat.KEY_PRIORITY, 0)
+            }
         }
 
         val enc = if (preferSoftwareCodec) {

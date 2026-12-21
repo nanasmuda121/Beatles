@@ -65,6 +65,7 @@ class PosterNativeRenderer(
     private val loopContinuous: Boolean,
     private val waveSpeed: Float,
     private val flipSpeed: Float,
+    private val motionBlurSteps: Int = 1,
 ) {
     private val cw = width.toFloat()
     private val ch = height.toFloat()
@@ -257,10 +258,11 @@ class PosterNativeRenderer(
                 if (!anim.visible) continue
                 val cardBmp = preRenderedCards[el.refIndex] ?: continue
 
-                // Motion blur 3 sub-sampel saat kartu melesat masuk (Flipped / Wave+Flip)
-                if (anim.motionBlurStrength > 0.015f) {
-                    for (step in 3 downTo 1) {
-                        val frac = step / 3f
+                // Motion blur adaptif (0 = mode cepat tanpa overdraw, 1..3 = jejak gerak halus saat kartu melesat masuk)
+                if (motionBlurSteps > 0 && anim.motionBlurStrength > 0.015f) {
+                    val steps = motionBlurSteps.coerceIn(1, 3)
+                    for (step in steps downTo 1) {
+                        val frac = step / steps.toFloat()
                         val trailAlpha = (0.16f * anim.motionBlurStrength * (1.12f - frac * 0.55f))
                             .coerceIn(0f, 0.24f)
                         drawTransformedCard(

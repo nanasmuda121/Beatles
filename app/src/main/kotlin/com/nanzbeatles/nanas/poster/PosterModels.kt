@@ -44,24 +44,46 @@ enum class VideoAudioSource(val label: String) {
     MUTE("Tanpa Audio"),
 }
 
-/** Kualitas resolusi & bitrate ekspor Poster Video (.MP4). */
+/** Kualitas resolusi, frame rate & bitrate ekspor Poster Video (.MP4). */
 enum class PosterVideoQuality(
     val label: String,
+    val shortLabel: String,
     val shortSideTarget: Int,
     val maxLongSide: Int,
     val bitrate: Int,
+    val fps: Int,
+    val iFrameInterval: Int,
+    val motionBlurSteps: Int,
 ) {
-    FHD_1080(
-        label = "1080p Full HD (Tajam)",
-        shortSideTarget = 1080,
-        maxLongSide = 1920,
-        bitrate = 14_000_000,
-    ),
-    HD_720(
-        label = "720p HD (Cepat)",
+    FAST_720(
+        label = "Cepat 720p • 24fps (Rekomendasi)",
+        shortLabel = "720p•24",
         shortSideTarget = 720,
         maxLongSide = 1280,
-        bitrate = 9_000_000,
+        bitrate = 5_500_000,
+        fps = 24,
+        iFrameInterval = 2,
+        motionBlurSteps = 0,
+    ),
+    HD_720(
+        label = "HD 720p • 30fps",
+        shortLabel = "720p•30",
+        shortSideTarget = 720,
+        maxLongSide = 1280,
+        bitrate = 8_000_000,
+        fps = 30,
+        iFrameInterval = 2,
+        motionBlurSteps = 1,
+    ),
+    FHD_1080(
+        label = "Tajam 1080p • 30fps",
+        shortLabel = "1080p",
+        shortSideTarget = 1080,
+        maxLongSide = 1920,
+        bitrate = 12_000_000,
+        fps = 30,
+        iFrameInterval = 2,
+        motionBlurSteps = 1,
     ),
 }
 

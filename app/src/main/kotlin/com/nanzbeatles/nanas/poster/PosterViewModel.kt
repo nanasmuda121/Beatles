@@ -164,7 +164,7 @@ class PosterViewModel @Inject constructor(
         } else {
             manualVideoDurationSec.coerceIn(3, 300)
         }
-    var videoQuality by mutableStateOf(PosterVideoQuality.FHD_1080)
+    var videoQuality by mutableStateOf(PosterVideoQuality.FAST_720)
 
     // Lirik sinkron / teks untuk pratinjau rentang klip lagu (mirip Video Lyrics)
     var videoSongLyrics by mutableStateOf<List<LyricsEntry>>(emptyList())
@@ -1846,6 +1846,7 @@ class PosterViewModel @Inject constructor(
         height: Int,
         loopContinuous: Boolean,
         animDurationSec: Float,
+        motionBlurSteps: Int = 1,
     ): PosterNativeRenderer {
         val currentMode = mode
         val elementsSnapshot = elements.toList()
@@ -1952,6 +1953,7 @@ class PosterViewModel @Inject constructor(
             loopContinuous = loopContinuous,
             waveSpeed = waveSpeed,
             flipSpeed = flipSpeed,
+            motionBlurSteps = motionBlurSteps,
         )
     }
 

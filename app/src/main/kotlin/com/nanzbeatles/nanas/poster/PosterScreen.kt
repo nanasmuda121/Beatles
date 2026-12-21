@@ -149,6 +149,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.Player
 import androidx.navigation.NavController
@@ -1473,8 +1475,11 @@ private fun EditorStep(vm: PosterViewModel) {
     var isExportingLivePhoto by remember { mutableStateOf(false) }
     var liveExportProgress by remember { mutableFloatStateOf(0f) }
     var exportStageText by remember { mutableStateOf<String?>(null) }
+    var activeExportJob by remember { mutableStateOf<Job?>(null) }
     var showVideoAudioDialog by remember { mutableStateOf(false) }
     var previewJob by remember { mutableStateOf<Job?>(null) }
+    var scrubPosSec by remember { mutableFloatStateOf(0f) }
+    var editorDrawerExpanded by remember { mutableStateOf(true) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val bmp = pending
@@ -1528,14 +1533,19 @@ private fun EditorStep(vm: PosterViewModel) {
         previewJob = scope.launch {
             isPreviewingLivePhoto = true
             try {
-                livePhotoTimeSec = 0f
+                val initialOffsetSec = if (isVideoMode) {
+                    scrubPosSec.coerceIn(0f, vm.videoDurationSec.coerceIn(3, 300).toFloat() - 0.1f)
+                } else 0f
+                livePhotoTimeSec = initialOffsetSec
                 val startNs = withFrameNanos { it }
                 if (isVideoMode) {
                     val loopDurSec = vm.videoDurationSec.coerceIn(3, 300).toFloat()
                     while (true) {
                         val nowNs = withFrameNanos { it }
                         val elapsedSec = ((nowNs - startNs).coerceAtLeast(0L).toDouble() / 1_000_000_000.0).toFloat()
-                        livePhotoTimeSec = elapsedSec % loopDurSec
+                        val cur = (initialOffsetSec + elapsedSec) % loopDurSec
+                        livePhotoTimeSec = cur
+                        scrubPosSec = cur
                     }
                 } else {
                     val durationNs = PosterLivePhotoSpec.DURATION_MS * 1_000_000L
@@ -1545,10 +1555,10 @@ private fun EditorStep(vm: PosterViewModel) {
                         if (elapsedNs >= durationNs) break
                         val sec = (elapsedNs.toDouble() / 1_000_000_000.0).toFloat()
                         livePhotoTimeSec = if (sec >= PosterLivePhotoSpec.SETTLED_STATIC_SEC) null else sec
+                        scrubPosSec = sec.coerceIn(0f, PosterLivePhotoSpec.DURATION_SEC)
                     }
                 }
             } finally {
-                livePhotoTimeSec = null
                 isPreviewingLivePhoto = false
             }
         }
@@ -1558,13 +1568,10 @@ private fun EditorStep(vm: PosterViewModel) {
         if (isPreviewingLivePhoto) stopPreview() else playLivePhotoPreview()
     }
 
-    // Putar pratinjau otomatis saat masuk / beralih ke Mode Foto Live atau Video
+    // Tidak auto-play preview berat (hemat CPU/GPU, seperti VideoLyrics); user tekan Play atau geser timeline bila perlu.
     LaunchedEffect(vm.outputFormat, vm.mode) {
-        if (vm.isFotoLiveMode || vm.isVideoMode) {
-            playLivePhotoPreview()
-        } else {
-            stopPreview()
-        }
+        stopPreview()
+        scrubPosSec = 0f
     }
 
     // Jika user memilih elemen untuk digeser/edit saat pratinjau Video sedang berjalan, jeda pratinjau agar mudah diatur
@@ -1584,58 +1591,70 @@ private fun EditorStep(vm: PosterViewModel) {
         vm.select(null)
         vm.prepareLivePhotoMode2()
 
-        scope.launch {
+        activeExportJob?.cancel()
+        activeExportJob = scope.launch {
             val (origW, origH) = vm.targetExportResolution()
             val tempJpegFile = vm.createTempLivePhotoFile()
 
-            val result = PosterLiveVideoExporter.exportMotionPhotoNative(
-                outputJpegFile = tempJpegFile,
-                origWidth = origW,
-                origHeight = origH,
-                renderStillBitmap = { targetW, targetH ->
-                    val renderer = withContext(Dispatchers.Main) {
-                        vm.createNativeRenderer(
-                            width = targetW,
-                            height = targetH,
-                            loopContinuous = false,
-                            animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
-                        )
-                    }
-                    try {
-                        renderer.renderStaticBitmap()
-                    } finally {
-                        renderer.release()
-                    }
-                },
-                createMicroVideoSession = { videoW, videoH ->
-                    val renderer = withContext(Dispatchers.Main) {
-                        vm.createNativeRenderer(
-                            width = videoW,
-                            height = videoH,
-                            loopContinuous = false,
-                            animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
-                        )
-                    }
-                    object : PosterLiveVideoExporter.NativeLivePhotoRenderSession {
-                        override suspend fun renderFrame(
-                            canvas: android.graphics.Canvas,
-                            frameIndex: Int,
-                            totalFrames: Int,
-                            timeSec: Float?,
-                        ) {
-                            renderer.renderFrame(canvas = canvas, timeSec = timeSec)
+            val result = try {
+                PosterLiveVideoExporter.exportMotionPhotoNative(
+                    outputJpegFile = tempJpegFile,
+                    origWidth = origW,
+                    origHeight = origH,
+                    renderStillBitmap = { targetW, targetH ->
+                        val renderer = withContext(Dispatchers.Main) {
+                            vm.createNativeRenderer(
+                                width = targetW,
+                                height = targetH,
+                                loopContinuous = false,
+                                animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
+                                motionBlurSteps = 1,
+                            )
                         }
-
-                        override fun release() {
+                        try {
+                            renderer.renderStaticBitmap()
+                        } finally {
                             renderer.release()
                         }
-                    }
-                },
-                onProgress = { p ->
-                    liveExportProgress = p
-                    exportStageText = "Merender Foto Live HD (${(p * 100).toInt()}%)..."
-                },
-            )
+                    },
+                    createMicroVideoSession = { videoW, videoH ->
+                        val renderer = withContext(Dispatchers.Main) {
+                            vm.createNativeRenderer(
+                                width = videoW,
+                                height = videoH,
+                                loopContinuous = false,
+                                animDurationSec = PosterLivePhotoSpec.DURATION_SEC,
+                                motionBlurSteps = 1,
+                            )
+                        }
+                        object : PosterLiveVideoExporter.NativeLivePhotoRenderSession {
+                            override suspend fun renderFrame(
+                                canvas: android.graphics.Canvas,
+                                frameIndex: Int,
+                                totalFrames: Int,
+                                timeSec: Float?,
+                            ) {
+                                renderer.renderFrame(canvas = canvas, timeSec = timeSec)
+                            }
+
+                            override fun release() {
+                                renderer.release()
+                            }
+                        }
+                    },
+                    onProgress = { p ->
+                        liveExportProgress = p
+                        exportStageText = "Merender Foto Live HD (${(p * 100).toInt()}%)..."
+                    },
+                )
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                busy = false
+                isExportingLivePhoto = false
+                exportStageText = null
+                activeExportJob = null
+                return@launch
+            }
+            activeExportJob = null
 
             val outFile = result.getOrNull()
             if (outFile == null) {
@@ -1689,64 +1708,77 @@ private fun EditorStep(vm: PosterViewModel) {
         vm.select(null)
         vm.prepareLivePhotoMode2()
 
-        scope.launch {
-            // 1. Siapkan audio (lagu pilihan / tanpa audio)
-            val audioResult = vm.resolveVideoAudioFile { stage, prog ->
-                exportStageText = stage
-                liveExportProgress = prog
-            }
-            if (audioResult.isFailure && vm.videoAudioSource == VideoAudioSource.SONG) {
-                val err = audioResult.exceptionOrNull()?.message ?: "Gagal memuat audio lagu"
+        activeExportJob?.cancel()
+        activeExportJob = scope.launch {
+            val result = try {
+                // 1. Siapkan audio (lagu pilihan / tanpa audio)
+                val audioResult = vm.resolveVideoAudioFile { stage, prog ->
+                    exportStageText = stage
+                    liveExportProgress = prog
+                }
+                if (audioResult.isFailure && vm.videoAudioSource == VideoAudioSource.SONG) {
+                    val err = audioResult.exceptionOrNull()?.message ?: "Gagal memuat audio lagu"
+                    busy = false
+                    isExportingLivePhoto = false
+                    exportStageText = null
+                    activeExportJob = null
+                    message = "Gagal menyiapkan lagu pengiring: $err. Coba lagi atau ubah sumber audio."
+                    return@launch
+                }
+                val audioFile = audioResult.getOrNull()
+
+                val (origW, origH) = vm.targetExportResolution()
+                val tempMp4File = vm.createTempPosterVideoFile()
+                val durSec = vm.videoDurationSec.coerceIn(3, 300).toFloat()
+                val quality = vm.videoQuality
+
+                // 2. Render 100% off-screen tanpa live preview (seperti VideoLyrics) — 4-6× lebih cepat
+                PosterLiveVideoExporter.exportPosterVideoNative(
+                    outputFile = tempMp4File,
+                    origWidth = origW,
+                    origHeight = origH,
+                    durationSec = durSec,
+                    quality = quality,
+                    audioFile = audioFile,
+                    fps = quality.fps,
+                    createFrameSession = { videoW, videoH ->
+                        val renderer = withContext(Dispatchers.Main) {
+                            vm.createNativeRenderer(
+                                width = videoW,
+                                height = videoH,
+                                loopContinuous = true,
+                                animDurationSec = durSec,
+                                motionBlurSteps = quality.motionBlurSteps,
+                            )
+                        }
+                        object : PosterLiveVideoExporter.NativeVideoRenderSession {
+                            override suspend fun renderFrame(
+                                canvas: android.graphics.Canvas,
+                                frameIndex: Int,
+                                totalFrames: Int,
+                                timeSec: Float,
+                            ) {
+                                renderer.renderFrame(canvas = canvas, timeSec = timeSec)
+                            }
+
+                            override fun release() {
+                                renderer.release()
+                            }
+                        }
+                    },
+                    onProgress = { stage, p ->
+                        exportStageText = stage
+                        liveExportProgress = (0.14f + p * 0.86f).coerceIn(0f, 1f)
+                    },
+                )
+            } catch (_: kotlinx.coroutines.CancellationException) {
                 busy = false
                 isExportingLivePhoto = false
                 exportStageText = null
-                message = "Gagal menyiapkan lagu pengiring: $err. Coba lagi atau ubah sumber audio."
+                activeExportJob = null
                 return@launch
             }
-            val audioFile = audioResult.getOrNull()
-
-            val (origW, origH) = vm.targetExportResolution()
-            val tempMp4File = vm.createTempPosterVideoFile()
-            val durSec = vm.videoDurationSec.coerceIn(3, 300).toFloat()
-            val quality = vm.videoQuality
-
-            // 2. Render 100% off-screen pada resolusi penuh (1080p Full HD / 720p HD) tanpa VSync stall
-            val result = PosterLiveVideoExporter.exportPosterVideoNative(
-                outputFile = tempMp4File,
-                origWidth = origW,
-                origHeight = origH,
-                durationSec = durSec,
-                quality = quality,
-                audioFile = audioFile,
-                createFrameSession = { videoW, videoH ->
-                    val renderer = withContext(Dispatchers.Main) {
-                        vm.createNativeRenderer(
-                            width = videoW,
-                            height = videoH,
-                            loopContinuous = true,
-                            animDurationSec = durSec,
-                        )
-                    }
-                    object : PosterLiveVideoExporter.NativeVideoRenderSession {
-                        override suspend fun renderFrame(
-                            canvas: android.graphics.Canvas,
-                            frameIndex: Int,
-                            totalFrames: Int,
-                            timeSec: Float,
-                        ) {
-                            renderer.renderFrame(canvas = canvas, timeSec = timeSec)
-                        }
-
-                        override fun release() {
-                            renderer.release()
-                        }
-                    }
-                },
-                onProgress = { stage, p ->
-                    exportStageText = stage
-                    liveExportProgress = (0.18f + p * 0.82f).coerceIn(0f, 1f)
-                },
-            )
+            activeExportJob = null
 
             val outFile = result.getOrNull()
             if (outFile == null) {
@@ -1867,173 +1899,313 @@ private fun EditorStep(vm: PosterViewModel) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val isDarkStudio = vm.mode == PosterMode.PHOTO3D
+    val studioBg = if (isDarkStudio) Color(0xFF0A0B0F) else MaterialTheme.colorScheme.background
+    val dockSurface = if (isDarkStudio) Color(0xFF13151C) else MaterialTheme.colorScheme.surface
+    val dockCard = if (isDarkStudio) Color(0xFF1C1F29) else MaterialTheme.colorScheme.surfaceContainerHighest
+    val studioText = if (isDarkStudio) Color(0xFFF3F4F6) else MaterialTheme.colorScheme.onSurface
+    val studioMuted = if (isDarkStudio) Color(0xFF9CA3AF) else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(Modifier.fillMaxSize().background(studioBg)) {
+        // 1. Dark Studio Preview Stage (stops composing preview canvas completely during export!)
         BoxWithConstraints(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             val availW = maxWidth
             val availH = maxHeight
             val posterW = min(availW.value, availH.value * vm.effectiveAspectRatio).dp
-            Box(contentAlignment = Alignment.Center) {
-                PosterEditorSurface(
-                    vm = vm,
-                    captureLayer = layer,
-                    modifier = Modifier.width(posterW),
-                    livePhotoTimeSec = livePhotoTimeSec,
-                    animDurationSec = if (isVideoMode) vm.videoDurationSec.toFloat() else PosterLivePhotoSpec.DURATION_SEC,
-                    loopContinuous = isVideoMode,
-                    frameSeq = targetFrameSeq,
-                    onFrameRecorded = { seq -> recordedFrameSeq.set(seq) },
-                )
+            if (isExportingLivePhoto) {
+                // Zero preview overhead during export (just like VideoLyrics)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(24.dp),
+                ) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(38.dp),
+                    )
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Rendering without preview for maximum speed…",
+                            "Render tanpa preview agar jauh lebih cepat…"
+                        ),
+                        color = studioMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            } else {
+                Box(contentAlignment = Alignment.Center) {
+                    PosterEditorSurface(
+                        vm = vm,
+                        captureLayer = layer,
+                        modifier = Modifier.width(posterW),
+                        livePhotoTimeSec = livePhotoTimeSec,
+                        animDurationSec = if (isVideoMode) vm.videoDurationSec.toFloat() else PosterLivePhotoSpec.DURATION_SEC,
+                        loopContinuous = isVideoMode,
+                        frameSeq = targetFrameSeq,
+                        onFrameRecorded = { seq -> recordedFrameSeq.set(seq) },
+                    )
 
-                // Badge interaktif untuk Foto Live / Video
-                if (isAnimatedMode) {
-                    Surface(
-                        onClick = ::togglePreview,
-                        shape = RoundedCornerShape(50),
-                        color = if (isPreviewingLivePhoto) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
-                        } else {
-                            Color.Black.copy(alpha = 0.62f)
-                        },
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    // Minimal top-left studio badge (output format)
+                    if (isAnimatedMode) {
+                        Surface(
+                            onClick = ::togglePreview,
+                            shape = RoundedCornerShape(50),
+                            color = if (isPreviewingLivePhoto) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
+                            } else {
+                                Color.Black.copy(alpha = 0.62f)
+                            },
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(8.dp),
                         ) {
-                            if (isVideoMode) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 Icon(
                                     if (isPreviewingLivePhoto) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = null,
                                     tint = Color.White,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(13.dp),
                                 )
-                            } else {
-                                Canvas(Modifier.size(14.dp)) {
-                                    val c = Offset(size.width / 2f, size.height / 2f)
-                                    drawCircle(
-                                        color = Color(0xFFFFD54F),
-                                        radius = size.minDimension * 0.22f,
-                                        center = c,
-                                    )
-                                    drawCircle(
-                                        color = Color.White,
-                                        radius = size.minDimension * 0.44f,
-                                        center = c,
-                                        style = Stroke(width = 1.4.dp.toPx()),
-                                    )
-                                }
+                                Text(
+                                    text = when {
+                                        isVideoMode -> "${vm.videoQuality.shortLabel} • ${vm.videoDurationSec}s"
+                                        isPreviewingLivePhoto -> "LIVE • 30FPS"
+                                        else -> "LIVE"
+                                    },
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
                             }
-                            Text(
-                                text = when {
-                                    isVideoMode -> "VIDEO • ${vm.videoDurationSec}s"
-                                    isPreviewingLivePhoto -> "LIVE • 30FPS"
-                                    else -> "FOTO LIVE"
-                                },
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
                         }
                     }
                 }
             }
         }
 
-        // Bar ringkas format output (Foto | Foto Live | Video) + tombol cepat Audio/Durasi untuk Video
+        // 2. CapCut-style Compact Output Switcher + Video Transport & Interactive Timeline Strip
         if (vm.mode == PosterMode.PHOTO3D) {
-            Row(
-                Modifier
+            Column(
+                modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
+                    .background(dockSurface)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
-                    modifier = if (isVideoMode) Modifier else Modifier.fillMaxWidth(),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    // Output toggle: Foto | Live | Video
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = dockCard,
                     ) {
-                        PosterOutputFormat.entries.forEach { fmt ->
-                            val selected = vm.outputFormat == fmt
-                            Surface(
-                                onClick = { if (!busy) vm.changeOutputFormat(fmt) },
-                                shape = RoundedCornerShape(11.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                modifier = if (isVideoMode) Modifier else Modifier.weight(1f),
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(
-                                        horizontal = if (isVideoMode) 11.dp else 8.dp,
-                                        vertical = 7.dp,
-                                    ),
+                        Row(
+                            modifier = Modifier.padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PosterOutputFormat.entries.forEach { fmt ->
+                                val selected = vm.outputFormat == fmt
+                                val label = when (fmt) {
+                                    PosterOutputFormat.PHOTO -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Photo", "Foto")
+                                    PosterOutputFormat.FOTO_LIVE -> "Live"
+                                    PosterOutputFormat.VIDEO -> "Video"
+                                }
+                                Surface(
+                                    onClick = { if (!busy) vm.changeOutputFormat(fmt) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                                 ) {
                                     Text(
-                                        text = fmt.label,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else studioMuted,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                         maxLines = 1,
                                     )
                                 }
                             }
                         }
                     }
-                }
-                if (isVideoMode) {
-                    val qualShort = if (vm.videoQuality == PosterVideoQuality.FHD_1080) "1080p" else "720p"
-                    val audioBadge = when (vm.videoAudioSource) {
-                        VideoAudioSource.SONG -> {
-                            val title = vm.videoAudioSong?.title ?: vm.cards.firstOrNull()?.song?.title ?: "Pilih Lagu"
-                            val short = if (title.length > 12) "${title.take(12)}…" else title
-                            "$short • ${vm.videoDurationSec}d • $qualShort"
-                        }
-                        VideoAudioSource.MUTE -> "Bisu • ${vm.videoDurationSec}d • $qualShort"
-                    }
-                    Surface(
-                        onClick = { if (!busy) showVideoAudioDialog = true },
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+
+                    Spacer(Modifier.weight(1f))
+
+                    if (isVideoMode) {
+                        // One-tap Quality Cycle Pill (720p•24 -> 720p•30 -> 1080p)
+                        Surface(
+                            onClick = {
+                                if (!busy) {
+                                    val entries = PosterVideoQuality.entries
+                                    val nextIdx = (vm.videoQuality.ordinal + 1) % entries.size
+                                    vm.videoQuality = entries[nextIdx]
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = dockCard,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                         ) {
-                            Icon(
-                                Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Spacer(Modifier.width(5.dp))
                             Text(
-                                text = audioBadge,
+                                text = vm.videoQuality.shortLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+
+                        // Audio / Clip / Lyrics Editor pill
+                        val audioTitle = when (vm.videoAudioSource) {
+                            VideoAudioSource.SONG -> {
+                                val t = vm.videoAudioSong?.title ?: vm.cards.firstOrNull()?.song?.title ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Song", "Lagu")
+                                if (t.length > 10) "${t.take(10)}…" else t
+                            }
+                            VideoAudioSource.MUTE -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Mute", "Bisu")
+                        }
+                        Surface(
+                            onClick = { if (!busy) showVideoAudioDialog = true },
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = audioTitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    // Toggle collapse/expand editor drawer
+                    IconButton(
+                        onClick = { editorDrawerExpanded = !editorDrawerExpanded },
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(
+                            if (editorDrawerExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                            contentDescription = null,
+                            tint = studioMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                // Slim Interactive Scrubbing Timeline (CapCut-style dual track: Animasi + Audio)
+                if (isAnimatedMode) {
+                    val totalTimelineSec = if (isVideoMode) {
+                        vm.videoDurationSec.coerceIn(3, 300).toFloat()
+                    } else {
+                        PosterLivePhotoSpec.DURATION_SEC
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            onClick = ::togglePreview,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (isPreviewingLivePhoto) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPreviewingLivePhoto) "Pause" else "Play",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            // Subtle dual track bar (visual timeline)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(22.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(Color(0xFF6366F1).copy(alpha = 0.42f)),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(
+                                                if (isVideoMode && vm.videoAudioSource == VideoAudioSource.SONG) {
+                                                    Color(0xFF10B981).copy(alpha = 0.45f)
+                                                } else {
+                                                    Color.White.copy(alpha = 0.12f)
+                                                }
+                                            ),
+                                    )
+                                }
+                                Slider(
+                                    value = scrubPosSec.coerceIn(0f, totalTimelineSec),
+                                    onValueChange = { pos ->
+                                        if (isPreviewingLivePhoto) stopPreview()
+                                        scrubPosSec = pos
+                                        livePhotoTimeSec = pos
+                                    },
+                                    valueRange = 0f..totalTimelineSec,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                                        inactiveTrackColor = Color.Transparent,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "${formatSecMmSs(scrubPosSec.toInt())}/${formatSecMmSs(totalTimelineSec.toInt())}",
+                            color = studioText,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.width(62.dp),
+                        )
                     }
                 }
             }
@@ -2102,20 +2274,54 @@ private fun EditorStep(vm: PosterViewModel) {
             }
         }
 
-        EditorPanel(
-            vm = vm,
-            onReplayPreview = ::playLivePhotoPreview,
-        )
+        if (editorDrawerExpanded || !isDarkStudio) {
+            if (isDarkStudio) {
+                val baseScheme = MaterialTheme.colorScheme
+                MaterialTheme(
+                    colorScheme = androidx.compose.material3.darkColorScheme(
+                        primary = baseScheme.primary,
+                        onPrimary = baseScheme.onPrimary,
+                        primaryContainer = baseScheme.primaryContainer,
+                        onPrimaryContainer = baseScheme.onPrimaryContainer,
+                        secondary = baseScheme.secondary,
+                        onSecondary = baseScheme.onSecondary,
+                        secondaryContainer = Color(0xFF232634),
+                        onSecondaryContainer = Color(0xFFE5E7EB),
+                        background = Color(0xFF0A0B0F),
+                        onBackground = Color(0xFFF3F4F6),
+                        surface = Color(0xFF13151C),
+                        onSurface = Color(0xFFF3F4F6),
+                        surfaceVariant = Color(0xFF1C1F2A),
+                        onSurfaceVariant = Color(0xFF9CA3AF),
+                        surfaceContainerHighest = Color(0xFF232735),
+                        outline = Color(0xFF3E4455),
+                        outlineVariant = Color(0xFF2A2F3D),
+                        error = baseScheme.error,
+                    )
+                ) {
+                    EditorPanel(
+                        vm = vm,
+                        onReplayPreview = ::playLivePhotoPreview,
+                    )
+                }
+            } else {
+                EditorPanel(
+                    vm = vm,
+                    onReplayPreview = ::playLivePhotoPreview,
+                )
+            }
+        }
         Surface(
-            tonalElevation = 4.dp,
+            color = dockSurface,
+            tonalElevation = if (isDarkStudio) 0.dp else 4.dp,
             shadowElevation = 8.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedButton(
                     onClick = {
@@ -2126,16 +2332,26 @@ private fun EditorStep(vm: PosterViewModel) {
                         }
                     },
                     enabled = !busy,
-                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDarkStudio) Color.White.copy(alpha = 0.22f) else MaterialTheme.colorScheme.outline,
+                    ),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                        contentColor = studioText,
+                        disabledContentColor = studioMuted,
+                    ),
+                    modifier = Modifier.weight(1f).height(44.dp),
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         when {
-                            isVideoMode -> "Bagikan Video"
-                            isFotoLive -> "Bagikan FotoLive"
-                            else -> "Bagikan"
-                        }
+                            isVideoMode -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Share", "Bagikan")
+                            isFotoLive -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Share Live", "Bagikan Live")
+                            else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Share", "Bagikan")
+                        },
+                        maxLines = 1,
                     )
                 }
                 Button(
@@ -2147,27 +2363,117 @@ private fun EditorStep(vm: PosterViewModel) {
                         }
                     },
                     enabled = !busy,
-                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1.25f).height(44.dp),
                 ) {
-                    if (busy) {
-                        CircularProgressIndicator(
-                            Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        when {
+                            isVideoMode -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Export Video", "Ekspor Video")
+                            isFotoLive -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Export Live", "Ekspor Live")
+                            else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Save", "Simpan")
+                        },
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+
+    // VideoLyrics-style Export Modal Overlay (zero live preview, ETA, & real Cancel button)
+    if (isExportingLivePhoto) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+            ),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFF15171F),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                tonalElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Videocam,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp),
                         )
-                        if (isExportingLivePhoto) {
-                            Spacer(Modifier.width(8.dp))
-                            Text("${(liveExportProgress * 100).toInt()}%")
-                        }
-                    } else {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = if (isVideoMode) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Rendering Poster Video",
+                                "Merender Poster Video"
+                            )
+                        } else {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Rendering Live Photo",
+                                "Merender Foto Live"
+                            )
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = exportStageText ?: com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Preparing…", "Menyiapkan…"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFB4BAC8),
+                    )
+                    LinearProgressIndicator(
+                        progress = { liveExportProgress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                    )
+                    Text(
+                        text = "${(liveExportProgress * 100).toInt()}%",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Fast mode • preview disabled while rendering",
+                            "Mode cepat • tanpa preview saat render"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF7D8596),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            activeExportJob?.cancel()
+                            activeExportJob = null
+                            busy = false
+                            isExportingLivePhoto = false
+                            exportStageText = null
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text(
-                            when {
-                                isVideoMode -> "Simpan Video"
-                                isFotoLive -> "Simpan FotoLive"
-                                else -> "Simpan"
-                            }
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Cancel", "Batal"),
+                            color = Color.White,
                         )
                     }
                 }
@@ -3116,12 +3422,17 @@ private fun EditorPanel(
     Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 190.dp, max = 235.dp)
-            .background(MaterialTheme.colorScheme.surface),
+            .heightIn(min = 172.dp, max = 216.dp)
+            .background(if (vm.mode == PosterMode.PHOTO3D) Color(0xFF13151C) else MaterialTheme.colorScheme.surface)
+            .animateContentSize(),
     ) {
-        TabRow(
-            selectedTabIndex = selectedTab.ordinal,
-            modifier = Modifier.fillMaxWidth(),
+        // CapCut-style sleek icon-over-label bottom tool dock
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             EditorTab.entries.forEach { tab ->
                 val icon = when (tab) {
@@ -3130,28 +3441,51 @@ private fun EditorPanel(
                     EditorTab.STICKER -> Icons.Rounded.Star
                     EditorTab.CANVAS -> Icons.Rounded.AspectRatio
                 }
-                Tab(
-                    selected = selectedTab == tab,
+                val selected = selectedTab == tab
+                val label = when (tab) {
+                    EditorTab.EDIT -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Layer", "Layer")
+                    EditorTab.EFFECTS -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Effects", "Efek")
+                    EditorTab.STICKER -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sticker", "Stiker")
+                    EditorTab.CANVAS -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Canvas", "Kanvas")
+                }
+                Surface(
                     onClick = { selectedTab = tab },
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = tab.label,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    },
-                )
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                    } else Color.Transparent,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(vertical = 5.dp),
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = null,
+                            tint = if (selected) MaterialTheme.colorScheme.primary
+                            else if (vm.mode == PosterMode.PHOTO3D) Color(0xFF9CA3AF)
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = label,
+                            fontSize = 10.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else if (vm.mode == PosterMode.PHOTO3D) Color(0xFF9CA3AF)
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
+        HorizontalDivider(
+            color = if (vm.mode == PosterMode.PHOTO3D) Color.White.copy(alpha = 0.08f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+        )
 
         Box(
             Modifier
