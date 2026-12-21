@@ -91,14 +91,22 @@ object BeatlesAiExecutor {
                 )
             )
 
-            BeatlesAiIntent.WHO_ARE_YOU -> BeatlesAiExecutionResult(
-                reply = "Aku **BeatlesAi**, asisten Pintasan Ai offline bawaan **Beatles Music** (buatan **${cat.developerName}**). " +
-                    "Aku jalan langsung di HP kamu tanpa makan kuota — bisa diajak ngobrol santai, jelasin fitur, bikin playlist, sampai langsung atur volume & bass!",
-                chips = listOf(
-                    BeatlesAiChip("Bisa bantu apa aja?", BeatlesAiAction.SendPrompt("Bisa bantu apa aja?")),
-                    BeatlesAiChip("Tentang Developer", BeatlesAiAction.Navigate("settings/about")),
-                )
-            )
+            BeatlesAiIntent.WHO_ARE_YOU -> {
+                val featMatch = matchBestFeature(low, prediction.normalizedText, cat, minScore = 11.0)
+                    ?.takeIf { it.id != "beatles_ai" && it.id != "home" }
+                if (featMatch != null) {
+                    formatFeatureResult(featMatch, cat)
+                } else {
+                    BeatlesAiExecutionResult(
+                        reply = "Aku **BeatlesAi**, asisten Pintasan Ai offline bawaan **Beatles Music** (buatan **${cat.developerName}**). " +
+                            "Aku jalan langsung di HP kamu tanpa makan kuota — bisa diajak ngobrol santai, jelasin semua fitur & pengaturan Beatles Music, bikin playlist, sampai langsung atur volume & bass!",
+                        chips = listOf(
+                            BeatlesAiChip("Bisa bantu apa aja?", BeatlesAiAction.SendPrompt("Bisa bantu apa aja?")),
+                            BeatlesAiChip("Tentang Developer", BeatlesAiAction.Navigate("settings/about")),
+                        )
+                    )
+                }
+            }
 
             BeatlesAiIntent.HELP -> BeatlesAiExecutionResult(
                 reply = "Ini beberapa hal yang bisa langsung aku bantu di **Beatles Music**:\n" +
@@ -115,13 +123,17 @@ object BeatlesAiExecutor {
             )
 
             BeatlesAiIntent.ABOUT_APP -> BeatlesAiExecutionResult(
-                reply = "**Beatles Music** adalah aplikasi pemutar & streaming musik karya **${cat.developerName}** dengan " +
-                    "Equalizer 10-band + Bass Boost ekstrem, lirik tersinkron & terjemahan, Poster/Video Lirik, Mode Film, Mode Game Musik, Mode Baca Cerita, Beatles Cloud, Chat Publik, dan Dengar Bersama.",
+                reply = "**Beatles Music** adalah aplikasi hiburan lengkap karya **${cat.developerName}**:\n" +
+                    "• **Musik & Audio:** Equalizer 10-band + Bass Boost ekstrem (`0–24 dB`), Crossfade/Automix/Skip Silence/Late Night Mode, Voice Command, Google Cast, & Alarm Musik Pagi.\n" +
+                    "• **Lirik & Visual:** Lirik sinkron multi-provider (`LRCLIB`, `KuGou`, `BetterLyrics`, `SimpMusic`, `RushLyrics`), Romanisasi 12 bahasa, Terjemahan Lirik AI, Poster/Video Lirik, CanvasArt, Dynamic Island, 14 Tema & Toko Font.\n" +
+                    "• **Mode Tambahan:** Mode Film (PiP & offline), Mode Game Musik (**13 mini-game**), & Mode Baca Cerita multi-server.\n" +
+                    "• **Sosial & Cloud:** Beatles Cloud, Chat Publik, Top Rank (EXP & Streak), Dengar Bersama, Kenali Lagu, Wrapped, & Lapor Bug.\n" +
+                    "• **Privasi & Data:** Blokir screenshot, jeda/hapus riwayat, cache manager, & backup/impor CSV.",
                 chips = listOf(
-                    BeatlesAiChip("Tentang Developer", BeatlesAiAction.Navigate("settings/about")),
+                    BeatlesAiChip("Pengaturan", BeatlesAiAction.Navigate("settings")),
                     BeatlesAiChip("Mode Film", BeatlesAiAction.Navigate("movie_home")),
                     BeatlesAiChip("Mode Game", BeatlesAiAction.Navigate("game_home")),
-                    BeatlesAiChip("Equalizer", BeatlesAiAction.Navigate("equalizer")),
+                    BeatlesAiChip("Tentang Dev", BeatlesAiAction.Navigate("settings/about")),
                 )
             )
 
@@ -155,24 +167,31 @@ object BeatlesAiExecutor {
             BeatlesAiIntent.EQ_CONTROL -> handleEqControl(low, norm, state)
             BeatlesAiIntent.CONTROL -> handleControl(low, state)
             BeatlesAiIntent.PLAY_SEARCH -> handlePlaySearch(rawText, norm)
-            BeatlesAiIntent.LYRICS_OPEN -> handleLyrics(low)
+            BeatlesAiIntent.LYRICS_OPEN -> handleLyrics(low, prediction.normalizedText, cat)
             BeatlesAiIntent.SAVE_DOWNLOAD -> handleSaveDownload(low, state)
-            BeatlesAiIntent.MODES_OPEN -> handleModes(low)
-            BeatlesAiIntent.COMMUNITY_CLOUD -> handleCommunity(low)
-            BeatlesAiIntent.FIND_FEATURE -> handleFindFeature(low, cat)
+            BeatlesAiIntent.MODES_OPEN -> handleModes(low, prediction.normalizedText, cat)
+            BeatlesAiIntent.COMMUNITY_CLOUD -> handleCommunity(low, prediction.normalizedText, cat)
+            BeatlesAiIntent.FIND_FEATURE -> handleFindFeature(low, prediction.normalizedText, cat)
             BeatlesAiIntent.TROUBLESHOOT -> handleTroubleshoot(low, cat, state)
             BeatlesAiIntent.NOW_PLAYING -> handleNowPlaying(state)
             BeatlesAiIntent.STATS_INFO -> handleStats(low)
-            BeatlesAiIntent.UNKNOWN -> BeatlesAiExecutionResult(
-                reply = "Hmm, itu agak di luar pembahasan Beatles Music nih. " +
-                    "Aku paling jago bantu urusan aplikasi **Beatles Music** — mulai dari buat playlist, atur suara/bass, buka Mode Film/Game/Baca, sampai cari fitur.",
-                chips = listOf(
-                    BeatlesAiChip("Bisa bantu apa aja?", BeatlesAiAction.SendPrompt("Bisa bantu apa aja?")),
-                    BeatlesAiChip("Gimana buat playlist?", BeatlesAiAction.SendPrompt("Gimana buat playlist?")),
-                    BeatlesAiChip("Suaranya kekecilan", BeatlesAiAction.SendPrompt("Suaranya kekecilan")),
-                    BeatlesAiChip("Bass nya kekencengan", BeatlesAiAction.SendPrompt("Bass nya kekencengan")),
-                )
-            )
+            BeatlesAiIntent.UNKNOWN -> {
+                val rescued = matchBestFeature(low, prediction.normalizedText, cat, minScore = 11.0)
+                if (rescued != null) {
+                    formatFeatureResult(rescued, cat)
+                } else {
+                    BeatlesAiExecutionResult(
+                        reply = "Hmm, itu agak di luar pembahasan Beatles Music nih. " +
+                            "Aku tahu semua fitur & pengaturan **Beatles Music** — tanya aja soal Tema, Font, Dynamic Island, Crossfade, Romanisasi, Penyedia Lirik, Privasi, Backup, Mode Film, 13 Mini-Game, Mode Baca, atau atur suara & bass!",
+                        chips = listOf(
+                            BeatlesAiChip("Semua Fitur Beatles", BeatlesAiAction.SendPrompt("Apa itu Beatles Music?")),
+                            BeatlesAiChip("Pengaturan", BeatlesAiAction.Navigate("settings")),
+                            BeatlesAiChip("Bass kekencengan", BeatlesAiAction.SendPrompt("Bass nya kekencengan")),
+                            BeatlesAiChip("Buat Playlist", BeatlesAiAction.SendPrompt("Gimana buat playlist?")),
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -499,20 +518,30 @@ object BeatlesAiExecutor {
         )
     }
 
-    private fun handleLyrics(low: String): BeatlesAiExecutionResult {
+    private fun handleLyrics(low: String, norm: String, cat: BeatlesAiCatalog): BeatlesAiExecutionResult {
+        val matched = matchBestFeature(low, norm, cat, minScore = 7.0)
+        if (matched != null && matched.id in setOf("poster", "settings/content/romanization", "content_lyrics_providers", "settings/ai", "app_lyrics_style")) {
+            return formatFeatureResult(matched, cat)
+        }
         return if (low.contains("poster") || low.contains("video lirik")) {
-            BeatlesAiExecutionResult(
-                reply = "Untuk membuat **Poster & Video Lirik**, buka menu **Poster** langsung lewat tombol di bawah ini!",
-                chips = listOf(BeatlesAiChip("Buka Poster", BeatlesAiAction.Navigate("poster")))
-            )
+            cat.features.firstOrNull { it.id == "poster" }?.let { formatFeatureResult(it, cat) }
+                ?: BeatlesAiExecutionResult(
+                    reply = "Untuk membuat **Poster & Video Lirik**, buka menu **Poster** langsung lewat tombol di bawah ini!",
+                    chips = listOf(BeatlesAiChip("Buka Poster", BeatlesAiAction.Navigate("poster")))
+                )
         } else {
             BeatlesAiExecutionResult(
-                reply = "Lirik tersinkron, terjemahan, dan fitur chord bisa dibuka langsung dari layar **Player** saat lagu diputar. " +
-                    "Kalau mau atur bahasa/terjemahan lirik, buka **Pengaturan Konten & AI Lirik**.",
+                reply = "Lirik tersinkron, terjemahan, & chord bisa dibuka dari layar **Player**. " +
+                    "Semua setting lirik ada di:\n" +
+                    "• **Gaya/Animasi/Glow/Font Lirik:** Pengaturan › Tampilan\n" +
+                    "• **Penyedia Lirik** (`LRCLIB`, `KuGou`, `BetterLyrics`, `SimpMusic`, `RushLyrics`): Pengaturan › Konten\n" +
+                    "• **Romanisasi (12 bahasa):** Pengaturan › Konten › Romanisasi Lirik\n" +
+                    "• **Terjemahan Lirik AI:** Pengaturan › Terjemahan Lirik AI",
                 chips = listOf(
-                    BeatlesAiChip("Atur Terjemahan Lirik", BeatlesAiAction.Navigate("settings/ai")),
+                    BeatlesAiChip("Romanisasi", BeatlesAiAction.Navigate("settings/content/romanization")),
+                    BeatlesAiChip("AI Terjemahan", BeatlesAiAction.Navigate("settings/ai")),
+                    BeatlesAiChip("Gaya Lirik", BeatlesAiAction.Navigate("settings/appearance")),
                     BeatlesAiChip("Poster Lirik", BeatlesAiAction.Navigate("poster")),
-                    BeatlesAiChip("Pengaturan Konten", BeatlesAiAction.Navigate("settings/content")),
                 )
             )
         }
@@ -543,28 +572,44 @@ object BeatlesAiExecutor {
         )
     }
 
-    private fun handleModes(low: String): BeatlesAiExecutionResult {
+    private fun handleModes(low: String, norm: String, cat: BeatlesAiCatalog): BeatlesAiExecutionResult {
+        val specific = matchBestFeature(low, norm, cat, minScore = 9.0)
+        if (specific != null && specific.id.startsWith("game_") && specific.id != "game_home") {
+            return formatFeatureResult(specific, cat)
+        }
         return when {
+            low.contains("ada game apa") || low.contains("daftar game") || low.contains("list game") ->
+                cat.features.firstOrNull { it.id == "game_home" }?.let { formatFeatureResult(it, cat) }
+                    ?: BeatlesAiExecutionResult(reply = "Buka **Mode Game** untuk melihat 13 mini-game musik!", chips = listOf(BeatlesAiChip("Mode Game", BeatlesAiAction.Navigate("game_home"))))
             low.contains("film") || low.contains("movie") || low.contains("dracin") || low.contains("drama") ->
                 BeatlesAiExecutionResult(
-                    reply = "Mode Film siap dibuka! Di sana kamu bisa streaming, pakai **PiP**, dan download film offline.",
+                    reply = "**Mode Film** siap dibuka! Mendukung streaming, **PiP** background, dan download film offline.",
                     chips = listOf(
                         BeatlesAiChip("Buka Mode Film", BeatlesAiAction.Navigate("movie_home")),
                         BeatlesAiChip("Cari Film", BeatlesAiAction.Navigate("movie_search")),
+                        BeatlesAiChip("Library Film", BeatlesAiAction.Navigate("movie_library")),
                     )
                 )
             low.contains("game") || low.contains("arcade") || low.contains("piano tiles") || low.contains("main") ->
                 BeatlesAiExecutionResult(
-                    reply = "Ada 13 mini-game musik seru di **Mode Game**! Langsung gass lewat tombol di bawah.",
-                    chips = listOf(BeatlesAiChip("Buka Mode Game", BeatlesAiAction.Navigate("game_home")))
+                    reply = "Ada **13 mini-game musik** di **Mode Game**: Rhythm Memory, Missing Lyrics, Beat Catcher, Pitch Quiz, Chord Master, Tempo Tap, Piano Tiles, Beat Dodger, Wave Rider, Vinyl Stop, Song Quiz, Lyric Scramble, & Memory Match!",
+                    chips = listOf(
+                        BeatlesAiChip("Buka Mode Game", BeatlesAiAction.Navigate("game_home")),
+                        BeatlesAiChip("Piano Tiles", BeatlesAiAction.Navigate("game_piano_tiles")),
+                        BeatlesAiChip("Song Quiz", BeatlesAiAction.Navigate("game_song_quiz")),
+                    )
                 )
             low.contains("baca") || low.contains("cerita") || low.contains("komik") || low.contains("webtoon") ->
                 BeatlesAiExecutionResult(
-                    reply = "**Mode Baca Cerita** punya banyak server komik/webtoon & fitur baca offline. Yuk buka!",
-                    chips = listOf(BeatlesAiChip("Buka Mode Baca", BeatlesAiAction.Navigate("story_home")))
+                    reply = "**Mode Baca Cerita** mendukung multi-server (Server 1–8), jadwal rilis, playlist cerita, pengaturan pembaca, dan download offline!",
+                    chips = listOf(
+                        BeatlesAiChip("Buka Mode Baca", BeatlesAiAction.Navigate("story_home")),
+                        BeatlesAiChip("Jadwal Rilis", BeatlesAiAction.Navigate("story_schedule")),
+                        BeatlesAiChip("Library Cerita", BeatlesAiAction.Navigate("story_library")),
+                    )
                 )
             else -> BeatlesAiExecutionResult(
-                reply = "Mau pindah ke mode apa nih? Beatles Music punya **Mode Film**, **Mode Game**, dan **Mode Baca Cerita**.",
+                reply = "Mau pindah ke mode apa nih? Beatles Music punya **Mode Film**, **Mode Game (13 mini-game)**, dan **Mode Baca Cerita**.",
                 chips = listOf(
                     BeatlesAiChip("Mode Film", BeatlesAiAction.Navigate("movie_home")),
                     BeatlesAiChip("Mode Game", BeatlesAiAction.Navigate("game_home")),
@@ -574,7 +619,11 @@ object BeatlesAiExecutor {
         }
     }
 
-    private fun handleCommunity(low: String): BeatlesAiExecutionResult {
+    private fun handleCommunity(low: String, norm: String, cat: BeatlesAiCatalog): BeatlesAiExecutionResult {
+        val specific = matchBestFeature(low, norm, cat, minScore = 9.0)
+        if (specific != null && specific.id in setOf("cloud_chat", "cloud_leaderboard", "cloud_user_search", "cloud_reports", "listen_together", "settings/integrations/listen_together", "cloud_account")) {
+            return formatFeatureResult(specific, cat)
+        }
         return when {
             low.contains("chat") -> BeatlesAiExecutionResult(
                 reply = "Yuk gabung ngobrol dan share lagu langsung di **Chat Publik Beatles**!",
@@ -593,7 +642,10 @@ object BeatlesAiExecutor {
             low.contains("dengar bersama") || low.contains("listen together") || low.contains("ruang") ->
                 BeatlesAiExecutionResult(
                     reply = "Fitur **Dengar Bersama** memungkinkan kamu dengerin lagu bareng teman secara online!",
-                    chips = listOf(BeatlesAiChip("Buka Dengar Bersama", BeatlesAiAction.Navigate("listen_together")))
+                    chips = listOf(
+                        BeatlesAiChip("Buka Dengar Bersama", BeatlesAiAction.Navigate("listen_together")),
+                        BeatlesAiChip("Pengaturan", BeatlesAiAction.Navigate("settings/integrations/listen_together")),
+                    )
                 )
             low.contains("bug") || low.contains("saran") || low.contains("lapor") ->
                 BeatlesAiExecutionResult(
@@ -601,7 +653,7 @@ object BeatlesAiExecutor {
                     chips = listOf(BeatlesAiChip("Lapor Bug & Saran", BeatlesAiAction.Navigate("cloud_reports")))
                 )
             else -> BeatlesAiExecutionResult(
-                reply = "Di **Kelola Profil & Akun**, kamu bisa login Beatles Cloud, ubah avatar/banner, atur playlist Publik/Privat, dan sinkron otomatis.",
+                reply = "Di **Kelola Profil & Akun**, kamu bisa login Beatles Cloud, ubah/hapus avatar & banner, atur playlist Publik/Privat, dan sinkron otomatis.",
                 chips = listOf(
                     BeatlesAiChip("Profil & Akun", BeatlesAiAction.Navigate("cloud_account")),
                     BeatlesAiChip("Chat Publik", BeatlesAiAction.Navigate("cloud_chat")),
@@ -611,29 +663,94 @@ object BeatlesAiExecutor {
         }
     }
 
-    private fun handleFindFeature(low: String, cat: BeatlesAiCatalog): BeatlesAiExecutionResult {
-        val matched = when {
-            low.contains("tema") || low.contains("warna") -> cat.features.firstOrNull { it.id == "settings/appearance/theme" }
-            low.contains("font") -> cat.features.firstOrNull { it.id == "settings/appearance/fonts/store" }
-            low.contains("tampilan") || low.contains("navbar") -> cat.features.firstOrNull { it.id == "settings/appearance" }
-            low.contains("alarm") -> cat.features.firstOrNull { it.id == "settings/alarm" }
-            low.contains("backup") || low.contains("restore") -> cat.features.firstOrNull { it.id == "settings/backup_restore" }
-            low.contains("discord") -> cat.features.firstOrNull { it.id == "settings/integrations/discord" }
-            low.contains("lastfm") || low.contains("scrobbl") -> cat.features.firstOrNull { it.id == "settings/integrations/lastfm" }
-            low.contains("kenali") || low.contains("mic") || low.contains("shazam") -> cat.features.firstOrNull { it.id == "recognition" }
-            low.contains("cache") || low.contains("penyimpanan") -> cat.features.firstOrNull { it.id == "settings/storage" }
-            else -> cat.features.firstOrNull { it.id == "settings" }
-        }
+    private fun handleFindFeature(low: String, norm: String, cat: BeatlesAiCatalog): BeatlesAiExecutionResult {
+        val matched = matchBestFeature(low, norm, cat, minScore = 4.0)
         if (matched != null) {
-            return BeatlesAiExecutionResult(
-                reply = "Fitur **${matched.title}** ada di **${matched.path}**. Klik tombol di bawah buat langsung buka!",
-                chips = listOf(BeatlesAiChip("Buka ${matched.title}", BeatlesAiAction.Navigate(matched.route)))
-            )
+            return formatFeatureResult(matched, cat)
         }
         return BeatlesAiExecutionResult(
-            reply = "Kamu bisa buka halaman **Pengaturan** untuk mengatur tema, font, pemutar, penyimpanan, backup, dan integrasi.",
-            chips = listOf(BeatlesAiChip("Buka Pengaturan", BeatlesAiAction.Navigate("settings")))
+            reply = "Kamu bisa buka halaman **Pengaturan** untuk mengatur Tampilan, Tema, Font, Dynamic Island, Pemutar & Audio, Konten, Romanisasi, AI Lirik, Privasi, Penyimpanan, Backup, Integrasi, dan Pembaruan.",
+            chips = listOf(
+                BeatlesAiChip("Pengaturan", BeatlesAiAction.Navigate("settings")),
+                BeatlesAiChip("Tampilan", BeatlesAiAction.Navigate("settings/appearance")),
+                BeatlesAiChip("Pemutar & Audio", BeatlesAiAction.Navigate("settings/player")),
+                BeatlesAiChip("Konten & Lirik", BeatlesAiAction.Navigate("settings/content")),
+            )
         )
+    }
+
+    private fun formatFeatureResult(feature: BeatlesAiFeature, cat: BeatlesAiCatalog): BeatlesAiExecutionResult {
+        val detail = if (feature.desc.isNotBlank()) "\n${feature.desc}" else ""
+        val chips = mutableListOf(BeatlesAiChip("Buka ${feature.title.take(22)}", BeatlesAiAction.Navigate(feature.route)))
+        if (feature.id.startsWith("settings/appearance") && feature.route != "settings/appearance") {
+            chips.add(BeatlesAiChip("Semua Tampilan", BeatlesAiAction.Navigate("settings/appearance")))
+        } else if (feature.id == "settings/content/romanization") {
+            chips.add(BeatlesAiChip("Pengaturan Konten", BeatlesAiAction.Navigate("settings/content")))
+        } else if (feature.route == "settings/player") {
+            chips.add(BeatlesAiChip("Buka Equalizer", BeatlesAiAction.Navigate("equalizer")))
+        } else if (feature.id.startsWith("game_") && feature.id != "game_home") {
+            chips.add(BeatlesAiChip("Semua Game", BeatlesAiAction.Navigate("game_home")))
+        }
+        return BeatlesAiExecutionResult(
+            reply = "**${feature.title}**\nLokasi: **${feature.path}**$detail",
+            chips = chips,
+        )
+    }
+
+    private val stopWords = setOf(
+        "dimana", "mana", "di", "ke", "dari", "yang", "apa", "itu", "ini", "cara",
+        "gimana", "bagaimana", "bisa", "mau", "aku", "gw", "saya", "kamu", "tolong",
+        "buka", "aktifkan", "nyalakan", "matikan", "setting", "pengaturan", "atur",
+        "fitur", "beatles", "music", "dong", "ya", "nih", "sih", "bro", "bang",
+        "kak", "min", "ada", "aja", "saja", "nya", "buat", "ganti", "ubah", "lihat",
+    )
+
+    private fun matchBestFeature(
+        low: String,
+        norm: String,
+        cat: BeatlesAiCatalog,
+        minScore: Double,
+    ): BeatlesAiFeature? {
+        val qTokens = norm.split(" ").filter { it.length >= 2 && it !in stopWords }.toSet()
+        var best: BeatlesAiFeature? = null
+        var bestScore = 0.0
+        for (f in cat.features) {
+            var score = 0.0
+            val titleLow = f.title.lowercase(Locale.ROOT)
+            if (titleLow.length >= 4 && (low.contains(titleLow) || norm.contains(titleLow))) {
+                score += 14.0
+            }
+            for (s in f.syn) {
+                val sl = s.lowercase(Locale.ROOT)
+                if (sl.length >= 3 && (low.contains(sl) || norm.contains(sl))) {
+                    score = maxOf(score, 12.0 + (sl.length * 0.25))
+                }
+            }
+            if (qTokens.isNotEmpty()) {
+                val headTokens = (titleLow + " " + f.syn.joinToString(" "))
+                    .lowercase(Locale.ROOT)
+                    .split(Regex("[^a-z0-9]+"))
+                    .filter { it.length >= 2 }
+                    .toSet()
+                val descTokens = f.desc
+                    .lowercase(Locale.ROOT)
+                    .split(Regex("[^a-z0-9]+"))
+                    .filter { it.length >= 3 }
+                    .toSet()
+                for (t in qTokens) {
+                    if (t in headTokens) score += 4.0
+                    else if (t in descTokens) score += 1.5
+                }
+            }
+            // Prefer specific sub-pages over generic "settings" root when scores tie
+            if (f.id == "settings" && score < 13.0) score *= 0.4
+            if (f.id == "home" && score < 13.0) score *= 0.4
+            if (score > bestScore) {
+                bestScore = score
+                best = f
+            }
+        }
+        return if (bestScore >= minScore) best else null
     }
 
     private fun handleTroubleshoot(
@@ -647,7 +764,12 @@ object BeatlesAiExecutor {
             low.contains("bass") && (low.contains("pecah") || low.contains("kenc")) -> "bass_too_high"
             low.contains("gagal") && (low.contains("putar") || low.contains("mutar")) -> "playback_fails"
             low.contains("background") || low.contains("latar") || low.contains("berhenti sendiri") -> "stops_background"
+            low.contains("sinkron") && low.contains("lirik") -> "lyrics_offsync"
             low.contains("lirik") -> "lyrics_missing"
+            low.contains("island") -> "island_missing"
+            low.contains("widget") -> "widget_stale"
+            low.contains("penuh") || low.contains("full") -> "storage_full"
+            low.contains("pencarian") || low.contains("kosong") -> "search_empty"
             low.contains("offline") || low.contains("download") -> "offline_scan"
             low.contains("berat") || low.contains("lag") -> "slow_lag"
             low.contains("bluetooth") -> "bluetooth_issue"

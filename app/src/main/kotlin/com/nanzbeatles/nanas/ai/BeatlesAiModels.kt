@@ -79,6 +79,8 @@ data class BeatlesAiFeature(
     val title: String,
     val route: String,
     val path: String,
+    val desc: String = "",
+    val syn: List<String> = emptyList(),
 )
 
 data class BeatlesAiProblem(

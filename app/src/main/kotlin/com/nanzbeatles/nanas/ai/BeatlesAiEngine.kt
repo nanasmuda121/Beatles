@@ -71,12 +71,19 @@ class BeatlesAiEngine(private val context: Context) {
         if (featArr != null) {
             for (i in 0 until featArr.length()) {
                 val o = featArr.getJSONObject(i)
+                val synArr = o.optJSONArray("syn")
+                val synList = mutableListOf<String>()
+                if (synArr != null) {
+                    for (j in 0 until synArr.length()) synList.add(synArr.getString(j))
+                }
                 featList.add(
                     BeatlesAiFeature(
                         id = o.getString("id"),
                         title = o.getString("title"),
                         route = o.getString("route"),
                         path = o.getString("path"),
+                        desc = o.optString("desc", ""),
+                        syn = synList,
                     )
                 )
             }
