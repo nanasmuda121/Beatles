@@ -118,6 +118,7 @@ val StreakInitializedZeroV2Key = booleanPreferencesKey("streakInitializedZeroV2"
 val ProfileSealMigratedV1Key = booleanPreferencesKey("profileSealMigratedV1")
 val BeatlesCloudTokenKey = stringPreferencesKey("beatlesCloudToken")
 val BeatlesCloudUserJsonKey = stringPreferencesKey("beatlesCloudUserJson")
+val BeatlesCloudLastUserIdKey = longPreferencesKey("beatlesCloudLastUserId")
 val BeatlesCloudAutoSyncYtKey = booleanPreferencesKey("beatlesCloudAutoSyncYt")
 val BeatlesCloudLastCheckinWibKey = stringPreferencesKey("beatlesCloudLastCheckinWib")
 val BeatlesCloudSyncedPlaylistsJsonKey = stringPreferencesKey("beatlesCloudSyncedPlaylistsJson")

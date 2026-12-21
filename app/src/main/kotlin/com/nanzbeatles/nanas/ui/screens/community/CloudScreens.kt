@@ -435,6 +435,17 @@ fun CloudAccountScreen(
     val user = session.user
     val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
 
+    LaunchedEffect(session.isLoggedIn, user?.id) {
+        if (session.isLoggedIn) {
+            repo.refreshMe()
+            repo.pullCloudLibraryToLocal(
+                pushLocalExtras = false,
+                replaceSyncedState = true,
+                force = false,
+            )
+        }
+    }
+
     var authTab by rememberSaveable { mutableIntStateOf(0) } // 0 Login, 1 Register, 2 Reset Request
     var username by rememberSaveable { mutableStateOf("") }
     var displayName by rememberSaveable { mutableStateOf("") }
@@ -851,7 +862,16 @@ fun CloudAccountScreen(
                                             isEarlyUser = user.isEarlyUser,
                                         )
                                     }
-                                    IconButton(onClick = { scope.launch { repo.refreshMe() } }) {
+                                    IconButton(onClick = {
+                                        scope.launch {
+                                            repo.refreshMe()
+                                            repo.pullCloudLibraryToLocal(
+                                                pushLocalExtras = false,
+                                                replaceSyncedState = true,
+                                                force = true,
+                                            )
+                                        }
+                                    }) {
                                         Icon(
                                             painterResource(R.drawable.refresh),
                                             contentDescription = "Segarkan",

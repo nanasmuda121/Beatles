@@ -349,11 +349,23 @@ fun ProfileScreen(
     val palette = rememberProfilePalette()
     val activeLangTag = com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag
     val cloudSession by cloudViewModel.repo.sessionState.collectAsState()
+    val cloudMediaState by cloudViewModel.repo.mediaUploadState.collectAsState()
 
     LaunchedEffect(Unit) {
         StreakManager.ensureInitialized(context)
         MusicJourneyManager.ensureInitialized(context)
         DailyMissionManager.ensureInitialized(context, MusicJourneyManager.state.value.levelSpec.level)
+    }
+
+    LaunchedEffect(cloudSession.isLoggedIn, cloudSession.user?.id) {
+        if (cloudSession.isLoggedIn) {
+            cloudViewModel.repo.refreshMe()
+            cloudViewModel.repo.pullCloudLibraryToLocal(
+                pushLocalExtras = false,
+                replaceSyncedState = true,
+                force = false,
+            )
+        }
     }
 
     val streakState by StreakManager.state.collectAsState()
@@ -380,6 +392,7 @@ fun ProfileScreen(
 
     val isSpotifyLoggedIn = providerVisualState.isSpotifyLoggedIn
     val cloudProfileUser = cloudSession.user
+    val isCloudProfileActive = cloudSession.isLoggedIn && cloudProfileUser != null
 
     val resolvedAccountAvatarUrl = remember(cloudProfileUser?.avatarUrl, isSpotifyLoggedIn, spotifyImage) {
         when {
@@ -389,32 +402,58 @@ fun ProfileScreen(
         }
     }
 
-    val displayName = remember(localName, cloudProfileUser?.displayName, isSpotifyLoggedIn, spotifyName) {
-        when {
+    val displayName = remember(isCloudProfileActive, localName, cloudProfileUser?.displayName, cloudProfileUser?.username, isSpotifyLoggedIn, spotifyName) {
+        if (isCloudProfileActive) {
+            cloudProfileUser!!.displayName.ifBlank { cloudProfileUser.username }.ifBlank { "User" }
+        } else when {
             localName.isNotBlank() && localName != "User" -> localName
-            !cloudProfileUser?.displayName.isNullOrBlank() -> cloudProfileUser!!.displayName
             isSpotifyLoggedIn && spotifyName.isNotBlank() -> spotifyName
             localName.isNotBlank() -> localName
             else -> "User"
         }
     }
-    val displayHandle = remember(localHandle, cloudProfileUser?.username, isSpotifyLoggedIn, spotifyEmail, spotifyName) {
-        val spotifyHandle = when {
-            isSpotifyLoggedIn && spotifyEmail.isNotBlank() -> spotifyEmail.substringBefore("@")
-            isSpotifyLoggedIn && spotifyName.isNotBlank() -> spotifyName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._]"), "")
-            else -> ""
+    val displayHandle = remember(isCloudProfileActive, localHandle, cloudProfileUser?.username, isSpotifyLoggedIn, spotifyEmail, spotifyName) {
+        if (isCloudProfileActive) {
+            "@${cloudProfileUser!!.username}"
+        } else {
+            val spotifyHandle = when {
+                isSpotifyLoggedIn && spotifyEmail.isNotBlank() -> spotifyEmail.substringBefore("@")
+                isSpotifyLoggedIn && spotifyName.isNotBlank() -> spotifyName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._]"), "")
+                else -> ""
+            }
+            val raw = when {
+                localHandle.isNotBlank() && localHandle != "@user" -> localHandle
+                spotifyHandle.isNotBlank() -> "@$spotifyHandle"
+                localHandle.isNotBlank() -> localHandle
+                else -> "@user"
+            }
+            if (raw.startsWith("@")) raw else "@$raw"
         }
-        val raw = when {
-            localHandle.isNotBlank() && localHandle != "@user" -> localHandle
-            !cloudProfileUser?.username.isNullOrBlank() -> "@${cloudProfileUser!!.username}"
-            spotifyHandle.isNotBlank() -> "@$spotifyHandle"
-            localHandle.isNotBlank() -> localHandle
-            else -> "@user"
-        }
-        if (raw.startsWith("@")) raw else "@$raw"
     }
-    val displayAvatarUri = remember(localAvatarUri, resolvedAccountAvatarUrl) {
-        localAvatarUri.ifBlank { resolvedAccountAvatarUrl }
+    val displayAvatarUri = remember(isCloudProfileActive, cloudProfileUser?.avatarUrl, cloudMediaState.previewAvatarUrl, localAvatarUri, resolvedAccountAvatarUrl) {
+        if (isCloudProfileActive) {
+            cloudMediaState.previewAvatarUrl ?: cloudProfileUser!!.avatarUrl
+        } else {
+            localAvatarUri.ifBlank { resolvedAccountAvatarUrl }
+        }
+    }
+    val displayBannerUri = remember(isCloudProfileActive, cloudProfileUser?.bannerUrl, cloudMediaState.previewBannerUrl, localBannerUri) {
+        if (isCloudProfileActive) {
+            cloudMediaState.previewBannerUrl ?: cloudProfileUser!!.bannerUrl
+        } else {
+            localBannerUri
+        }
+    }
+    val displayBannerIsVideo = remember(isCloudProfileActive, cloudProfileUser?.bannerType, cloudMediaState.previewBannerUrl, cloudMediaState.previewBannerIsVideo, localBannerIsVideo) {
+        if (isCloudProfileActive) {
+            if (cloudMediaState.previewBannerUrl != null) cloudMediaState.previewBannerIsVideo
+            else cloudProfileUser!!.bannerType == "video"
+        } else {
+            localBannerIsVideo
+        }
+    }
+    val displayBio = remember(isCloudProfileActive, cloudProfileUser?.bio, localBio) {
+        if (isCloudProfileActive) cloudProfileUser!!.bio else localBio
     }
 
     // Local backup saves ONLY Playlists/Library & Beatles Account (Streak/EXP remain server-only).
@@ -639,7 +678,7 @@ fun ProfileScreen(
             // 2. UNIFIED PROFILE HEADER (BANNER + AVATAR + SINGLE MANAGE BUTTON)
             // =========================================================================
             item(key = "profile_identity_header") {
-                val hasCustomBanner = localBannerUri.isNotBlank()
+                val hasCustomBanner = displayBannerUri.isNotBlank()
                 val headerTextPrimary = if (hasCustomBanner) Color.White else palette.textPrimary
                 val headerTextSecondary = if (hasCustomBanner) Color(0xFFD0D5E0) else palette.textSecondary
                 val headerTextMuted = if (hasCustomBanner) Color(0xFFA0A6B4) else palette.textMuted
@@ -664,16 +703,16 @@ fun ProfileScreen(
                 ) {
                     // Background Layer: Custom Photo/Video Banner OR Decorative Vinyl Grooves
                     if (hasCustomBanner) {
-                        if (localBannerIsVideo) {
+                        if (displayBannerIsVideo) {
                             LoopingVideoBanner(
-                                videoUriString = localBannerUri,
+                                videoUriString = displayBannerUri,
                                 modifier = Modifier
                                     .matchParentSize()
                                     .clip(RoundedCornerShape(22.dp))
                             )
                         } else {
                             AsyncImage(
-                                model = localBannerUri,
+                                model = displayBannerUri,
                                 contentDescription = "Banner Profil",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -934,10 +973,10 @@ fun ProfileScreen(
                                 Spacer(modifier = Modifier.height(5.dp))
 
                                 Text(
-                                    text = if (localBio.isBlank() || localBio == "Belum ada bio" || localBio == "No bio yet") {
+                                    text = if (displayBio.isBlank() || displayBio == "Belum ada bio" || displayBio == "No bio yet") {
                                         com.nanzbeatles.nanas.utils.AppLocaleManager.localized("No bio yet", "Belum ada bio")
                                     } else {
-                                        localBio
+                                        displayBio
                                     },
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
@@ -1853,10 +1892,10 @@ fun ProfileScreen(
             data = ProfileShareCanvasData(
                 displayName = displayName,
                 displayHandle = displayHandle,
-                bio = localBio,
+                bio = displayBio,
                 avatarUri = displayAvatarUri,
-                bannerUri = localBannerUri,
-                bannerIsVideo = localBannerIsVideo,
+                bannerUri = displayBannerUri,
+                bannerIsVideo = displayBannerIsVideo,
                 streakState = streakState,
                 journeyState = journeyState,
                 topSongs = mergedTopSongs,
