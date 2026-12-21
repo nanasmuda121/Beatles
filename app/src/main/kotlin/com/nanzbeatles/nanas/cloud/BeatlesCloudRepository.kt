@@ -8,6 +8,9 @@ package com.nanzbeatles.nanas.cloud
 
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
+import java.security.MessageDigest
+import java.util.UUID
 import androidx.core.net.toUri
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
@@ -96,6 +99,10 @@ class BeatlesCloudRepository @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val baseUrl: String
         get() = SecurityGuard.cloudBaseUrl
+
+    private val deviceIdHash: String by lazy {
+        deviceFingerprintHash(context)
+    }
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -419,6 +426,7 @@ class BeatlesCloudRepository @Inject constructor(
         val body = JSONObject().apply {
             put("username", username.trim())
             put("password", password)
+            put("deviceId", deviceIdHash)
             put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".take(60))
         }
         return when (val res = requestJson("POST", "/v1/auth/login", body, null)) {
@@ -474,6 +482,7 @@ class BeatlesCloudRepository @Inject constructor(
             put("username", username.trim())
             put("displayName", displayName.trim().ifBlank { username.trim() })
             put("password", password)
+            put("deviceId", deviceIdHash)
             put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".take(60))
         }
         return when (val res = requestJson("POST", "/v1/auth/register", body, null)) {
@@ -1599,7 +1608,9 @@ class BeatlesCloudRepository @Inject constructor(
         bearerToken: String?,
     ): CloudApiResult<JSONObject> = withContext(Dispatchers.IO) {
         runCatching {
-            val reqBuilder = Request.Builder().url("$baseUrl$path")
+            val reqBuilder = Request.Builder()
+                .url("$baseUrl$path")
+                .header("X-Device-Id", deviceIdHash)
             if (!bearerToken.isNullOrBlank()) {
                 reqBuilder.header("Authorization", "Bearer $bearerToken")
             }
@@ -1625,6 +1636,35 @@ class BeatlesCloudRepository @Inject constructor(
         }.getOrElse { e ->
             Timber.tag("BeatlesCloud").w(e, "HTTP failure on $method $path")
             CloudApiResult.Error("Koneksi ke server gagal: ${e.localizedMessage ?: "offline"}")
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var cachedDeviceHash: String? = null
+
+        fun deviceFingerprintHash(context: Context): String {
+            cachedDeviceHash?.let { return it }
+            val appCtx = context.applicationContext
+            val androidId = runCatching {
+                Settings.Secure.getString(appCtx.contentResolver, Settings.Secure.ANDROID_ID)
+            }.getOrNull()?.trim().orEmpty()
+            val rawId = if (androidId.length >= 8 && !androidId.equals("9774d56d682e549c", ignoreCase = true)) {
+                androidId
+            } else {
+                val prefs = appCtx.getSharedPreferences("bc_dev_id", Context.MODE_PRIVATE)
+                val existing = prefs.getString("id", null)?.takeIf { it.length >= 16 }
+                if (existing != null) existing else {
+                    val generated = UUID.randomUUID().toString()
+                    prefs.edit().putString("id", generated).apply()
+                    generated
+                }
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("beatles-dev-v1:$rawId".toByteArray(Charsets.UTF_8))
+            val hex = digest.joinToString("") { "%02x".format(it) }
+            cachedDeviceHash = hex
+            return hex
         }
     }
 }

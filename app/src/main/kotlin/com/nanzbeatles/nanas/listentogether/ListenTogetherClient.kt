@@ -499,9 +499,16 @@ class ListenTogetherClient @Inject constructor(
         activeConnectionUrl = targetUrl
         log(LogLevel.INFO, "Connecting to server", targetUrl)
 
-        val request = Request.Builder()
-            .url(targetUrl)
-            .build()
+        val reqBuilder = Request.Builder().url(targetUrl)
+        if (ListenTogetherServers.isOnlineUrl(targetUrl)) {
+            val devHash = runCatching {
+                com.nanzbeatles.nanas.cloud.BeatlesCloudRepository.deviceFingerprintHash(context)
+            }.getOrNull()
+            if (!devHash.isNullOrBlank()) {
+                reqBuilder.header("X-Device-Id", devHash)
+            }
+        }
+        val request = reqBuilder.build()
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
