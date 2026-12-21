@@ -55,15 +55,18 @@ object DiscordActivityBuilder {
                     songTitle, artistName, albumName, song.song.id
                 )
             } else null
-            renderedBtn2Label = if (btn2Enabled) {
+            val resolvedBtn2Url = btn2Url.ifEmpty { DiscordDefaults.BUTTON2_URL }
+            val resolvedBtn2Label = btn2Label.ifEmpty { DiscordDefaults.BUTTON2_LABEL }
+            val showBtn2 = btn2Enabled && resolvedBtn2Url.isNotBlank() && resolvedBtn2Label.isNotBlank()
+            renderedBtn2Label = if (showBtn2) {
                 DiscordTemplateRenderer.render(
-                    btn2Label.ifEmpty { DiscordDefaults.BUTTON2_LABEL },
+                    resolvedBtn2Label,
                     songTitle, artistName, albumName, song.song.id
                 )
             } else null
-            renderedBtn2Url = if (btn2Enabled) {
+            renderedBtn2Url = if (showBtn2) {
                 DiscordTemplateRenderer.render(
-                    btn2Url.ifEmpty { DiscordDefaults.BUTTON2_URL },
+                    resolvedBtn2Url,
                     songTitle, artistName, albumName, song.song.id
                 )
             } else null
@@ -72,8 +75,8 @@ object DiscordActivityBuilder {
             details = songTitle
             renderedBtn1Label = DiscordDefaults.BUTTON1_LABEL
             renderedBtn1Url = "${DiscordDefaults.YOUTUBE_WATCH_URL}${song.song.id}"
-            renderedBtn2Label = DiscordDefaults.BUTTON2_LABEL
-            renderedBtn2Url = DiscordDefaults.BUTTON2_URL
+            renderedBtn2Label = DiscordDefaults.BUTTON2_LABEL.takeIf { it.isNotBlank() && DiscordDefaults.BUTTON2_URL.isNotBlank() }
+            renderedBtn2Url = DiscordDefaults.BUTTON2_URL.takeIf { it.isNotBlank() && DiscordDefaults.BUTTON2_LABEL.isNotBlank() }
         }
 
         val renderedName = if (advancedMode && !activityName.isNullOrEmpty()) {

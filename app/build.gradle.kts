@@ -29,7 +29,19 @@ plugins {
 val vaultRng = SecureRandom()
 val vaultKey0 = vaultRng.nextInt()
 val vaultKey1 = vaultRng.nextInt() or 1
+val vaultKey2 = vaultRng.nextInt()
 val vaultBaseChar = 0x0100 + vaultRng.nextInt(0x0380)
+val vaultRotSeed = 1 + vaultRng.nextInt(7)
+val vaultM0 = vaultRng.nextInt()
+val vaultM1 = vaultRng.nextInt()
+val vaultM2 = vaultRng.nextInt()
+val vaultMB = vaultRng.nextInt()
+val vaultMR = vaultRng.nextInt()
+val vaultK0Enc = vaultKey0 xor vaultM0
+val vaultK1Enc = vaultKey1 xor vaultM1
+val vaultK2Enc = vaultKey2 xor vaultM2
+val vaultBaseEnc = vaultBaseChar xor vaultMB
+val vaultRotEnc = vaultRotSeed xor vaultMR
 val strVaultDir = layout.buildDirectory.dir("generated/source/strvault/release").get().asFile
 val strVaultFile = strVaultDir.resolve("com/nanzbeatles/nanas/utils/StrVault.java")
 strVaultFile.parentFile.mkdirs()
@@ -40,26 +52,41 @@ strVaultFile.writeText(
     import java.nio.charset.StandardCharsets;
 
     public final class StrVault {
-        private static final int K0 = $vaultKey0;
-        private static final int K1 = $vaultKey1;
-        private static final int BASE = $vaultBaseChar;
+        private static final int A0 = $vaultK0Enc;
+        private static final int B0 = $vaultM0;
+        private static final int A1 = $vaultK1Enc;
+        private static final int B1 = $vaultM1;
+        private static final int A2 = $vaultK2Enc;
+        private static final int B2 = $vaultM2;
+        private static final int AB = $vaultBaseEnc;
+        private static final int BB = $vaultMB;
+        private static final int AR = $vaultRotEnc;
+        private static final int BR = $vaultMR;
 
         private StrVault() {}
 
         public static String d(String enc, int salt1, int salt2) {
+            int k0 = A0 ^ B0;
+            int k1 = A1 ^ B1;
+            int k2 = A2 ^ B2;
+            int base = AB ^ BB;
+            int rotSeed = AR ^ BR;
             int len = enc.length();
             byte[] out = new byte[len];
-            int state = K0 ^ salt1 ^ ((salt2 * 0x9E3779B9) >>> 3) ^ (len * 0x85EBCA6B);
-            int prev = (salt2 ^ K1) & 0xFF;
+            int sA = k0 ^ salt1 ^ Integer.rotateLeft(salt2, rotSeed) ^ (len * 0x85EBCA6B);
+            int sB = k2 ^ salt2 ^ Integer.rotateRight(salt1, (rotSeed ^ 3) & 7) ^ (k1 * 0x9E3779B9);
+            int prev = (salt2 ^ k1 ^ (k2 >>> 7)) & 0xFF;
             for (int i = 0; i < len; i++) {
-                state ^= (state << 13);
-                state ^= (state >>> 17);
-                state ^= (state << 5);
-                int ks = (state ^ (state >>> 11) ^ (i * 0x27D4EB2D)) & 0xFF;
-                int cb = (enc.charAt(i) - BASE) & 0xFF;
-                out[i] = (byte) ((cb ^ ks ^ prev) & 0xFF);
-                prev = cb;
-                state += K1 + (cb << 1);
+                sA = Integer.rotateLeft(sA ^ (sA >>> 13), (i & 7) + rotSeed) + k1;
+                sB = Integer.rotateRight(sB + (sA ^ (i * 0x27D4EB2D)), ((i + rotSeed) & 5) + 1) ^ k2;
+                int ks = (sA ^ (sA >>> 16) ^ sB ^ (sB >>> 9)) & 0xFF;
+                int rot = ((i + rotSeed) & 3) + 1;
+                int cb = (enc.charAt(i) - base) & 0xFF;
+                int x = ((cb >>> rot) | (cb << (8 - rot))) & 0xFF;
+                out[i] = (byte) ((x ^ ks ^ prev) & 0xFF);
+                prev = (cb ^ ((ks * 0x45) & 0xFF)) & 0xFF;
+                sA += (cb << 3) ^ k2;
+                sB ^= (cb * 0x1F) + prev;
             }
             return new String(out, StandardCharsets.UTF_8);
         }
@@ -490,7 +517,9 @@ androidComponents {
         ) { params ->
             params.key0.set(vaultKey0)
             params.key1.set(vaultKey1)
+            params.key2.set(vaultKey2)
             params.baseChar.set(vaultBaseChar)
+            params.rotSeed.set(vaultRotSeed)
         }
         variant.instrumentation.setAsmFramesComputationMode(
             FramesComputationMode.COPY_FRAMES

@@ -13,5 +13,11 @@ public interface StringVaultParams extends InstrumentationParameters {
     Property<Integer> getKey1();
 
     @Input
+    Property<Integer> getKey2();
+
+    @Input
     Property<Integer> getBaseChar();
+
+    @Input
+    Property<Integer> getRotSeed();
 }

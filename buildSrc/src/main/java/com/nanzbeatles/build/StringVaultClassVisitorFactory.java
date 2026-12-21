@@ -14,16 +14,17 @@ import org.objectweb.asm.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Build-time bytecode string encryptor for release builds only.
- * Encrypts:
- * 1. Direct LDC string literals in methods.
- * 2. Static-final ConstantValue string fields (stripped from ConstantValue and
- *    initialized at the beginning of <clinit> via StrVault.d).
- * 3. Java 9+ / Kotlin 2.x INVOKEDYNAMIC StringConcatFactory.makeConcatWithConstants
- *    (rewritten to private synthetic static helper methods using StrVault.d + StringBuilder,
- *    removing plaintext URL/template recipes from BootstrapMethods).
+ * Two-tier coverage:
+ * - FULL mode for app packages (com.nanzbeatles.*): encrypts LDC literals,
+ *   static-final ConstantValue String fields, and StringConcatFactory recipes.
+ * - URL_ONLY mode for third-party libraries (including NewPipeExtractor, Media3,
+ *   Ktor, Java-WebSocket, etc.): encrypts URL/endpoint/host literals, matching
+ *   ConstantValue String fields, and matching StringConcatFactory recipes so
+ *   third-party YouTube/service URLs do not leak in plaintext DEX pools.
  */
 public abstract class StringVaultClassVisitorFactory
         implements AsmClassVisitorFactory<StringVaultParams> {
@@ -31,15 +32,47 @@ public abstract class StringVaultClassVisitorFactory
     static final String VAULT_INTERNAL_NAME = "com/nanzbeatles/nanas/utils/StrVault";
     static final String VAULT_METHOD_NAME = "d";
     static final String VAULT_METHOD_DESC = "(Ljava/lang/String;II)Ljava/lang/String;";
-    static final int MAX_UTF8_BYTES = 4096;
-    static final int MAX_LITERALS_PER_METHOD = 900;
+    static final int MAX_UTF8_BYTES = 8192;
+    static final int MAX_LITERALS_PER_METHOD = 2400;
+
+    private static final String[] URL_MARKERS = new String[] {
+        "://",
+        "youtube",
+        "youtu.be",
+        "googlevideo",
+        "ytimg",
+        "ggpht",
+        "soundcloud",
+        "bandcamp",
+        "bcbits",
+        "media.ccc",
+        "framatube",
+        "peertube",
+        "nanzz",
+        "workers.dev",
+        "openrouter",
+        "last.fm",
+        "audioscrobbler",
+        "lrclib",
+        "kugou",
+        "musixmatch",
+        "shazam",
+        "discord.com",
+        "discordapp",
+        "github.com",
+        "githubusercontent",
+        "raw.github",
+        "telegram.org",
+        "api.telegram",
+        "movienas",
+        "simpmusic",
+        "paxsenix",
+        "webtoon"
+    };
 
     @Override
     public boolean isInstrumentable(ClassData classData) {
         String name = classData.getClassName();
-        if (!name.startsWith("com.nanzbeatles.")) {
-            return false;
-        }
         if (name.equals("com.nanzbeatles.nanas.utils.StrVault")) {
             return false;
         }
@@ -53,6 +86,13 @@ public abstract class StringVaultClassVisitorFactory
                 || name.contains("_GeneratedInjector")) {
             return false;
         }
+        if (name.startsWith("org.vosk.")
+                || name.startsWith("com.sun.jna.")
+                || name.startsWith("com.atilika.kuromoji.")
+                || name.startsWith("dagger.")
+                || name.startsWith("kotlinx.serialization.")) {
+            return false;
+        }
         return true;
     }
 
@@ -60,24 +100,38 @@ public abstract class StringVaultClassVisitorFactory
     public ClassVisitor createClassVisitor(ClassContext classContext, ClassVisitor nextClassVisitor) {
         int k0 = getParameters().get().getKey0().get();
         int k1 = getParameters().get().getKey1().get();
+        int k2 = getParameters().get().getKey2().get();
         int baseChar = getParameters().get().getBaseChar().get();
+        int rotSeed = getParameters().get().getRotSeed().get();
         String className = classContext.getCurrentClassData().getClassName();
-        return createClassVisitor(className, k0, k1, baseChar, nextClassVisitor, VAULT_INTERNAL_NAME);
+        boolean fullMode = isFullEncryptPackage(className);
+        return createClassVisitor(
+                className, k0, k1, k2, baseChar, rotSeed, fullMode, nextClassVisitor, VAULT_INTERNAL_NAME
+        );
+    }
+
+    static boolean isFullEncryptPackage(String className) {
+        return className.startsWith("com.nanzbeatles.");
     }
 
     /**
-     * Exposed with package/public visibility so standalone ASM tests can verify bytecode output directly.
+     * Exposed with public visibility so standalone ASM tests can verify bytecode output directly.
      */
     public static ClassVisitor createClassVisitor(
             String className,
             int k0,
             int k1,
+            int k2,
             int baseChar,
+            int rotSeed,
+            boolean fullMode,
             ClassVisitor nextClassVisitor,
             String vaultInternalName
     ) {
-        final int classHash = mix32(className.hashCode() ^ k0);
-        return new VaultClassVisitor(k0, k1, baseChar, classHash, nextClassVisitor, vaultInternalName);
+        final int classHash = mix32(className.hashCode() ^ k0 ^ Integer.rotateLeft(k2, rotSeed));
+        return new VaultClassVisitor(
+                k0, k1, k2, baseChar, rotSeed, classHash, fullMode, nextClassVisitor, vaultInternalName
+        );
     }
 
     private static final class ConstFieldInit {
@@ -107,8 +161,11 @@ public abstract class StringVaultClassVisitorFactory
     private static final class VaultClassVisitor extends ClassVisitor {
         private final int k0;
         private final int k1;
+        private final int k2;
         private final int baseChar;
+        private final int rotSeed;
         private final int classHash;
+        private final boolean fullMode;
         private final String vaultInternalName;
 
         private String internalName = "";
@@ -123,17 +180,30 @@ public abstract class StringVaultClassVisitorFactory
         VaultClassVisitor(
                 int k0,
                 int k1,
+                int k2,
                 int baseChar,
+                int rotSeed,
                 int classHash,
+                boolean fullMode,
                 ClassVisitor cv,
                 String vaultInternalName
         ) {
             super(Opcodes.ASM9, cv);
             this.k0 = k0;
             this.k1 = k1;
+            this.k2 = k2;
             this.baseChar = baseChar;
+            this.rotSeed = rotSeed;
             this.classHash = classHash;
+            this.fullMode = fullMode;
             this.vaultInternalName = vaultInternalName;
+        }
+
+        private boolean shouldEncrypt(String str) {
+            if (!isEncryptable(str)) {
+                return false;
+            }
+            return fullMode || isUrlOrEndpoint(str);
         }
 
         @Override
@@ -164,7 +234,7 @@ public abstract class StringVaultClassVisitorFactory
                     && (access & Opcodes.ACC_FINAL) != 0
                     && "Ljava/lang/String;".equals(descriptor)
                     && value instanceof String str
-                    && isEncryptable(str)) {
+                    && shouldEncrypt(str)) {
                 constFields.add(new ConstFieldInit(name, str));
                 // Strip plaintext ConstantValue attribute from classfile / DEX staticValues
                 return super.visitField(access, name, descriptor, signature, null);
@@ -204,7 +274,7 @@ public abstract class StringVaultClassVisitorFactory
 
                 @Override
                 public void visitLdcInsn(Object value) {
-                    if (value instanceof String str && literalCount < MAX_LITERALS_PER_METHOD && isEncryptable(str)) {
+                    if (value instanceof String str && literalCount < MAX_LITERALS_PER_METHOD && shouldEncrypt(str)) {
                         emitEncryptedString(mv, str, methodHash, ++literalCount);
                         modified = true;
                         return;
@@ -227,7 +297,8 @@ public abstract class StringVaultClassVisitorFactory
                             && bsmArgs != null
                             && bsmArgs.length >= 1
                             && bsmArgs[0] instanceof String recipe
-                            && supportsMakeConcat(indyDescriptor, recipe, bsmArgs)) {
+                            && supportsMakeConcat(indyDescriptor, recipe, bsmArgs)
+                            && (fullMode || hasUrlInConcat(recipe, bsmArgs))) {
                         String helperName = "$sv$cat$" + (concatSeq++);
                         concatHelpers.add(new ConcatHelperSpec(helperName, indyDescriptor, recipe, bsmArgs));
                         mv.visitMethodInsn(
@@ -237,6 +308,7 @@ public abstract class StringVaultClassVisitorFactory
                                 indyDescriptor,
                                 isInterface
                         );
+                        modified = true;
                         return;
                     }
                     super.visitInvokeDynamicInsn(indyName, indyDescriptor, bsm, bsmArgs);
@@ -459,11 +531,23 @@ public abstract class StringVaultClassVisitorFactory
             return true;
         }
 
+        private static boolean hasUrlInConcat(String recipe, Object[] bsmArgs) {
+            if (isUrlOrEndpoint(recipe)) {
+                return true;
+            }
+            for (int i = 1; i < bsmArgs.length; i++) {
+                if (bsmArgs[i] instanceof String s && isUrlOrEndpoint(s)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private void emitEncryptedString(MethodVisitor mv, String plain, int methodHash, int idx) {
             byte[] raw = plain.getBytes(StandardCharsets.UTF_8);
             int salt1 = mix32(methodHash + idx * 0x9E3779B9);
-            int salt2 = mix32(classHash ^ (idx * 0x85EBCA6B) ^ k1);
-            String encoded = encode(raw, salt1, salt2, k0, k1, baseChar);
+            int salt2 = mix32(classHash ^ (idx * 0x85EBCA6B) ^ k1 ^ Integer.rotateRight(k2, rotSeed));
+            String encoded = encode(raw, salt1, salt2, k0, k1, k2, baseChar, rotSeed);
             mv.visitLdcInsn(encoded);
             mv.visitLdcInsn(salt1);
             mv.visitLdcInsn(salt2);
@@ -484,6 +568,16 @@ public abstract class StringVaultClassVisitorFactory
             byte[] raw = str.getBytes(StandardCharsets.UTF_8);
             return raw.length >= 2 && raw.length <= MAX_UTF8_BYTES;
         }
+
+        static boolean isUrlOrEndpoint(String str) {
+            String low = str.toLowerCase(Locale.ROOT);
+            for (String marker : URL_MARKERS) {
+                if (low.contains(marker)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     static int mix32(int x) {
@@ -495,21 +589,24 @@ public abstract class StringVaultClassVisitorFactory
         return x;
     }
 
-    static String encode(byte[] raw, int salt1, int salt2, int k0, int k1, int baseChar) {
+    static String encode(byte[] raw, int salt1, int salt2, int k0, int k1, int k2, int baseChar, int rotSeed) {
         int len = raw.length;
         char[] out = new char[len];
-        int state = k0 ^ salt1 ^ ((salt2 * 0x9E3779B9) >>> 3) ^ (len * 0x85EBCA6B);
-        int prev = (salt2 ^ k1) & 0xFF;
+        int sA = k0 ^ salt1 ^ Integer.rotateLeft(salt2, rotSeed) ^ (len * 0x85EBCA6B);
+        int sB = k2 ^ salt2 ^ Integer.rotateRight(salt1, (rotSeed ^ 3) & 7) ^ (k1 * 0x9E3779B9);
+        int prev = (salt2 ^ k1 ^ (k2 >>> 7)) & 0xFF;
         for (int i = 0; i < len; i++) {
-            state ^= (state << 13);
-            state ^= (state >>> 17);
-            state ^= (state << 5);
-            int ks = (state ^ (state >>> 11) ^ (i * 0x27D4EB2D)) & 0xFF;
+            sA = Integer.rotateLeft(sA ^ (sA >>> 13), (i & 7) + rotSeed) + k1;
+            sB = Integer.rotateRight(sB + (sA ^ (i * 0x27D4EB2D)), ((i + rotSeed) & 5) + 1) ^ k2;
+            int ks = (sA ^ (sA >>> 16) ^ sB ^ (sB >>> 9)) & 0xFF;
+            int rot = ((i + rotSeed) & 3) + 1;
             int p = raw[i] & 0xFF;
-            int cb = (p ^ ks ^ prev) & 0xFF;
+            int x = (p ^ ks ^ prev) & 0xFF;
+            int cb = ((x << rot) | (x >>> (8 - rot))) & 0xFF;
             out[i] = (char) (baseChar + cb);
-            prev = cb;
-            state += k1 + (cb << 1);
+            prev = (cb ^ ((ks * 0x45) & 0xFF)) & 0xFF;
+            sA += (cb << 3) ^ k2;
+            sB ^= (cb * 0x1F) + prev;
         }
         return new String(out);
     }
