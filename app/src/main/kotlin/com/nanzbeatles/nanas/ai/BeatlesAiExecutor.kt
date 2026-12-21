@@ -881,9 +881,18 @@ object BeatlesAiExecutor {
         )
     }
 
+    private fun BeatlesAiFeature.locTitle(): String = if (en() && titleEn.isNotBlank()) titleEn else title
+    private fun BeatlesAiFeature.locPath(): String = if (en() && pathEn.isNotBlank()) pathEn else path
+    private fun BeatlesAiFeature.locDesc(): String = if (en() && descEn.isNotBlank()) descEn else desc
+    private fun BeatlesAiProblem.locTitle(): String = if (en() && titleEn.isNotBlank()) titleEn else title
+    private fun BeatlesAiProblem.locHow(): List<String> = if (en() && howEn.isNotEmpty()) howEn else how
+
     private fun formatFeatureResult(feature: BeatlesAiFeature, cat: BeatlesAiCatalog): BeatlesAiExecutionResult {
-        val detail = if (feature.desc.isNotBlank()) "\n${feature.desc}" else ""
-        val chips = mutableListOf(BeatlesAiChip(L("Open ${feature.title.take(22)}", "Buka ${feature.title.take(22)}"), BeatlesAiAction.Navigate(feature.route)))
+        val fTitle = feature.locTitle()
+        val fPath = feature.locPath()
+        val fDesc = feature.locDesc()
+        val detail = if (fDesc.isNotBlank()) "\n$fDesc" else ""
+        val chips = mutableListOf(BeatlesAiChip(L("Open ${fTitle.take(22)}", "Buka ${fTitle.take(22)}"), BeatlesAiAction.Navigate(feature.route)))
         if (feature.id.startsWith("settings/appearance") && feature.route != "settings/appearance") {
             chips.add(BeatlesAiChip(L("All Appearance", "Semua Tampilan"), BeatlesAiAction.Navigate("settings/appearance")))
         } else if (feature.id == "settings/content/romanization") {
@@ -895,8 +904,8 @@ object BeatlesAiExecutor {
         }
         return BeatlesAiExecutionResult(
             reply = L(
-                "**${feature.title}**\nLocation: **${feature.path}**$detail",
-                "**${feature.title}**\nLokasi: **${feature.path}**$detail"
+                "**$fTitle**\nLocation: **$fPath**$detail",
+                "**$fTitle**\nLokasi: **$fPath**$detail"
             ),
             chips = chips,
         )
@@ -925,7 +934,10 @@ object BeatlesAiExecutor {
         for (f in cat.features) {
             var score = 0.0
             val titleLow = f.title.lowercase(Locale.ROOT)
-            if (titleLow.length >= 4 && (low.contains(titleLow) || norm.contains(titleLow))) {
+            val titleEnLow = f.titleEn.lowercase(Locale.ROOT)
+            if ((titleLow.length >= 4 && (low.contains(titleLow) || norm.contains(titleLow))) ||
+                (titleEnLow.length >= 4 && (low.contains(titleEnLow) || norm.contains(titleEnLow)))
+            ) {
                 score += 14.0
             }
             for (s in f.syn) {
@@ -935,12 +947,12 @@ object BeatlesAiExecutor {
                 }
             }
             if (qTokens.isNotEmpty()) {
-                val headTokens = (titleLow + " " + f.syn.joinToString(" "))
+                val headTokens = (titleLow + " " + titleEnLow + " " + f.syn.joinToString(" "))
                     .lowercase(Locale.ROOT)
                     .split(Regex("[^a-z0-9]+"))
                     .filter { it.length >= 2 }
                     .toSet()
-                val descTokens = f.desc
+                val descTokens = (f.desc + " " + f.descEn)
                     .lowercase(Locale.ROOT)
                     .split(Regex("[^a-z0-9]+"))
                     .filter { it.length >= 3 }
@@ -998,18 +1010,18 @@ object BeatlesAiExecutor {
             low.contains("tidak ada suara") || low.contains("ga ada suara") || low.contains("tidak bunyi") || low.contains("bisu") || low.contains("no sound") -> "no_sound"
             low.contains("kecil") || low.contains("quiet") -> "volume_low"
             low.contains("bass") && (low.contains("pecah") || low.contains("kenc") || low.contains("distort")) -> "bass_too_high"
-            low.contains("alarm") && (low.contains("tidak") || low.contains("ga") || low.contains("telat") || low.contains("late")) -> "alarm_late"
+            low.contains("alarm") && (low.contains("tidak") || low.contains("ga") || low.contains("telat") || low.contains("late") || low.contains("ring")) -> "alarm_late"
             low.contains("password") || low.contains("lupa sandi") || low.contains("forgot") -> "reset_password"
             low.contains("streak") && (low.contains("hilang") || low.contains("belum") || low.contains("ga masuk") || low.contains("lost")) -> "streak_lost"
-            low.contains("film") && (low.contains("gagal") || low.contains("buffer") || low.contains("error")) || low.contains("movie") && low.contains("error") -> "movie_error"
+            low.contains("film") && (low.contains("gagal") || low.contains("buffer") || low.contains("error")) || low.contains("movie") && (low.contains("error") || low.contains("buffer")) -> "movie_error"
             low.contains("gagal") && (low.contains("putar") || low.contains("mutar")) || low.contains("playback fails") -> "playback_fails"
             low.contains("background") || low.contains("latar") || low.contains("berhenti sendiri") -> "stops_background"
-            low.contains("sinkron") && low.contains("lirik") || low.contains("offsync") -> "lyrics_offsync"
+            low.contains("sinkron") && low.contains("lirik") || low.contains("offsync") || low.contains("not syncing") -> "lyrics_offsync"
             low.contains("lirik") || low.contains("lyrics missing") -> "lyrics_missing"
             low.contains("island") -> "island_missing"
             low.contains("widget") -> "widget_stale"
-            low.contains("penuh") || low.contains("full") -> "storage_full"
-            low.contains("pencarian") || low.contains("kosong") -> "search_empty"
+            low.contains("penuh") || low.contains("full") || low.contains("out of storage") -> "storage_full"
+            low.contains("pencarian") || low.contains("kosong") || low.contains("search empty") -> "search_empty"
             low.contains("offline") || low.contains("download") -> "offline_scan"
             low.contains("berat") || low.contains("lag") -> "slow_lag"
             low.contains("bluetooth") -> "bluetooth_issue"
@@ -1021,7 +1033,8 @@ object BeatlesAiExecutor {
     }
 
     private fun formatProblemResult(problem: BeatlesAiProblem): BeatlesAiExecutionResult {
-        val steps = problem.how.mapIndexed { idx, s -> "${idx + 1}. $s" }.joinToString("\n")
+        val pTitle = problem.locTitle()
+        val steps = problem.locHow().mapIndexed { idx, s -> "${idx + 1}. $s" }.joinToString("\n")
         val chips = mutableListOf<BeatlesAiChip>()
         when (problem.id) {
             "no_sound", "volume_low" -> {
@@ -1057,7 +1070,7 @@ object BeatlesAiExecutor {
         }
         chips.add(BeatlesAiChip(L("Report Bug", "Lapor Bug"), BeatlesAiAction.Navigate("cloud_reports")))
         return BeatlesAiExecutionResult(
-            reply = L("Troubleshooting **${problem.title}**:\n$steps", "Solusi untuk **${problem.title}**:\n$steps"),
+            reply = L("Troubleshooting **$pTitle**:\n$steps", "Solusi untuk **$pTitle**:\n$steps"),
             chips = chips,
         )
     }

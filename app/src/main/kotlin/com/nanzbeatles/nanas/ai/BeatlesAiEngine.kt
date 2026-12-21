@@ -93,6 +93,9 @@ class BeatlesAiEngine(private val context: Context) {
                         path = o.getString("path"),
                         desc = o.optString("desc", ""),
                         syn = synList,
+                        titleEn = o.optString("titleEn", ""),
+                        pathEn = o.optString("pathEn", ""),
+                        descEn = o.optString("descEn", ""),
                     )
                 )
             }
@@ -107,11 +110,18 @@ class BeatlesAiEngine(private val context: Context) {
                 if (howArr != null) {
                     for (j in 0 until howArr.length()) howList.add(howArr.getString(j))
                 }
+                val howEnArr = o.optJSONArray("howEn")
+                val howEnList = mutableListOf<String>()
+                if (howEnArr != null) {
+                    for (j in 0 until howEnArr.length()) howEnList.add(howEnArr.getString(j))
+                }
                 probList.add(
                     BeatlesAiProblem(
                         id = o.getString("id"),
                         title = o.getString("title"),
                         how = howList,
+                        titleEn = o.optString("titleEn", ""),
+                        howEn = howEnList,
                     )
                 )
             }
@@ -231,7 +241,8 @@ class BeatlesAiEngine(private val context: Context) {
 
     private fun resolveHighConfidenceOverride(low: String, norm: String): BeatlesAiIntent? {
         val mentionsBass = low.contains("bass") || Regex("\\bbas\\b").containsMatchIn(low) || norm.contains("bass")
-        val mentionsVol = low.contains("volume") || low.contains("suara") || low.contains("vol ") || norm.contains("volume")
+        val mentionsVol = low.contains("volume") || low.contains("suara") || low.contains("sound") ||
+            low.contains("vol ") || norm.contains("volume")
 
         if (mentionsBass) {
             if (low.contains("kenceng") || low.contains("kencang") || low.contains("gede") ||
@@ -240,7 +251,10 @@ class BeatlesAiEngine(private val context: Context) {
                 low.contains("kurangin") || low.contains("matiin") || low.contains("matikan") ||
                 low.contains("off") || low.contains("nol") || low.contains("0%") ||
                 low.contains("sakit telinga") || low.contains("terlalu") || low.contains("distorsi") ||
-                low.contains("overdrive") || low.contains("stop")
+                low.contains("overdrive") || low.contains("stop") ||
+                low.contains("too loud") || low.contains("too high") || low.contains("too much") ||
+                low.contains("lower") || low.contains("reduce") || low.contains("turn down") ||
+                low.contains("distort")
             ) {
                 if (low.contains("kurang nendang") || low.contains("kurang gede") || low.contains("kurang besar") ||
                     low.contains("kurang kencang") || low.contains("kurang kenceng")
@@ -252,7 +266,9 @@ class BeatlesAiEngine(private val context: Context) {
             if (low.contains("kurang") || low.contains("tambah") || low.contains("naik") ||
                 low.contains("boost") || low.contains("nendang") || low.contains("mentok") ||
                 low.contains("100%") || low.contains("ekstrem") || low.contains("jedag") ||
-                low.contains("nyalain") || low.contains("aktifkan")
+                low.contains("nyalain") || low.contains("aktifkan") ||
+                low.contains("more bass") || low.contains("turn up") || low.contains("increase") ||
+                low.contains("max")
             ) {
                 return BeatlesAiIntent.BASS_UP
             }
@@ -266,18 +282,24 @@ class BeatlesAiEngine(private val context: Context) {
                 low.contains("kurang keras") || low.contains("kurang kenc") || low.contains("gedein") ||
                 low.contains("naikin") || low.contains("naikkan") || low.contains("keraskan") ||
                 low.contains("kerasin") || low.contains("besarkan") || low.contains("pelan banget") ||
-                low.contains("tidak kedengaran") || low.contains("ga kedengaran")
+                low.contains("tidak kedengaran") || low.contains("ga kedengaran") ||
+                low.contains("too quiet") || low.contains("too low") || low.contains("turn up") ||
+                low.contains("louder") || low.contains("increase")
             ) {
                 return BeatlesAiIntent.VOLUME_UP
             }
             if (low.contains("kekencengan") || low.contains("kekencangan") || low.contains("terlalu keras") ||
                 low.contains("terlalu kencang") || low.contains("berisik") || low.contains("kecilin") ||
                 low.contains("kecilkan") || low.contains("turunin") || low.contains("turunkan") ||
-                low.contains("pelanin") || low.contains("kebesaran") || low.contains("kegedean")
+                low.contains("pelanin") || low.contains("kebesaran") || low.contains("kegedean") ||
+                low.contains("too loud") || low.contains("turn down") || low.contains("quieter") ||
+                low.contains("lower") || low.contains("reduce")
             ) {
                 return BeatlesAiIntent.VOLUME_DOWN
             }
-            if (low.contains("tidak ada") || low.contains("ga ada") || low.contains("hilang") || low.contains("mati")) {
+            if (low.contains("tidak ada") || low.contains("ga ada") || low.contains("hilang") || low.contains("mati") ||
+                low.contains("no sound")
+            ) {
                 return BeatlesAiIntent.TROUBLESHOOT
             }
             if (normalizer.extractPercent(low) != null) {
@@ -286,7 +308,8 @@ class BeatlesAiEngine(private val context: Context) {
         }
 
         if (low.contains("buatin playlist") || low.contains("bikinin playlist") || low.contains("buatkan playlist") ||
-            (low.contains("playlist") && (low.contains("buat") || low.contains("bikin") || low.contains("gimana")))
+            (low.contains("playlist") && (low.contains("buat") || low.contains("bikin") || low.contains("gimana") ||
+                low.contains("create") || low.contains("make")))
         ) {
             return BeatlesAiIntent.MAKE_PLAYLIST
         }

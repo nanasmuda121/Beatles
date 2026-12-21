@@ -81,12 +81,17 @@ data class BeatlesAiFeature(
     val path: String,
     val desc: String = "",
     val syn: List<String> = emptyList(),
+    val titleEn: String = "",
+    val pathEn: String = "",
+    val descEn: String = "",
 )
 
 data class BeatlesAiProblem(
     val id: String,
     val title: String,
     val how: List<String>,
+    val titleEn: String = "",
+    val howEn: List<String> = emptyList(),
 )
 
 data class BeatlesAiCatalog(
