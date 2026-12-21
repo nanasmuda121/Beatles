@@ -18,6 +18,7 @@ import com.nanzbeatles.nanas.constants.BeatlesCloudPlaylistPrivacyJsonKey
 import com.nanzbeatles.nanas.constants.BeatlesCloudSyncedPlaylistsJsonKey
 import com.nanzbeatles.nanas.constants.BeatlesCloudTokenKey
 import com.nanzbeatles.nanas.constants.BeatlesCloudUserJsonKey
+import com.nanzbeatles.nanas.constants.ListenTogetherUsernameKey
 import com.nanzbeatles.nanas.constants.ProfileLocalAvatarUriV2Key
 import com.nanzbeatles.nanas.constants.ProfileLocalBannerIsVideoKey
 import com.nanzbeatles.nanas.constants.ProfileLocalBannerUriKey
@@ -1365,12 +1366,22 @@ class BeatlesCloudRepository @Inject constructor(
         tokenCache = token
         BeatlesCloudBridge.isCloudLoggedIn = true
 
+        val syncedRoomName = run {
+            val disp = effectiveUser.displayName.trim()
+            val uname = effectiveUser.username.trim()
+            when {
+                disp.isBlank() -> uname.take(32)
+                uname.isBlank() || disp.equals(uname, ignoreCase = true) -> disp.take(32)
+                else -> "$disp (@$uname)".take(32)
+            }
+        }
         val userJson = serializeUserJson(effectiveUser)
         context.dataStore.edit { prefs ->
             prefs[BeatlesCloudTokenKey] = token
             prefs[BeatlesCloudUserJsonKey] = userJson
             prefs[ProfileLocalNameV2Key] = effectiveUser.displayName
             prefs[ProfileLocalHandleV2Key] = "@${effectiveUser.username}"
+            if (syncedRoomName.isNotBlank()) prefs[ListenTogetherUsernameKey] = syncedRoomName
             if (effectiveUser.bio.isNotBlank()) prefs[ProfileLocalBioV2Key] = effectiveUser.bio
             if (effectiveUser.avatarUrl.isNotBlank()) prefs[ProfileLocalAvatarUriV2Key] = effectiveUser.avatarUrl
             if (effectiveUser.bannerUrl.isNotBlank()) {

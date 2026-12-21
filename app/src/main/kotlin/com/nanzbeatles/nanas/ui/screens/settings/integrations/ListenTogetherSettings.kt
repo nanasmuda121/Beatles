@@ -122,16 +122,26 @@ fun ListenTogetherSettings(
     val cloudViewModel: com.nanzbeatles.nanas.cloud.BeatlesCloudViewModel = hiltViewModel()
     val cloudSession by cloudViewModel.repo.sessionState.collectAsState()
     val cloudUser = cloudSession.user
-    val cloudIdentity = remember(cloudUser?.displayName, cloudUser?.username) {
-        cloudUser?.let { u ->
-            val disp = u.displayName.trim()
-            val uname = u.username.trim()
+    val cloudToken by rememberPreference(com.nanzbeatles.nanas.constants.BeatlesCloudTokenKey, "")
+    val prefProfileName by rememberPreference(com.nanzbeatles.nanas.constants.ProfileLocalNameV2Key, "")
+    val prefProfileHandle by rememberPreference(com.nanzbeatles.nanas.constants.ProfileLocalHandleV2Key, "")
+    val isCloudAuth = cloudUser != null || cloudToken.isNotBlank()
+    val cloudIdentity = remember(cloudUser?.displayName, cloudUser?.username, prefProfileName, prefProfileHandle, isCloudAuth) {
+        if (!isCloudAuth) null else {
+            val disp = cloudUser?.displayName?.trim()?.takeIf { it.isNotBlank() } ?: prefProfileName.trim()
+            val uname = cloudUser?.username?.trim()?.takeIf { it.isNotBlank() } ?: prefProfileHandle.trim().removePrefix("@")
             when {
+                disp.isBlank() && uname.isBlank() -> null
                 disp.isBlank() -> uname.take(32)
                 uname.isBlank() || disp.equals(uname, ignoreCase = true) -> disp.take(32)
                 else -> "$disp (@$uname)".take(32)
             }
-        }?.takeIf { it.isNotBlank() }
+        }
+    }
+    LaunchedEffect(cloudViewModel, cloudToken) {
+        if (cloudToken.isNotBlank()) {
+            cloudViewModel.repo.refreshMe()
+        }
     }
     LaunchedEffect(cloudIdentity) {
         if (!cloudIdentity.isNullOrBlank() && username != cloudIdentity) {

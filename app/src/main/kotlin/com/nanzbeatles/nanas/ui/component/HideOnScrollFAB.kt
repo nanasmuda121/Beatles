@@ -49,6 +49,8 @@ fun BoxScope.HideOnScrollFAB(
     @DrawableRes icon: Int,
     onClick: () -> Unit,
     onRecognitionClick: (() -> Unit)? = null,
+    onListenTogetherClick: (() -> Unit)? = null,
+    isListenTogetherLocked: Boolean = false,
 ) {
     AnimatedVisibility(
         visible = visible && lazyListState.isScrollingUp(),
@@ -66,6 +68,33 @@ fun BoxScope.HideOnScrollFAB(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(16.dp)
         ) {
+            if (onListenTogetherClick != null) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        if (!isListenTogetherLocked) {
+                            onListenTogetherClick()
+                        }
+                    },
+                    shape = CircleShape,
+                    containerColor = Color.Transparent,
+                    contentColor = if (isListenTogetherLocked) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+                    modifier = Modifier
+                        .size(42.dp)
+                        .liquidGlassPill(isSelected = false, shape = CircleShape)
+                ) {
+                    Icon(
+                        painter = painterResource(if (isListenTogetherLocked) R.drawable.lock else R.drawable.group),
+                        contentDescription = if (isListenTogetherLocked) "Dengar Bersama Terkunci" else stringResource(R.string.listen_together),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
             if (onRecognitionClick != null) {
                 SmallFloatingActionButton(
                     onClick = onRecognitionClick,
@@ -110,6 +139,8 @@ fun BoxScope.HideOnScrollFAB(
     @DrawableRes icon: Int,
     onClick: () -> Unit,
     onRecognitionClick: (() -> Unit)? = null,
+    onListenTogetherClick: (() -> Unit)? = null,
+    isListenTogetherLocked: Boolean = false,
 ) {
     AnimatedVisibility(
         visible = visible && lazyListState.isScrollingUp(),
@@ -127,6 +158,33 @@ fun BoxScope.HideOnScrollFAB(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(16.dp)
         ) {
+            if (onListenTogetherClick != null) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        if (!isListenTogetherLocked) {
+                            onListenTogetherClick()
+                        }
+                    },
+                    shape = CircleShape,
+                    containerColor = Color.Transparent,
+                    contentColor = if (isListenTogetherLocked) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+                    modifier = Modifier
+                        .size(42.dp)
+                        .liquidGlassPill(isSelected = false, shape = CircleShape)
+                ) {
+                    Icon(
+                        painter = painterResource(if (isListenTogetherLocked) R.drawable.lock else R.drawable.group),
+                        contentDescription = if (isListenTogetherLocked) "Dengar Bersama Terkunci" else stringResource(R.string.listen_together),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
             if (onRecognitionClick != null) {
                 SmallFloatingActionButton(
                     onClick = onRecognitionClick,
@@ -171,6 +229,8 @@ fun BoxScope.HideOnScrollFAB(
     @DrawableRes icon: Int,
     onClick: () -> Unit,
     onRecognitionClick: (() -> Unit)? = null,
+    onListenTogetherClick: (() -> Unit)? = null,
+    isListenTogetherLocked: Boolean = false,
 ) {
     AnimatedVisibility(
         visible = visible && scrollState.isScrollingUp(),
@@ -188,6 +248,33 @@ fun BoxScope.HideOnScrollFAB(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(16.dp)
         ) {
+            if (onListenTogetherClick != null) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        if (!isListenTogetherLocked) {
+                            onListenTogetherClick()
+                        }
+                    },
+                    shape = CircleShape,
+                    containerColor = Color.Transparent,
+                    contentColor = if (isListenTogetherLocked) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+                    modifier = Modifier
+                        .size(42.dp)
+                        .liquidGlassPill(isSelected = false, shape = CircleShape)
+                ) {
+                    Icon(
+                        painter = painterResource(if (isListenTogetherLocked) R.drawable.lock else R.drawable.group),
+                        contentDescription = if (isListenTogetherLocked) "Dengar Bersama Terkunci" else stringResource(R.string.listen_together),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
             if (onRecognitionClick != null) {
                 SmallFloatingActionButton(
                     onClick = onRecognitionClick,

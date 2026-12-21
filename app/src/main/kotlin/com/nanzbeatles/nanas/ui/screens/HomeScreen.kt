@@ -210,6 +210,12 @@ fun HomeScreen(
     val bottomSheetPageState = LocalBottomSheetPageState.current
     val database = LocalDatabase.current
     val playerConnection = LocalPlayerConnection.current ?: return
+    val listenTogetherManager = LocalListenTogetherManager.current
+    val togetherServerEnabled = listenTogetherManager?.serverEnabled?.collectAsState()?.value
+    val isListenTogetherLocked = togetherServerEnabled == false
+    LaunchedEffect(listenTogetherManager) {
+        listenTogetherManager?.refreshStatusAndRooms()
+    }
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
 
@@ -2136,7 +2142,11 @@ item(key = "speed_dial_shuffle") {
             },
             onRecognitionClick = {
                 navController.navigate("recognition")
-            }
+            },
+            onListenTogetherClick = {
+                navController.navigate("listen_together")
+            },
+            isListenTogetherLocked = isListenTogetherLocked,
         )
 
 
