@@ -148,12 +148,6 @@ fun SettingsScreen(
     val homeViewModel: HomeViewModel = hiltViewModel()
     val accountSettingsViewModel: AccountSettingsViewModel = hiltViewModel()
     val cloudViewModel: BeatlesCloudViewModel = hiltViewModel()
-    val listenTogetherManager = com.nanzbeatles.nanas.LocalListenTogetherManager.current
-    val togetherServerEnabledState = listenTogetherManager?.serverEnabled?.collectAsState()
-    val isTogetherLocked = togetherServerEnabledState?.value == false
-    LaunchedEffect(listenTogetherManager) {
-        listenTogetherManager?.refreshStatusAndRooms()
-    }
     val cloudSession by cloudViewModel.repo.sessionState.collectAsState()
     val accountName by homeViewModel.accountName.collectAsState()
     val accountImageUrl by homeViewModel.accountImageUrl.collectAsState()
@@ -748,6 +742,12 @@ private fun GeneralSettingsContent(
     Spacer(modifier = Modifier.height(16.dp))
 
     // Integrations
+    val listenTogetherManager = com.nanzbeatles.nanas.LocalListenTogetherManager.current
+    val togetherServerEnabledState = listenTogetherManager?.serverEnabled?.collectAsState()
+    val isTogetherLocked = togetherServerEnabledState?.value == false
+    LaunchedEffect(listenTogetherManager) {
+        listenTogetherManager?.refreshStatusAndRooms()
+    }
     Material3SettingsGroup(
         title = stringResource(R.string.integrations),
         items = listOf(
