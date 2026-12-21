@@ -4,11 +4,14 @@ import com.android.build.api.instrumentation.InstrumentationScope
 import com.nanzbeatles.build.StringVaultClassVisitorFactory
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.jvm.toolchain.JavaLanguageVersion
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Locale
 import java.util.Properties
+import java.util.zip.GZIPOutputStream
 
 val localProperties = Properties()
 val localPropertiesFile = rootProject.file("local.properties")
@@ -115,8 +118,8 @@ val aiMR = aiRng.nextInt()
 aiPakFile.parentFile.mkdirs()
 aiKeyFile.parentFile.mkdirs()
 run {
-    val rawBundle = java.io.ByteArrayOutputStream()
-    java.io.DataOutputStream(rawBundle).use { dos ->
+    val rawBundle = ByteArrayOutputStream()
+    DataOutputStream(rawBundle).use { dos ->
         dos.writeInt(aiAssetNames.size)
         for (assetName in aiAssetNames) {
             val f = aiSrcDir.resolve(assetName)
@@ -129,8 +132,8 @@ run {
             dos.write(dataBytes)
         }
     }
-    val gzBuf = java.io.ByteArrayOutputStream()
-    java.util.zip.GZIPOutputStream(gzBuf).use { it.write(rawBundle.toByteArray()) }
+    val gzBuf = ByteArrayOutputStream()
+    GZIPOutputStream(gzBuf).use { it.write(rawBundle.toByteArray()) }
     val plain = gzBuf.toByteArray()
     val enc = ByteArray(plain.size)
     var sA = aiK0 xor aiSalt xor Integer.rotateLeft(aiK2, aiRot) xor (plain.size * -0x7A143595)
