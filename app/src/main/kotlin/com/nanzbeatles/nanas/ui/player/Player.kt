@@ -1527,7 +1527,7 @@ fun BottomSheetPlayer(
                         }
                     } else {
                         Text(
-                            text = "Mendeteksi reff…",
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Detecting chorus…", "Mendeteksi reff…"),
                             fontSize = 10.5.sp,
                             color = TextBackgroundColor.copy(alpha = 0.60f),
                             maxLines = 1,
@@ -1982,7 +1982,7 @@ fun BottomSheetPlayer(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.expand_more),
-                                contentDescription = "Tutup Lirik Penuh",
+                                contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close Full Lyrics", "Tutup Lirik Penuh"),
                                 tint = fullLyricsFgColor,
                                 modifier = Modifier.size(24.dp)
                             )
@@ -2053,7 +2053,7 @@ fun BottomSheetPlayer(
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.remove),
-                                    contentDescription = "Mundurkan 1 Baris Lirik",
+                                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Step lyrics back 1 line", "Mundurkan 1 Baris Lirik"),
                                     tint = fullLyricsFgColor,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -2068,7 +2068,7 @@ fun BottomSheetPlayer(
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.add),
-                                    contentDescription = "Majukan 1 Baris Lirik",
+                                    contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Step lyrics forward 1 line", "Majukan 1 Baris Lirik"),
                                     tint = fullLyricsFgColor,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -2210,7 +2210,7 @@ fun BottomSheetPlayer(
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.expand_more),
-                                        contentDescription = "Tutup Pemutar",
+                                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close Player", "Tutup Pemutar"),
                                         tint = TextBackgroundColor,
                                         modifier = Modifier.size(26.dp)
                                     )

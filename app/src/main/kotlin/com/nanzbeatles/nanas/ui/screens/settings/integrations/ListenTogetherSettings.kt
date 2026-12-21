@@ -167,22 +167,64 @@ fun ListenTogetherSettings(
                     // Room created toast is shown globally by the client
                 }
                 is ListenTogetherEvent.JoinApproved -> {
-                    Toast.makeText(context, "Bergabung ke ruang: ${event.roomCode}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Joined room: ${event.roomCode}",
+                            "Bergabung ke ruang: ${event.roomCode}"
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
                 is ListenTogetherEvent.JoinRejected -> {
-                    Toast.makeText(context, "Permintaan gabung ditolak: ${event.reason}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Join request rejected: ${event.reason}",
+                            "Permintaan gabung ditolak: ${event.reason}"
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
                 is ListenTogetherEvent.JoinRequestReceived -> {
-                    Toast.makeText(context, "${event.username} ingin bergabung", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "${event.username} wants to join",
+                            "${event.username} ingin bergabung"
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
                 is ListenTogetherEvent.Kicked -> {
-                    Toast.makeText(context, "Dikeluarkan: ${event.reason}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Kicked: ${event.reason}",
+                            "Dikeluarkan: ${event.reason}"
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
                 is ListenTogetherEvent.ConnectionError -> {
-                    Toast.makeText(context, "Kesalahan koneksi: ${event.error}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Connection error: ${event.error}",
+                            "Kesalahan koneksi: ${event.error}"
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
                 is ListenTogetherEvent.ServerError -> {
-                    Toast.makeText(context, "Kesalahan: ${event.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Error: ${event.message}",
+                            "Kesalahan: ${event.message}"
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
                 else -> {}
             }
@@ -540,7 +582,10 @@ fun ListenTogetherSettings(
                         IconButton(
                             onClick = {
                                 val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                val clip = android.content.ClipData.newPlainText("Kode Ruang", state.roomCode)
+                                val clip = android.content.ClipData.newPlainText(
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Room Code", "Kode Ruang"),
+                                state.roomCode
+                            )
                                 cm.setPrimaryClip(clip)
                                 Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
                             },

@@ -562,6 +562,45 @@ class EQProfileRepository @Inject constructor(
     }
 
     /**
+     * Apply a remote 10-band Graphic EQ + Bass Boost state received from the Listen Together host.
+     */
+    fun applyRemoteEqState(
+        enabled: Boolean,
+        presetId: String,
+        gainsDb: List<Float>,
+        preampDb: Float,
+        bassBoostPercent: Int
+    ): SavedEQProfile? {
+        val safeGains = GraphicEQBands.FREQUENCIES_HZ.indices.map { idx ->
+            gainsDb.getOrElse(idx) { 0f }.coerceIn(GraphicEQBands.MIN_GAIN_DB, GraphicEQBands.MAX_GAIN_DB)
+        }
+        val safePreamp = preampDb.coerceIn(GraphicEQBands.MIN_GAIN_DB, GraphicEQBands.MAX_GAIN_DB)
+        val safeBass = bassBoostPercent.coerceIn(0, 100)
+        val safePresetId = presetId.takeIf { it.isNotBlank() } ?: BuiltInEQPresets.CUSTOM_PRESET_ID
+
+        _isEqEnabled.value = enabled
+        _selectedPresetId.value = safePresetId
+        _bandGains.value = safeGains
+        _preampDb.value = safePreamp
+        _bassBoostPercent.value = safeBass
+
+        persistGraphicEqState(
+            enabled = enabled,
+            presetId = safePresetId,
+            gainsDb = safeGains,
+            preampDb = safePreamp,
+            bassBoostPercent = safeBass
+        )
+        val profile = if (enabled || safeBass > 0) {
+            buildGraphicEQProfile(safePresetId, safeGains, safePreamp, safeBass)
+        } else {
+            null
+        }
+        _activeProfile.value = profile
+        return profile
+    }
+
+    /**
      * Save current 10-band graphic EQ curve + Bass Boost as a named custom profile.
      */
     suspend fun saveCurrentGraphicAsProfile(name: String) = withContext(Dispatchers.IO) {

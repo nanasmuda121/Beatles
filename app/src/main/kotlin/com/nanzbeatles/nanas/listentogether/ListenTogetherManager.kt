@@ -11,8 +11,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.nanzbeatles.innertube.YouTube
 import com.nanzbeatles.innertube.models.WatchEndpoint
+import com.nanzbeatles.nanas.constants.AudioStyleMode
 import com.nanzbeatles.nanas.constants.ListenTogetherServerUrlKey
 import com.nanzbeatles.nanas.constants.ListenTogetherSyncVolumeKey
+import com.nanzbeatles.nanas.eq.EqualizerService
+import com.nanzbeatles.nanas.eq.data.EQProfileRepository
 import com.nanzbeatles.nanas.extensions.currentMetadata
 import com.nanzbeatles.nanas.extensions.metadata
 import com.nanzbeatles.nanas.extensions.toMediaItem
@@ -48,6 +51,8 @@ import javax.inject.Singleton
 @Singleton
 class ListenTogetherManager @Inject constructor(
     private val client: ListenTogetherClient,
+    private val eqProfileRepository: EQProfileRepository,
+    private val equalizerService: EqualizerService,
     @ApplicationContext private val context: Context
 ) {
     companion object {
@@ -64,12 +69,29 @@ class ListenTogetherManager @Inject constructor(
     private var eventCollectorJob: Job? = null
     private var queueObserverJob: Job? = null
     private var volumeObserverJob: Job? = null
+    private var audioStyleObserverJob: Job? = null
+    private var eqObserverJob: Job? = null
+    private var pendingInitialSyncJob: Job? = null
     private var playerListenerRegistered = false
 
     private val syncHostVolumeEnabled = MutableStateFlow(true)
     private var lastSyncedVolume: Float? = null
+    private var lastSyncedAudioStyle: String? = null
+    private var lastSyncedEqSignature: String? = null
     private var previousMuteState: Boolean? = null
     private var muteForcedByPreference = false
+
+    // Guest snapshot of personal Audio Style & EQ to restore when leaving a room
+    private var preRoomAudioStyle: AudioStyleMode? = null
+    private var preRoomEqState: EqSyncState? = null
+    @Volatile
+    private var isApplyingRemoteEffects = false
+
+    private val _syncedAudioStyle = MutableStateFlow(AudioStyleMode.NORMAL.name)
+    val syncedAudioStyle: StateFlow<String> = _syncedAudioStyle.asStateFlow()
+
+    private val _syncedEqState = MutableStateFlow<EqSyncState?>(null)
+    val syncedEqState: StateFlow<EqSyncState?> = _syncedEqState.asStateFlow()
 
     private var lastRole: RoomRole = RoomRole.NONE
     
@@ -141,6 +163,7 @@ class ListenTogetherManager @Inject constructor(
 
     val isInRoom: Boolean get() = client.isInRoom
     val isHost: Boolean get() = client.isHost
+    val isGuestInRoom: Boolean get() = client.isInRoom && !client.isHost
     val hasPersistedSession: Boolean get() = client.hasPersistedSession
     
     private val playerListener = object : Player.Listener {
@@ -336,10 +359,12 @@ class ListenTogetherManager @Inject constructor(
                 startQueueSyncObservation()
                 startHeartbeat()
                 startVolumeSyncObservation()
+                startAudioEffectsSyncObservation()
             } else {
                 stopQueueSyncObservation()
                 stopHeartbeat()
                 stopVolumeSyncObservation()
+                stopAudioEffectsSyncObservation()
             }
             updateGuestMuteState()
         } catch (e: Exception) {
@@ -390,6 +415,7 @@ class ListenTogetherManager @Inject constructor(
                             startQueueSyncObservation()
                             startHeartbeat()
                             startVolumeSyncObservation()
+                            startAudioEffectsSyncObservation()
                             // Re-register listener if needed
                             if (!playerListenerRegistered) {
                                 try {
@@ -405,6 +431,7 @@ class ListenTogetherManager @Inject constructor(
                         stopQueueSyncObservation()
                         stopHeartbeat()
                         stopVolumeSyncObservation()
+                        stopAudioEffectsSyncObservation()
                     }
                     updateGuestMuteState()
                 } catch (e: Exception) {
@@ -439,6 +466,13 @@ class ListenTogetherManager @Inject constructor(
                     lastSyncedIsPlaying = player?.playWhenReady
                     lastSyncedTrackId = player?.currentMediaItem?.mediaId
 
+                    // Immediately broadcast host audio style, EQ, volume, track, and play state
+                    sendAudioEffectsSnapshot(force = true)
+                    playerConnection?.service?.playerVolume?.value?.let { vol ->
+                        val normVol = vol.coerceIn(0f, 1f)
+                        lastSyncedVolume = normVol
+                        client.sendPlaybackAction(PlaybackActions.SET_VOLUME, volume = normVol)
+                    }
                     // If there's already a track loaded, send it to the server
                     player?.currentMetadata?.let { metadata ->
                         Timber.tag(TAG).d("Room created with existing track: ${metadata.title}")
@@ -456,6 +490,7 @@ class ListenTogetherManager @Inject constructor(
                     startQueueSyncObservation()
                     startHeartbeat()
                     startVolumeSyncObservation()
+                    startAudioEffectsSyncObservation()
                 } catch (e: Exception) {
                     Timber.tag(TAG).e(e, "Error handling RoomCreated event")
                 }
@@ -463,16 +498,35 @@ class ListenTogetherManager @Inject constructor(
             
             is ListenTogetherEvent.JoinApproved -> {
                 Timber.tag(TAG).d("Join approved for room: ${event.roomCode}")
-                // Apply the full initial state including queue
+                snapshotGuestAudioEffectsIfNeeded()
+                val now = System.currentTimeMillis()
+                val adjustedPos = if (event.state.isPlaying && event.state.lastUpdate > 0L) {
+                    event.state.position + kotlin.math.max(0L, now - event.state.lastUpdate)
+                } else {
+                    event.state.position
+                }
+                // Immediately load & play current track (bypass blocking buffer_wait on mid-song join)
                 applyPlaybackState(
                     currentTrack = event.state.currentTrack,
                     isPlaying = event.state.isPlaying,
-                    position = event.state.position,
-                    queue = event.state.queue
-                    // bypassBuffer=false (default) for initial join buffer sync
+                    position = adjustedPos,
+                    queue = event.state.queue,
+                    bypassBuffer = true
                 )
                 applyHostVolumeIfNeeded(event.state.volume)
+                applyHostAudioStyle(event.state.audioStyle)
+                applyHostEqState(event.state.eqState)
                 updateGuestMuteState()
+                // If host hadn't pushed currentTrack yet, request fresh sync shortly after join
+                pendingInitialSyncJob?.cancel()
+                if (event.state.currentTrack == null) {
+                    pendingInitialSyncJob = scope.launch {
+                        delay(1200L)
+                        if (isInRoom && !isHost && roomState.value?.currentTrack == null) {
+                            requestSync()
+                        }
+                    }
+                }
             }
             
             is ListenTogetherEvent.PlaybackSync -> {
@@ -492,6 +546,10 @@ class ListenTogetherManager @Inject constructor(
                 // When a new user joins, host should send current track immediately
                 if (isHost) {
                     try {
+                        sendAudioEffectsSnapshot(force = true)
+                        playerConnection?.service?.playerVolume?.value?.let { vol ->
+                            client.sendPlaybackAction(PlaybackActions.SET_VOLUME, volume = vol.coerceIn(0f, 1f))
+                        }
                         val connection = playerConnection
                         val player = connection?.player
                         player?.currentMetadata?.let { metadata ->
@@ -503,7 +561,6 @@ class ListenTogetherManager @Inject constructor(
                                 Timber.tag(TAG).d("[SYNC] Host playing, sending PLAY at $pos for new joiner")
                                 client.sendPlaybackAction(PlaybackActions.PLAY, position = pos)
                             }
-                            // Don't send play state - let buffering complete first
                         }
                     } catch (e: Exception) {
                         Timber.tag(TAG).e(e, "Error handling UserJoined event")
@@ -597,14 +654,23 @@ class ListenTogetherManager @Inject constructor(
                     } else {
                         // Guest: ALWAYS sync to host's state after reconnection
                         Timber.tag(TAG).d("Reconnected as guest, syncing to host's current state")
+                        snapshotGuestAudioEffectsIfNeeded()
+                        val now = System.currentTimeMillis()
+                        val adjustedPos = if (event.state.isPlaying && event.state.lastUpdate > 0L) {
+                            event.state.position + kotlin.math.max(0L, now - event.state.lastUpdate)
+                        } else {
+                            event.state.position
+                        }
                         applyPlaybackState(
                             currentTrack = event.state.currentTrack,
                             isPlaying = event.state.isPlaying,
-                            position = event.state.position,
+                            position = adjustedPos,
                             queue = event.state.queue,
                             bypassBuffer = true  // Reconnect: bypass buffer protocol
                         )
                         applyHostVolumeIfNeeded(event.state.volume)
+                        applyHostAudioStyle(event.state.audioStyle)
+                        applyHostEqState(event.state.eqState)
                         
                         // Immediately request fresh sync after a short delay to catch live position
                         scope.launch {
@@ -640,6 +706,8 @@ class ListenTogetherManager @Inject constructor(
                     Timber.tag(TAG).d("Local user lost host role")
                     stopQueueSyncObservation()
                     stopVolumeSyncObservation()
+                    stopAudioEffectsSyncObservation()
+                    snapshotGuestAudioEffectsIfNeeded()
                     if (playerListenerRegistered) {
                         playerConnection?.player?.removeListener(playerListener)
                         playerListenerRegistered = false
@@ -649,6 +717,8 @@ class ListenTogetherManager @Inject constructor(
                 } else if (!wasHost && nowIsHost) {
                     // Gained host role
                     Timber.tag(TAG).d("Local user gained host role")
+                    preRoomAudioStyle = null
+                    preRoomEqState = null
                     updateGuestMuteState() // This will restore mute state since we're now host
 
                     // Register player listener
@@ -664,9 +734,11 @@ class ListenTogetherManager @Inject constructor(
                         }
                     }
 
-                    // Start the queue and volume sync observations now that we're host
+                    // Start the queue, volume, and audio effects sync observations now that we're host
                     startQueueSyncObservation()
                     startVolumeSyncObservation()
+                    startAudioEffectsSyncObservation()
+                    sendAudioEffectsSnapshot(force = true)
                     
                     // Send current player state to guests
                     val metadata = player?.currentMetadata
@@ -695,8 +767,11 @@ class ListenTogetherManager @Inject constructor(
     
     private fun cleanup() {
         stopLanServer()
+        pendingInitialSyncJob?.cancel()
+        pendingInitialSyncJob = null
         if (lastRole == RoomRole.GUEST) {
             restoreGuestMuteState()
+            restoreGuestAudioEffects()
         }
         if (playerListenerRegistered) {
             playerConnection?.player?.removeListener(playerListener)
@@ -705,6 +780,11 @@ class ListenTogetherManager @Inject constructor(
         stopQueueSyncObservation()
         stopHeartbeat()
         stopVolumeSyncObservation()
+        stopAudioEffectsSyncObservation()
+        preRoomAudioStyle = null
+        preRoomEqState = null
+        _syncedAudioStyle.value = playerConnection?.audioStyleMode?.value?.name ?: AudioStyleMode.NORMAL.name
+        _syncedEqState.value = null
         // Note: Don't clear shouldBlockPlaybackChanges callback - it checks isInRoom dynamically
         lastSyncedIsPlaying = null
         lastSyncedTrackId = null
@@ -712,6 +792,180 @@ class ListenTogetherManager @Inject constructor(
         isSyncing = false
         bufferCompleteReceivedForTrack = null
         lastRole = RoomRole.NONE
+    }
+
+    private fun currentEqSyncState(): EqSyncState {
+        return EqSyncState(
+            enabled = eqProfileRepository.isEqEnabled.value,
+            presetId = eqProfileRepository.selectedPresetId.value,
+            gains = eqProfileRepository.bandGains.value,
+            preampDb = eqProfileRepository.preampDb.value,
+            bassBoostPercent = eqProfileRepository.bassBoostPercent.value
+        )
+    }
+
+    private fun eqSignature(eq: EqSyncState): String {
+        val gainsStr = eq.gains.joinToString(",") { "%.1f".format(java.util.Locale.US, it) }
+        return "${eq.enabled}|${eq.presetId}|$gainsStr|${"%.1f".format(java.util.Locale.US, eq.preampDb)}|${eq.bassBoostPercent}"
+    }
+
+    private fun snapshotGuestAudioEffectsIfNeeded() {
+        if (preRoomAudioStyle == null) {
+            preRoomAudioStyle = playerConnection?.audioStyleMode?.value ?: AudioStyleMode.NORMAL
+        }
+        if (preRoomEqState == null) {
+            preRoomEqState = currentEqSyncState()
+        }
+    }
+
+    private fun restoreGuestAudioEffects() {
+        val savedStyle = preRoomAudioStyle
+        val savedEq = preRoomEqState
+        isApplyingRemoteEffects = true
+        try {
+            if (savedStyle != null) {
+                playerConnection?.setAudioStyleMode(savedStyle)
+            }
+            if (savedEq != null) {
+                val restoredProfile = eqProfileRepository.applyRemoteEqState(
+                    enabled = savedEq.enabled,
+                    presetId = savedEq.presetId,
+                    gainsDb = savedEq.gains,
+                    preampDb = savedEq.preampDb,
+                    bassBoostPercent = savedEq.bassBoostPercent
+                )
+                if (restoredProfile != null) {
+                    equalizerService.applyProfile(restoredProfile)
+                } else {
+                    equalizerService.disable()
+                }
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to restore guest audio effects")
+        } finally {
+            isApplyingRemoteEffects = false
+        }
+    }
+
+    private fun applyHostAudioStyle(rawStyle: String?) {
+        if (isHost || !isInRoom || rawStyle.isNullOrBlank()) return
+        val mode = runCatching { AudioStyleMode.valueOf(rawStyle.trim().uppercase()) }
+            .getOrDefault(AudioStyleMode.NORMAL)
+        _syncedAudioStyle.value = mode.name
+        snapshotGuestAudioEffectsIfNeeded()
+        isApplyingRemoteEffects = true
+        try {
+            playerConnection?.setAudioStyleMode(mode)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to apply host audio style: $rawStyle")
+        } finally {
+            isApplyingRemoteEffects = false
+        }
+    }
+
+    private fun applyHostEqState(eq: EqSyncState?) {
+        if (isHost || !isInRoom || eq == null) return
+        _syncedEqState.value = eq
+        snapshotGuestAudioEffectsIfNeeded()
+        isApplyingRemoteEffects = true
+        try {
+            val profile = eqProfileRepository.applyRemoteEqState(
+                enabled = eq.enabled,
+                presetId = eq.presetId,
+                gainsDb = eq.gains,
+                preampDb = eq.preampDb,
+                bassBoostPercent = eq.bassBoostPercent
+            )
+            if (profile != null) {
+                equalizerService.applyProfile(profile)
+            } else {
+                equalizerService.disable()
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to apply host EQ state")
+        } finally {
+            isApplyingRemoteEffects = false
+        }
+    }
+
+    private fun sendAudioEffectsSnapshot(force: Boolean = false) {
+        if (!isHost || !isInRoom) return
+        val styleName = (playerConnection?.audioStyleMode?.value ?: AudioStyleMode.NORMAL).name
+        if (force || lastSyncedAudioStyle != styleName) {
+            lastSyncedAudioStyle = styleName
+            _syncedAudioStyle.value = styleName
+            client.sendPlaybackAction(PlaybackActions.SET_AUDIO_STYLE, audioStyle = styleName)
+        }
+        val eq = currentEqSyncState()
+        val sig = eqSignature(eq)
+        if (force || lastSyncedEqSignature != sig) {
+            lastSyncedEqSignature = sig
+            _syncedEqState.value = eq
+            client.sendPlaybackAction(PlaybackActions.SET_EQ, eqState = eq)
+        }
+    }
+
+    fun setAudioStyleAsHost(mode: AudioStyleMode) {
+        if (!isHost && isInRoom) return
+        playerConnection?.setAudioStyleMode(mode)
+        if (isHost && isInRoom) {
+            lastSyncedAudioStyle = mode.name
+            _syncedAudioStyle.value = mode.name
+            client.sendPlaybackAction(PlaybackActions.SET_AUDIO_STYLE, audioStyle = mode.name)
+        }
+    }
+
+    private fun startAudioEffectsSyncObservation() {
+        if (audioStyleObserverJob?.isActive != true) {
+            audioStyleObserverJob = scope.launch {
+                playerConnection?.audioStyleMode
+                    ?.distinctUntilChanged()
+                    ?.collectLatest { mode ->
+                        if (!isHost || !isInRoom || isApplyingRemoteEffects) return@collectLatest
+                        val styleName = mode.name
+                        if (lastSyncedAudioStyle == styleName) return@collectLatest
+                        lastSyncedAudioStyle = styleName
+                        _syncedAudioStyle.value = styleName
+                        client.sendPlaybackAction(PlaybackActions.SET_AUDIO_STYLE, audioStyle = styleName)
+                    }
+            }
+        }
+        if (eqObserverJob?.isActive != true) {
+            eqObserverJob = scope.launch {
+                kotlinx.coroutines.flow.combine(
+                    eqProfileRepository.isEqEnabled,
+                    eqProfileRepository.selectedPresetId,
+                    eqProfileRepository.bandGains,
+                    eqProfileRepository.preampDb,
+                    eqProfileRepository.bassBoostPercent
+                ) { enabled, presetId, gains, preamp, bass ->
+                    EqSyncState(
+                        enabled = enabled,
+                        presetId = presetId,
+                        gains = gains,
+                        preampDb = preamp,
+                        bassBoostPercent = bass
+                    )
+                }.collectLatest { eq ->
+                    if (!isHost || !isInRoom || isApplyingRemoteEffects) return@collectLatest
+                    delay(180L)
+                    val sig = eqSignature(eq)
+                    if (lastSyncedEqSignature == sig) return@collectLatest
+                    lastSyncedEqSignature = sig
+                    _syncedEqState.value = eq
+                    client.sendPlaybackAction(PlaybackActions.SET_EQ, eqState = eq)
+                }
+            }
+        }
+    }
+
+    private fun stopAudioEffectsSyncObservation() {
+        audioStyleObserverJob?.cancel()
+        audioStyleObserverJob = null
+        eqObserverJob?.cancel()
+        eqObserverJob = null
+        lastSyncedAudioStyle = null
+        lastSyncedEqSignature = null
     }
 
     private fun updateGuestMuteState() {
@@ -954,6 +1208,14 @@ class ListenTogetherManager @Inject constructor(
                     applyHostVolumeIfNeeded(action.volume)
                 }
 
+                PlaybackActions.SET_AUDIO_STYLE -> {
+                    applyHostAudioStyle(action.audioStyle)
+                }
+
+                PlaybackActions.SET_EQ -> {
+                    applyHostEqState(action.eqState)
+                }
+
                 PlaybackActions.SYNC_QUEUE -> {
                     val queue = action.queue
                     val queueTitle = action.queueTitle
@@ -1015,14 +1277,22 @@ class ListenTogetherManager @Inject constructor(
     
     private fun handleSyncState(state: SyncStatePayload) {
         Timber.tag(TAG).d("handleSyncState: playing=${state.isPlaying}, pos=${state.position}, track=${state.currentTrack?.id}")
+        val now = System.currentTimeMillis()
+        val adjustedPos = if (state.isPlaying && state.lastUpdate > 0L) {
+            state.position + kotlin.math.max(0L, now - state.lastUpdate)
+        } else {
+            state.position
+        }
         applyPlaybackState(
             currentTrack = state.currentTrack,
             isPlaying = state.isPlaying,
-            position = state.position,
+            position = adjustedPos,
             queue = state.queue,
             bypassBuffer = true  // Manual sync: bypass buffer
         )
         applyHostVolumeIfNeeded(state.volume)
+        applyHostAudioStyle(state.audioStyle)
+        applyHostEqState(state.eqState)
     }
 
     private fun applyPlaybackState(
@@ -1104,6 +1374,7 @@ class ListenTogetherManager @Inject constructor(
                 }
                 
                 connection.seekTo(position)  // Always seek immediately to target pos
+                player.prepare() // Crucial so freshly joined guest immediately starts loading & buffering
 
                 // Sync queue title
                 try {
@@ -1113,10 +1384,10 @@ class ListenTogetherManager @Inject constructor(
                 }
                 
                 if (bypassBuffer) {
-                    // Manual sync/reconnect: apply play/pause immediately, no buffer protocol
+                    // Immediate sync on join / reconnect / manual sync
                     Timber.tag(TAG).d("Bypass buffer: immediately applying play=$isPlaying at pos=$position")
-                    
-                    // Wait for player to be ready before seek/play
+                    player.playWhenReady = isPlaying
+
                     var attempts = 0
                     while (player.playbackState != Player.STATE_READY && attempts < 100) {
                         delay(50)
@@ -1133,7 +1404,7 @@ class ListenTogetherManager @Inject constructor(
                             Timber.tag(TAG).d("Bypass: PAUSE issued")
                         }
                     } else {
-                        Timber.tag(TAG).w("Player not ready after 5s timeout during bypass sync")
+                        Timber.tag(TAG).w("Player not ready after 5s timeout during bypass sync (playWhenReady=$isPlaying retained)")
                     }
                     
                     // Clear sync state
@@ -1570,6 +1841,28 @@ class ListenTogetherManager @Inject constructor(
      * Suggest the given track to the host (guest only)
      */
     fun suggestTrack(track: TrackInfo) = client.suggestTrack(track)
+
+    /**
+     * Play a requested track immediately (host only) and dismiss the suggestion without sending a rejection.
+     */
+    fun playRequestedTrackNow(track: TrackInfo, suggestionId: String? = null) {
+        if (!isHost) return
+        val connection = playerConnection ?: return
+        suggestionId?.let { client.dismissSuggestion(it) }
+        scope.launch(Dispatchers.IO) {
+            val preload = YouTube.queue(listOf(track.id)).getOrNull()?.firstOrNull()?.toMediaMetadata()
+                ?.copy(suggestedBy = track.suggestedBy)
+                ?: track.toMediaMetadata()
+            launch(Dispatchers.Main) {
+                connection.playQueue(
+                    YouTubeQueue(
+                        endpoint = WatchEndpoint(videoId = track.id),
+                        preloadItem = preload
+                    )
+                )
+            }
+        }
+    }
 
     /**
      * Approve a suggestion (host only)

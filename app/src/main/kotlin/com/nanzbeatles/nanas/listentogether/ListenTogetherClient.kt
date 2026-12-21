@@ -1034,6 +1034,18 @@ class ListenTogetherClient @Inject constructor(
                                 _roomState.value = _roomState.value?.copy(volume = vol.coerceIn(0f, 1f))
                             }
                         }
+                        PlaybackActions.SET_AUDIO_STYLE -> {
+                            val style = payload.audioStyle
+                            if (!style.isNullOrBlank()) {
+                                _roomState.value = _roomState.value?.copy(audioStyle = style)
+                            }
+                        }
+                        PlaybackActions.SET_EQ -> {
+                            val eq = payload.eqState
+                            if (eq != null) {
+                                _roomState.value = _roomState.value?.copy(eqState = eq)
+                            }
+                        }
                     }
                     
                     scope.launch { _events.emit(ListenTogetherEvent.PlaybackSync(payload)) }
@@ -1056,6 +1068,18 @@ class ListenTogetherClient @Inject constructor(
                 MessageTypes.SYNC_STATE -> {
                     val payload = codec.decodePayload(msgType, payloadBytes, codec.format) as? SyncStatePayload ?: return
                     log(LogLevel.INFO, "Sync state received", "Playing: ${payload.isPlaying}, Position: ${payload.position}")
+                    _roomState.value = _roomState.value?.let { current ->
+                        current.copy(
+                            currentTrack = payload.currentTrack ?: current.currentTrack,
+                            isPlaying = payload.isPlaying,
+                            position = payload.position,
+                            lastUpdate = payload.lastUpdate,
+                            queue = payload.queue ?: current.queue,
+                            volume = payload.volume?.coerceIn(0f, 1f) ?: current.volume,
+                            audioStyle = payload.audioStyle ?: current.audioStyle,
+                            eqState = payload.eqState ?: current.eqState
+                        )
+                    }
                     scope.launch { _events.emit(ListenTogetherEvent.SyncStateReceived(payload)) }
                 }
                 
@@ -1487,7 +1511,9 @@ class ListenTogetherClient @Inject constructor(
         insertNext: Boolean? = null, 
         queue: List<TrackInfo>? = null,
         queueTitle: String? = null,
-        volume: Float? = null
+        volume: Float? = null,
+        audioStyle: String? = null,
+        eqState: EqSyncState? = null
     ) {
         if (_role.value != RoomRole.HOST) {
             log(LogLevel.ERROR, "Cannot control playback", "Not host")
@@ -1495,7 +1521,18 @@ class ListenTogetherClient @Inject constructor(
         }
         sendMessage(
             MessageTypes.PLAYBACK_ACTION,
-            PlaybackActionPayload(action, trackId, position, trackInfo, insertNext, queue, queueTitle, volume)
+            PlaybackActionPayload(
+                action = action,
+                trackId = trackId,
+                position = position,
+                trackInfo = trackInfo,
+                insertNext = insertNext,
+                queue = queue,
+                queueTitle = queueTitle,
+                volume = volume,
+                audioStyle = audioStyle,
+                eqState = eqState
+            )
         )
     }
 
@@ -1537,6 +1574,16 @@ class ListenTogetherClient @Inject constructor(
         _pendingSuggestions.value = _pendingSuggestions.value.filter { it.suggestionId != suggestionId }
         
         // Dismiss notification immediately when approved from UI
+        suggestionNotifications.remove(suggestionId)?.let { notifId ->
+            NotificationManagerCompat.from(context).cancel(notifId)
+        }
+    }
+
+    /**
+     * Dismiss a pending suggestion locally without sending a rejection (e.g. when host plays it immediately)
+     */
+    fun dismissSuggestion(suggestionId: String) {
+        _pendingSuggestions.value = _pendingSuggestions.value.filter { it.suggestionId != suggestionId }
         suggestionNotifications.remove(suggestionId)?.let { notifId ->
             NotificationManagerCompat.from(context).cancel(notifId)
         }

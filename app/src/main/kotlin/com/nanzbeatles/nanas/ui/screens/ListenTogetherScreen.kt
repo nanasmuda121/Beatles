@@ -52,6 +52,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,7 +97,10 @@ import com.nanzbeatles.nanas.LocalDatabase
 import com.nanzbeatles.nanas.LocalListenTogetherManager
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.R
+import com.nanzbeatles.innertube.YouTube
+import com.nanzbeatles.innertube.models.SongItem
 import com.nanzbeatles.nanas.constants.AppBarHeight
+import com.nanzbeatles.nanas.constants.AudioStyleMode
 import com.nanzbeatles.nanas.constants.BeatlesCloudTokenKey
 import com.nanzbeatles.nanas.constants.ListenTogetherServerUrlKey
 import com.nanzbeatles.nanas.constants.ListenTogetherUsernameKey
@@ -105,8 +110,10 @@ import com.nanzbeatles.nanas.constants.ProfileLocalNameV2Key
 import com.nanzbeatles.nanas.db.entities.PlaylistEntity
 import com.nanzbeatles.nanas.db.entities.PlaylistSongMap
 import com.nanzbeatles.nanas.db.entities.SongEntity
+import com.nanzbeatles.nanas.eq.data.BuiltInEQPresets
 import com.nanzbeatles.nanas.listentogether.ChatMessagePayload
 import com.nanzbeatles.nanas.listentogether.ConnectionState
+import com.nanzbeatles.nanas.listentogether.EqSyncState
 import com.nanzbeatles.nanas.listentogether.JoinRequestPayload
 import com.nanzbeatles.nanas.listentogether.ListenTogetherEvent
 import com.nanzbeatles.nanas.listentogether.ListenTogetherServers
@@ -116,9 +123,11 @@ import com.nanzbeatles.nanas.listentogether.SuggestionReceivedPayload
 import com.nanzbeatles.nanas.listentogether.TrackInfo
 import com.nanzbeatles.nanas.listentogether.UserInfo
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -147,7 +156,10 @@ fun ListenTogetherScreen(
     val serverEnabled by listenTogetherManager.serverEnabled.collectAsState()
     val publicRooms by listenTogetherManager.publicRooms.collectAsState()
     val roomsLoading by listenTogetherManager.roomsLoading.collectAsState()
+    val syncedAudioStyle by listenTogetherManager.syncedAudioStyle.collectAsState()
+    val syncedEqState by listenTogetherManager.syncedEqState.collectAsState()
     val isOnlineLocked = serverEnabled == false
+    var showRequestSongDialog by rememberSaveable { mutableStateOf(false) }
 
     var savedUsername by rememberPreference(ListenTogetherUsernameKey, "")
     var serverUrl by rememberPreference(ListenTogetherServerUrlKey, ListenTogetherServers.defaultServerUrl)
@@ -609,6 +621,17 @@ fun ListenTogetherScreen(
         }
     }
 
+    // Dialog request lagu dari tamu ke host (pencarian langsung YouTube)
+    if (showRequestSongDialog) {
+        RequestSongDialog(
+            onDismiss = { showRequestSongDialog = false },
+            onSendRequest = { track ->
+                listenTogetherManager.suggestTrack(track)
+                showRequestSongDialog = false
+            }
+        )
+    }
+
     LazyColumn(
         state = lazyListState,
         modifier = Modifier
@@ -622,6 +645,60 @@ fun ListenTogetherScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 0. Top Header Bar with Close (X) button — closes screen WITHOUT leaving active room
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.group),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = AppLocaleManager.localized("Listen Together", "Dengar Bersama"),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isInRoom) {
+                        Text(
+                            text = AppLocaleManager.localized(
+                                "Close keeps your room active",
+                                "Tutup tanpa meninggalkan room"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    IconButton(onClick = { navController.navigateUp() }) {
+                        Icon(
+                            painter = painterResource(R.drawable.close),
+                            contentDescription = AppLocaleManager.localized("Close", "Tutup"),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Clean Top Navigation Bar: Room Online vs Room Offline (LAN)
         if (!isInRoom) {
             item {
@@ -912,11 +989,19 @@ fun ListenTogetherScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = when (connectionState) {
-                                    ConnectionState.CONNECTED -> if (isOnlineMode) "Online Global • Terhubung" else "LAN Wi-Fi • Terhubung"
-                                    ConnectionState.CONNECTING -> "Menyambungkan…"
-                                    ConnectionState.RECONNECTING -> "Menghubungkan ulang…"
-                                    ConnectionState.ERROR -> "Gagal terhubung"
-                                    else -> if (isOnlineMode) "Online Global • Siap digunakan" else "LAN Wi-Fi • IP $localIp"
+                                    ConnectionState.CONNECTED -> if (isOnlineMode) {
+                                        AppLocaleManager.localized("Online Global • Connected", "Online Global • Terhubung")
+                                    } else {
+                                        AppLocaleManager.localized("LAN Wi-Fi • Connected", "LAN Wi-Fi • Terhubung")
+                                    }
+                                    ConnectionState.CONNECTING -> AppLocaleManager.localized("Connecting…", "Menyambungkan…")
+                                    ConnectionState.RECONNECTING -> AppLocaleManager.localized("Reconnecting…", "Menghubungkan ulang…")
+                                    ConnectionState.ERROR -> AppLocaleManager.localized("Connection failed", "Gagal terhubung")
+                                    else -> if (isOnlineMode) {
+                                        AppLocaleManager.localized("Online Global • Ready", "Online Global • Siap digunakan")
+                                    } else {
+                                        AppLocaleManager.localized("LAN Wi-Fi • IP $localIp", "LAN Wi-Fi • IP $localIp")
+                                    }
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
@@ -926,9 +1011,15 @@ fun ListenTogetherScreen(
                             )
                             Text(
                                 text = if (isOnlineMode) {
-                                    "Bisa beda Wi-Fi atau paket data • Reset 00:00 WIB"
+                                    AppLocaleManager.localized(
+                                        "Works across Wi-Fi & mobile data • Resets 00:00 WIB",
+                                        "Bisa beda Wi-Fi atau paket data • Reset 00:00 WIB"
+                                    )
                                 } else {
-                                    "Khusus satu jaringan Wi-Fi / Hotspot lokal"
+                                    AppLocaleManager.localized(
+                                        "Same Wi-Fi / Hotspot network only",
+                                        "Khusus satu jaringan Wi-Fi / Hotspot lokal"
+                                    )
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -950,7 +1041,11 @@ fun ListenTogetherScreen(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = if (connectionState == ConnectionState.CONNECTED) "Ulang" else "Sambung",
+                                text = if (connectionState == ConnectionState.CONNECTED) {
+                                    AppLocaleManager.localized("Retry", "Ulang")
+                                } else {
+                                    AppLocaleManager.localized("Connect", "Sambung")
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -991,7 +1086,11 @@ fun ListenTogetherScreen(
                         Icon(painterResource(R.drawable.add), contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (isOnlineMode) "Buat Room" else "Buat LAN",
+                            text = if (isOnlineMode) {
+                                AppLocaleManager.localized("Create Room", "Buat Room")
+                            } else {
+                                AppLocaleManager.localized("Create LAN", "Buat LAN")
+                            },
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
@@ -1007,7 +1106,11 @@ fun ListenTogetherScreen(
                         Icon(painterResource(R.drawable.login), contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (isOnlineMode) "Gabung Kode" else "Gabung IP",
+                            text = if (isOnlineMode) {
+                                AppLocaleManager.localized("Join Code", "Gabung Kode")
+                            } else {
+                                AppLocaleManager.localized("Join IP", "Gabung IP")
+                            },
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )
@@ -1117,20 +1220,59 @@ fun ListenTogetherScreen(
                         PendingJoinRequestsSection(
                             requests = pendingJoinRequests,
                             onApprove = { listenTogetherManager.approveJoin(it) },
-                            onReject = { listenTogetherManager.rejectJoin(it, "Ditolak oleh tuan rumah") }
+                            onReject = {
+                                listenTogetherManager.rejectJoin(
+                                    it,
+                                    AppLocaleManager.localized("Rejected by host", "Ditolak oleh tuan rumah")
+                                )
+                            }
                         )
                     }
                 }
 
-                // Pending suggestions (host only)
+                // Song Request button for Guests
+                if (!isHost) {
+                    item {
+                        GuestRequestSongCard(onClick = { showRequestSongDialog = true })
+                    }
+                }
+
+                // Pending song requests (host only: Play Now, Queue Next, Reject)
                 if (isHost && pendingSuggestions.isNotEmpty()) {
                     item {
                         PendingSuggestionsSection(
                             suggestions = pendingSuggestions,
+                            onPlayNow = { suggestion ->
+                                listenTogetherManager.playRequestedTrackNow(suggestion.trackInfo, suggestion.suggestionId)
+                                Toast.makeText(
+                                    context,
+                                    AppLocaleManager.localized(
+                                        "Playing requested song: ${suggestion.trackInfo.title}",
+                                        "Memutar lagu request: ${suggestion.trackInfo.title}"
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
                             onApprove = { listenTogetherManager.approveSuggestion(it) },
-                            onReject = { listenTogetherManager.rejectSuggestion(it, "Ditolak oleh tuan rumah") }
+                            onReject = {
+                                listenTogetherManager.rejectSuggestion(
+                                    it,
+                                    AppLocaleManager.localized("Rejected by host", "Ditolak oleh tuan rumah")
+                                )
+                            }
                         )
                     }
+                }
+
+                // Equalizer & Audio Effects (Slowed, Sped Up, 8D, Concert, Lo-fi, EQ & Bass Boost) — Host editable, Guest locked read-only
+                item {
+                    AudioEffectsSection(
+                        isHost = isHost,
+                        currentStyleName = syncedAudioStyle,
+                        eqState = syncedEqState,
+                        onSelectStyle = { mode -> listenTogetherManager.setAudioStyleAsHost(mode) },
+                        onOpenEqualizer = { navController.navigate("equalizer") }
+                    )
                 }
 
                 // Ephemeral Room Chat
@@ -1150,9 +1292,10 @@ fun ListenTogetherScreen(
                     )
                 }
 
-                // Collaborative playlist section
+                // Collaborative playlist section (Host editable, Guest read-only)
                 item {
                     CollaborativePlaylistSection(
+                        isHost = isHost,
                         collabPlaylistName = collabPlaylistName,
                         collabPlaylistTracks = collabPlaylistTracks,
                         onStartPlaylist = { name ->
@@ -1533,7 +1676,7 @@ private fun RoomStatusCard(
                     if (hasPassword) {
                         Icon(
                             painter = painterResource(R.drawable.lock),
-                            contentDescription = "Berkunci",
+                            contentDescription = AppLocaleManager.localized("Locked", "Berkunci"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp),
                         )
@@ -1582,12 +1725,12 @@ private fun RoomStatusCard(
                 textAlign = TextAlign.Center
             )
 
+            val localIp = remember { com.nanzbeatles.nanas.listentogether.LanRoomDiscovery.getLocalIpAddress() }
             if (isHost) {
-                val localIp = remember { com.nanzbeatles.nanas.listentogether.LanRoomDiscovery.getLocalIpAddress() }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (isOnlineMode) {
-                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        AppLocaleManager.localized(
                             "Online Global • Friends can join from anywhere",
                             "Online Global • Teman bisa gabung dari mana saja"
                         )
@@ -1599,69 +1742,28 @@ private fun RoomStatusCard(
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                val inviteLink = remember(roomCode, localIp, isOnlineMode) {
-                    if (isOnlineMode) {
-                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                            "Beatles Music Online Listen Together — Room Code: $roomCode",
-                            "Dengarkan Bersama Online di Beatles Music — Kode Ruang: $roomCode"
-                        )
-                    } else {
-                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                            "Beatles LAN - Room Code: $roomCode (Host: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})",
-                            "Beatles LAN - Kode Ruang: $roomCode (Host: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})"
-                        )
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    FilledTonalButton(
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            val clip = android.content.ClipData.newPlainText(
-                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Listen Together Link", "Tautan Dengarkan Bersama"),
-                                inviteLink
-                            )
-                            clipboard.setPrimaryClip(clip)
-                            Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.height(44.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.link),
-                            contentDescription = stringResource(R.string.copy_link),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.copy_link))
-                    }
-
-                    FilledTonalButton(
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            val clip = android.content.ClipData.newPlainText(
-                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Room Code", "Kode Ruang"),
-                                roomCode
-                            )
-                            clipboard.setPrimaryClip(clip)
-                            Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.height(44.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.content_copy),
-                            contentDescription = stringResource(R.string.copy_code),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.copy_code))
-                    }
-                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            FilledTonalButton(
+                onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    val clip = android.content.ClipData.newPlainText(
+                        AppLocaleManager.localized("Room Code", "Kode Ruang"),
+                        roomCode
+                    )
+                    clipboard.setPrimaryClip(clip)
+                    Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.height(44.dp)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.content_copy),
+                    contentDescription = AppLocaleManager.localized("Copy Code", "Salin Kode"),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(AppLocaleManager.localized("Copy Code", "Salin Kode"))
             }
         }
     }
@@ -1901,6 +2003,7 @@ private fun PendingJoinRequestsSection(
 @Composable
 private fun PendingSuggestionsSection(
     suggestions: List<SuggestionReceivedPayload>,
+    onPlayNow: (SuggestionReceivedPayload) -> Unit,
     onApprove: (String) -> Unit,
     onReject: (String) -> Unit
 ) {
@@ -1912,62 +2015,551 @@ private fun PendingSuggestionsSection(
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = stringResource(R.string.pending_suggestions),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.queue_music),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = AppLocaleManager.localized(
+                        "Song Requests (${suggestions.size})",
+                        "Request Lagu (${suggestions.size})"
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
 
             suggestions.forEach { suggestion ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (!suggestion.trackInfo.thumbnail.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = suggestion.trackInfo.thumbnail,
+                                    contentDescription = suggestion.trackInfo.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.music_note),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = suggestion.trackInfo.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${suggestion.trackInfo.artist} • ${AppLocaleManager.localized("from", "dari")} ${suggestion.fromUsername}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Button(
+                                onClick = { onPlayNow(suggestion) },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.play),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = AppLocaleManager.localized("Play", "Putar"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = { onApprove(suggestion.suggestionId) },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.check),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = AppLocaleManager.localized("Queue", "Antre"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { onReject(suggestion.suggestionId) },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.close),
+                                    contentDescription = AppLocaleManager.localized("Reject", "Tolak"),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuestRequestSongCard(onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.search),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = AppLocaleManager.localized("Request a Song", "Request Lagu ke Host"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = AppLocaleManager.localized(
+                        "Search songs and send directly to the host",
+                        "Cari lagu dan kirim langsung ke host untuk diputar"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                painter = painterResource(R.drawable.arrow_forward),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RequestSongDialog(
+    onDismiss: () -> Unit,
+    onSendRequest: (TrackInfo) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<List<SongItem>>(emptyList()) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    fun runSearch() {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        searching = true
+        searched = true
+        errorMsg = null
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                YouTube.search(q, YouTube.SearchFilter.FILTER_SONG)
+            }
+            searching = false
+            res.onSuccess { page ->
+                results = page.items.filterIsInstance<SongItem>().take(15)
+            }.onFailure { err ->
+                results = emptyList()
+                errorMsg = err.message ?: AppLocaleManager.localized("Search failed", "Pencarian gagal")
+            }
+        }
+    }
+
+    DefaultDialog(
+        onDismiss = onDismiss,
+        icon = { Icon(painterResource(R.drawable.queue_music), contentDescription = null) },
+        title = {
+            Text(
+                text = AppLocaleManager.localized("Request Song", "Request Lagu"),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        buttons = {
+            TextButton(onClick = onDismiss) {
+                Text(AppLocaleManager.localized("Close", "Tutup"))
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = {
+                        Text(AppLocaleManager.localized("Song title or artist…", "Judul lagu atau artis…"))
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = { runSearch() },
+                    enabled = query.trim().isNotEmpty() && !searching,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.queue_music),
+                        painter = painterResource(R.drawable.search),
+                        contentDescription = AppLocaleManager.localized("Search", "Cari"),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (searching) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                }
+            } else if (errorMsg != null) {
+                Text(
+                    text = errorMsg.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else if (searched && results.isEmpty()) {
+                Text(
+                    text = AppLocaleManager.localized("No songs found.", "Lagu tidak ditemukan."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            } else if (results.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(results, key = { it.id }) { song ->
+                        val artistText = song.artists.joinToString(", ") { it.name }.ifBlank { "Artist" }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSendRequest(
+                                        TrackInfo(
+                                            id = song.id,
+                                            title = song.title,
+                                            artist = artistText,
+                                            album = song.album?.name,
+                                            duration = ((song.duration ?: 180) * 1000L),
+                                            thumbnail = song.thumbnail
+                                        )
+                                    )
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AsyncImage(
+                                    model = song.thumbnail,
+                                    contentDescription = song.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = song.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = artistText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    painter = painterResource(R.drawable.add),
+                                    contentDescription = AppLocaleManager.localized("Request", "Kirim Request"),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioEffectsSection(
+    isHost: Boolean,
+    currentStyleName: String,
+    eqState: EqSyncState?,
+    onSelectStyle: (AudioStyleMode) -> Unit,
+    onOpenEqualizer: () -> Unit
+) {
+    val activeStyle = remember(currentStyleName) {
+        runCatching { AudioStyleMode.valueOf(currentStyleName) }.getOrDefault(AudioStyleMode.NORMAL)
+    }
+    val eqSummary = remember(eqState, AppLocaleManager.currentLanguageTag) {
+        if (eqState == null || !eqState.enabled) {
+            AppLocaleManager.localized("EQ Off", "EQ Nonaktif")
+        } else {
+            val presetName = BuiltInEQPresets.findById(eqState.presetId)?.name ?: "Custom"
+            val bass = if (eqState.bassBoostPercent > 0) " • Bass ${eqState.bassBoostPercent}%" else ""
+            "$presetName$bass"
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.graphic_eq),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = AppLocaleManager.localized("Audio Effects & EQ", "Efek Suara & EQ"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!isHost) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.lock),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = AppLocaleManager.localized("Host only", "Hanya host"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = if (isHost) {
+                    AppLocaleManager.localized(
+                        "Synced live to all guests in this room.",
+                        "Otomatis tersinkron ke semua tamu di room ini."
+                    )
+                } else {
+                    AppLocaleManager.localized(
+                        "Controlled by host. Your own EQ restores when you leave.",
+                        "Mengikuti pengaturan host. EQ pribadimu kembali saat keluar room."
+                    )
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AudioStyleMode.entries.forEach { mode ->
+                    val selected = activeStyle == mode
+                    val label = if (mode == AudioStyleMode.CONCERT) {
+                        AppLocaleManager.localized("Concert", "Konser")
+                    } else {
+                        mode.label
+                    }
+                    FilterChip(
+                        selected = selected,
+                        enabled = isHost,
+                        onClick = { if (isHost) onSelectStyle(mode) },
+                        label = {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenEqualizer)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(if (isHost) R.drawable.equalizer else R.drawable.lock),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = suggestion.trackInfo.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = AppLocaleManager.localized("10-Band Equalizer & Bass", "Equalizer 10-Band & Bass"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = suggestion.fromUsername,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = eqSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = { onApprove(suggestion.suggestionId) }) {
-                        Icon(
-                            painter = painterResource(R.drawable.check),
-                            contentDescription = stringResource(R.string.approve),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    IconButton(onClick = { onReject(suggestion.suggestionId) }) {
-                        Icon(
-                            painter = painterResource(R.drawable.close),
-                            contentDescription = stringResource(R.string.reject),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    Text(
+                        text = if (isHost) {
+                            AppLocaleManager.localized("Edit", "Atur")
+                        } else {
+                            AppLocaleManager.localized("View", "Lihat")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
@@ -2381,7 +2973,7 @@ private fun PublicRoomsSection(
                     } else {
                         Icon(
                             painter = painterResource(R.drawable.refresh),
-                            contentDescription = "Muat ulang",
+                            contentDescription = AppLocaleManager.localized("Refresh", "Muat ulang"),
                         )
                     }
                 }
@@ -2625,7 +3217,7 @@ private fun RoomChatSection(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.arrow_forward),
-                        contentDescription = "Kirim",
+                        contentDescription = AppLocaleManager.localized("Send", "Kirim"),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -2636,6 +3228,7 @@ private fun RoomChatSection(
 
 @Composable
 private fun CollaborativePlaylistSection(
+    isHost: Boolean,
     collabPlaylistName: String?,
     collabPlaylistTracks: List<TrackInfo>,
     onStartPlaylist: (String) -> Unit,
@@ -2719,6 +3312,32 @@ private fun CollaborativePlaylistSection(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
+                if (!isHost) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.padding(end = if (collabPlaylistName != null) 6.dp else 0.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.lock),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = AppLocaleManager.localized("Host only", "Hanya host"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
                 if (collabPlaylistName != null) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -2737,22 +3356,37 @@ private fun CollaborativePlaylistSection(
             Spacer(modifier = Modifier.height(12.dp))
 
             if (collabPlaylistName == null) {
-                Button(
-                    onClick = { showNameDialog = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.add),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
+                if (isHost) {
+                    Button(
+                        onClick = { showNameDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.add),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            stringResource(R.string.start_collab_playlist),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
                     Text(
-                        stringResource(R.string.start_collab_playlist),
-                        fontWeight = FontWeight.SemiBold
+                        text = AppLocaleManager.localized(
+                            "Only the host can start or edit the collaborative playlist.",
+                            "Hanya host yang dapat membuat atau mengedit pustaka kolaborasi."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
                     )
                 }
             } else {
@@ -2798,16 +3432,18 @@ private fun CollaborativePlaylistSection(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            IconButton(
-                                onClick = { onRemoveTrack(track.id) },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.close),
-                                    contentDescription = stringResource(R.string.collab_playlist_remove_song),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            if (isHost) {
+                                IconButton(
+                                    onClick = { onRemoveTrack(track.id) },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.close),
+                                        contentDescription = stringResource(R.string.collab_playlist_remove_song),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -2842,15 +3478,17 @@ private fun CollaborativePlaylistSection(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    OutlinedButton(
-                        onClick = onClearPlaylist,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(
-                            stringResource(R.string.collab_playlist_clear),
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    if (isHost) {
+                        OutlinedButton(
+                            onClick = onClearPlaylist,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.collab_playlist_clear),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }

@@ -125,8 +125,7 @@ object AppLocaleManager {
         if (context != null) {
             return getEffectiveLanguageCode(context) == LANG_INDONESIAN
         }
-        val lang = Locale.getDefault().language.lowercase(Locale.ROOT)
-        return reactiveTag == LANG_INDONESIAN || lang == "id" || lang == "in"
+        return reactiveTag == LANG_INDONESIAN
     }
 
     fun localized(en: String, id: String, context: Context? = null): String {

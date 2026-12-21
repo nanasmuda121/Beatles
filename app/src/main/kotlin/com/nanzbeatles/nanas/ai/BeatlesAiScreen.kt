@@ -99,6 +99,7 @@ import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.extensions.toggleRepeatMode
 import com.nanzbeatles.nanas.models.MediaMetadata
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
@@ -215,14 +216,21 @@ fun BeatlesAiScreen(
     if (showPlaylistDialog) {
         AlertDialog(
             onDismissRequest = { viewModel.dismissCreatePlaylistDialog() },
-            title = { Text("Buat Playlist Baru", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    AppLocaleManager.localized("Create New Playlist", "Buat Playlist Baru"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = playlistNameInput,
                     onValueChange = { playlistNameInput = it },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    placeholder = { Text("Contoh: Lagu Galau Malam") },
+                    placeholder = {
+                        Text(AppLocaleManager.localized("e.g., Late Night Chill", "Contoh: Lagu Galau Malam"))
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -231,12 +239,12 @@ fun BeatlesAiScreen(
                     onClick = { viewModel.createPlaylistFromDialog(playlistNameInput) },
                     enabled = playlistNameInput.isNotBlank(),
                 ) {
-                    Text("Buat", fontWeight = FontWeight.Bold)
+                    Text(AppLocaleManager.localized("Create", "Buat"), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissCreatePlaylistDialog() }) {
-                    Text("Batal")
+                    Text(AppLocaleManager.localized("Cancel", "Batal"))
                 }
             },
         )
@@ -275,7 +283,7 @@ fun BeatlesAiScreen(
                     IconButton(onClick = { navController.navigateUp() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Kembali",
+                            contentDescription = AppLocaleManager.localized("Back", "Kembali"),
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -315,7 +323,7 @@ fun BeatlesAiScreen(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Pintasan Ai",
+                        text = AppLocaleManager.localized("AI Shortcut", "Pintasan Ai"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-0.3).sp,
@@ -332,9 +340,12 @@ fun BeatlesAiScreen(
                         )
                         Text(
                             text = when {
-                                isThinking -> "BeatlesAi • Memproses…"
-                                isReady -> "BeatlesAi • Offline • $featureCount Fitur"
-                                else -> "BeatlesAi • Memuat model…"
+                                isThinking -> AppLocaleManager.localized("BeatlesAi • Thinking…", "BeatlesAi • Memproses…")
+                                isReady -> AppLocaleManager.localized(
+                                    "BeatlesAi • Offline • $featureCount Features",
+                                    "BeatlesAi • Offline • $featureCount Fitur"
+                                )
+                                else -> AppLocaleManager.localized("BeatlesAi • Loading model…", "BeatlesAi • Memuat model…")
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -353,7 +364,7 @@ fun BeatlesAiScreen(
                     IconButton(onClick = { viewModel.clearChat() }) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Bersihkan chat",
+                            contentDescription = AppLocaleManager.localized("Clear chat", "Bersihkan chat"),
                             modifier = Modifier.size(19.dp),
                         )
                     }
@@ -371,7 +382,11 @@ fun BeatlesAiScreen(
                     icon = Icons.Rounded.VolumeUp,
                     label = "Vol $volumePercent%",
                     accent = primary,
-                    onClick = { submitPrompt("Suaranya kekecilan") },
+                    onClick = {
+                        submitPrompt(
+                            AppLocaleManager.localized("The volume is too low", "Suaranya kekecilan")
+                        )
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 val isExtremeBass = bassPercent > 50
@@ -384,7 +399,11 @@ fun BeatlesAiScreen(
                 )
                 LiveAudioPill(
                     icon = Icons.Rounded.Tune,
-                    label = if (eqEnabled) "EQ Aktif" else "EQ Mati",
+                    label = if (eqEnabled) {
+                        AppLocaleManager.localized("EQ On", "EQ Aktif")
+                    } else {
+                        AppLocaleManager.localized("EQ Off", "EQ Mati")
+                    },
                     accent = if (eqEnabled) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
                     onClick = { runCatching { navController.navigate("equalizer") } },
                     modifier = Modifier.weight(1f),
@@ -451,7 +470,10 @@ fun BeatlesAiScreen(
                         ) {
                             if (input.isEmpty()) {
                                 Text(
-                                    text = "Tanya fitur, atur bass, atau ngobrol santai…",
+                                    text = AppLocaleManager.localized(
+                                        "Ask features, tune bass, or just chat…",
+                                        "Tanya fitur, atur bass, atau ngobrol santai…"
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                     maxLines = 1,
@@ -512,7 +534,7 @@ fun BeatlesAiScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "Kirim",
+                                contentDescription = AppLocaleManager.localized("Send", "Kirim"),
                                 tint = if (sendEnabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp),
                             )
@@ -594,12 +616,15 @@ private fun WelcomeHeroCard(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Halo dari BeatlesAi",
+                        text = AppLocaleManager.localized("Hello from BeatlesAi", "Halo dari BeatlesAi"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                     )
                     Text(
-                        text = "Kenal $featureCount fitur & pengaturan Beatles Music secara offline.",
+                        text = AppLocaleManager.localized(
+                            "Knows $featureCount Beatles Music features & settings offline.",
+                            "Kenal $featureCount fitur & pengaturan Beatles Music secara offline."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -613,16 +638,22 @@ private fun WelcomeHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 QuickGridCard(
-                    title = "Bass & Suara",
-                    subtitle = "Atur EQ / Bass",
+                    title = AppLocaleManager.localized("Bass & Audio", "Bass & Suara"),
+                    subtitle = AppLocaleManager.localized("Tune EQ / Bass", "Atur EQ / Bass"),
                     icon = Icons.Rounded.GraphicEq,
                     tint = Color(0xFFF43F5E),
-                    onClick = { onAction(BeatlesAiAction.SendPrompt("Bass nya kekencengan")) },
+                    onClick = {
+                        onAction(
+                            BeatlesAiAction.SendPrompt(
+                                AppLocaleManager.localized("The bass is too loud", "Bass nya kekencengan")
+                            )
+                        )
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 QuickGridCard(
-                    title = "Buat Playlist",
-                    subtitle = "Langsung ke Library",
+                    title = AppLocaleManager.localized("Create Playlist", "Buat Playlist"),
+                    subtitle = AppLocaleManager.localized("Direct to Library", "Langsung ke Library"),
                     icon = Icons.Rounded.PlaylistAdd,
                     tint = Color(0xFF10B981),
                     onClick = { onAction(BeatlesAiAction.OpenCreatePlaylistDialog()) },
@@ -635,16 +666,16 @@ private fun WelcomeHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 QuickGridCard(
-                    title = "Mode Film",
-                    subtitle = "Tonton & offline",
+                    title = AppLocaleManager.localized("Movie Mode", "Mode Film"),
+                    subtitle = AppLocaleManager.localized("Watch & offline", "Tonton & offline"),
                     icon = Icons.Rounded.Movie,
                     tint = Color(0xFF6366F1),
                     onClick = { onAction(BeatlesAiAction.Navigate("movie_home")) },
                     modifier = Modifier.weight(1f),
                 )
                 QuickGridCard(
-                    title = "Mode Game",
-                    subtitle = "13 mini-game musik",
+                    title = AppLocaleManager.localized("Game Mode", "Mode Game"),
+                    subtitle = AppLocaleManager.localized("13 music mini-games", "13 mini-game musik"),
                     icon = Icons.Rounded.SportsEsports,
                     tint = Color(0xFFF59E0B),
                     onClick = { onAction(BeatlesAiAction.Navigate("game_home")) },

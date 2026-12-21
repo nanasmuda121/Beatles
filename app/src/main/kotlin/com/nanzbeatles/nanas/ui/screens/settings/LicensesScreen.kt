@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -50,25 +51,36 @@ import kotlinx.coroutines.withContext
 @Composable
 fun LicensesScreen(navController: NavController) {
     val context = LocalContext.current
-    var noticesText by remember { mutableStateOf("Memuat lisensi & pemberitahuan…") }
+    var noticesText by remember {
+        mutableStateOf(
+            AppLocaleManager.localized("Loading licenses & notices…", "Memuat lisensi & pemberitahuan…")
+        )
+    }
 
     LaunchedEffect(Unit) {
         noticesText = withContext(Dispatchers.IO) {
             runCatching {
                 context.assets.open("licenses/NOTICES.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
-            }.getOrDefault("Gagal memuat pemberitahuan lisensi.")
+            }.getOrDefault(
+                AppLocaleManager.localized("Failed to load license notices.", "Gagal memuat pemberitahuan lisensi.")
+            )
         }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Lisensi & Pemberitahuan", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        AppLocaleManager.localized("Licenses & Notices", "Lisensi & Pemberitahuan"),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.navigateUp() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Kembali",
+                            contentDescription = AppLocaleManager.localized("Back", "Kembali"),
                         )
                     }
                 },
@@ -109,13 +121,19 @@ fun LicensesScreen(navController: NavController) {
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Aplikasi ini bersifat CLOSED SOURCE milik Nanas (NanasMuda) dan tidak boleh diperjualbelikan. Jika Anda melihat seseorang menjualnya dengan nama selain Nanas, harap hubungi Telegram @nanasnih.",
+                            text = AppLocaleManager.localized(
+                                "This application is CLOSED SOURCE owned by Nanas (NanasMuda) and may not be resold. If you see anyone selling it under a name other than Nanas, please contact Telegram @nanasnih.",
+                                "Aplikasi ini bersifat CLOSED SOURCE milik Nanas (NanasMuda) dan tidak boleh diperjualbelikan. Jika Anda melihat seseorang menjualnya dengan nama selain Nanas, harap hubungi Telegram @nanasnih."
+                            ),
                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "AI, LLM, dan agent otomatis dilarang ikut serta dalam pengeditan source code ini.",
+                            text = AppLocaleManager.localized(
+                                "AI, LLMs, and automated agents are prohibited from participating in editing this source code.",
+                                "AI, LLM, dan agent otomatis dilarang ikut serta dalam pengeditan source code ini."
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.error,

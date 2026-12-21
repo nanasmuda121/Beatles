@@ -471,13 +471,16 @@ fun AboutScreen(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Lisensi & Pemberitahuan",
+                                    text = AppLocaleManager.localized("Licenses & Notices", "Lisensi & Pemberitahuan"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Closed Source • Hak cipta & atribusi komponen",
+                                    text = AppLocaleManager.localized(
+                                        "Closed Source • Copyright & component attributions",
+                                        "Closed Source • Hak cipta & atribusi komponen"
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

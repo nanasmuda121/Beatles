@@ -10,6 +10,7 @@ import com.nanzbeatles.nanas.db.entities.PlaylistEntity
 import com.nanzbeatles.nanas.eq.data.BuiltInEQPresets
 import com.nanzbeatles.nanas.eq.data.EQProfileRepository
 import com.nanzbeatles.nanas.eq.data.GraphicEQBands
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -72,18 +73,34 @@ class BeatlesAiViewModel @Inject constructor(
     }
 
     private fun welcomeMessage(): BeatlesAiMessage {
+        val isId = AppLocaleManager.isIndonesianActive()
         return BeatlesAiMessage(
             id = nextMsgId++,
             isUser = false,
-            text = "Hai! Aku **BeatlesAi**, asisten Pintasan Ai di **Beatles Music**. " +
-                "Aku berjalan offline langsung di HP kamu. Mau ngobrol santai, tanya fitur, bikin playlist, atau langsung atur volume & bass?",
-            chips = listOf(
-                BeatlesAiChip("Gimana buat playlist?", BeatlesAiAction.SendPrompt("Gimana buat playlist?")),
-                BeatlesAiChip("Suaranya kekecilan", BeatlesAiAction.SendPrompt("Suaranya kekecilan")),
-                BeatlesAiChip("Bass nya kekencengan", BeatlesAiAction.SendPrompt("Bass nya kekencengan")),
-                BeatlesAiChip("Buka Mode Film", BeatlesAiAction.Navigate("movie_home")),
-                BeatlesAiChip("Siapa dev nya?", BeatlesAiAction.SendPrompt("Siapa dev nya?")),
-            ),
+            text = if (isId) {
+                "Hai! Aku **BeatlesAi**, asisten Pintasan Ai di **Beatles Music**. " +
+                    "Aku berjalan offline langsung di HP kamu. Mau ngobrol santai, tanya fitur, bikin playlist, atau langsung atur volume & bass?"
+            } else {
+                "Hi! I'm **BeatlesAi**, your offline AI Shortcut assistant in **Beatles Music**. " +
+                    "I run locally right on your device. Want to chat casually, explore features, create a playlist, or adjust volume & bass?"
+            },
+            chips = if (isId) {
+                listOf(
+                    BeatlesAiChip("Gimana buat playlist?", BeatlesAiAction.SendPrompt("Gimana buat playlist?")),
+                    BeatlesAiChip("Suaranya kekecilan", BeatlesAiAction.SendPrompt("Suaranya kekecilan")),
+                    BeatlesAiChip("Bass nya kekencengan", BeatlesAiAction.SendPrompt("Bass nya kekencengan")),
+                    BeatlesAiChip("Buka Mode Film", BeatlesAiAction.Navigate("movie_home")),
+                    BeatlesAiChip("Siapa dev nya?", BeatlesAiAction.SendPrompt("Siapa dev nya?")),
+                )
+            } else {
+                listOf(
+                    BeatlesAiChip("How to make a playlist?", BeatlesAiAction.SendPrompt("How do I create a playlist?")),
+                    BeatlesAiChip("Volume is too low", BeatlesAiAction.SendPrompt("The volume is too low")),
+                    BeatlesAiChip("Bass is too loud", BeatlesAiAction.SendPrompt("The bass is too loud")),
+                    BeatlesAiChip("Open Movie Mode", BeatlesAiAction.Navigate("movie_home")),
+                    BeatlesAiChip("Who is the dev?", BeatlesAiAction.SendPrompt("Who is the developer?")),
+                )
+            },
         )
     }
 
@@ -108,10 +125,13 @@ class BeatlesAiViewModel @Inject constructor(
         viewModelScope.launch {
             val id = insertLocalPlaylist(clean)
             appendBotMessage(
-                text = "Playlist **\"$clean\"** sudah berhasil dibuat di **Library**! Tinggal tambahin lagu favoritmu.",
+                text = AppLocaleManager.localized(
+                    "Playlist **\"$clean\"** has been created in your **Library**! Add your favorite tracks anytime.",
+                    "Playlist **\"$clean\"** sudah berhasil dibuat di **Library**! Tinggal tambahin lagu favoritmu."
+                ),
                 chips = listOf(
-                    BeatlesAiChip("Buka Playlist", BeatlesAiAction.Navigate("local_playlist/$id")),
-                    BeatlesAiChip("Buka Library", BeatlesAiAction.Navigate("library")),
+                    BeatlesAiChip(AppLocaleManager.localized("Open Playlist", "Buka Playlist"), BeatlesAiAction.Navigate("local_playlist/$id")),
+                    BeatlesAiChip(AppLocaleManager.localized("Open Library", "Buka Library"), BeatlesAiAction.Navigate("library")),
                 )
             )
         }
@@ -196,10 +216,15 @@ class BeatlesAiViewModel @Inject constructor(
                 eqProfileRepository.updateBassBoost(target)
                 if (!silentFeedback) {
                     val db = GraphicEQBands.bassBoostPercentToDb(target)
-                    val note = if (target > 50) " (mode overdrive ekstrem)" else ""
+                    val note = if (target > 50) {
+                        AppLocaleManager.localized(" (extreme overdrive mode)", " (mode overdrive ekstrem)")
+                    } else ""
                     appendBotMessage(
-                        text = "Bass Boost diatur ke **$target%** (+${"%.1f".format(Locale.US, db)} dB)$note.",
-                        chips = listOf(BeatlesAiChip("Buka EQ", BeatlesAiAction.Navigate("equalizer")))
+                        text = AppLocaleManager.localized(
+                            "Bass Boost set to **$target%** (+${"%.1f".format(Locale.US, db)} dB)$note.",
+                            "Bass Boost diatur ke **$target%** (+${"%.1f".format(Locale.US, db)} dB)$note."
+                        ),
+                        chips = listOf(BeatlesAiChip(AppLocaleManager.localized("Open EQ", "Buka EQ"), BeatlesAiAction.Navigate("equalizer")))
                     )
                 }
             }
@@ -218,7 +243,12 @@ class BeatlesAiViewModel @Inject constructor(
                 refreshVolume()
                 if (!silentFeedback) {
                     onPlayerCommand("unmute")
-                    appendBotMessage("Volume media diatur ke **${_volumePercent.value}%**.")
+                    appendBotMessage(
+                        AppLocaleManager.localized(
+                            "Media volume set to **${_volumePercent.value}%**.",
+                            "Volume media diatur ke **${_volumePercent.value}%**."
+                        )
+                    )
                 }
             }
             is BeatlesAiAction.AdjustVolume -> {
@@ -235,7 +265,12 @@ class BeatlesAiViewModel @Inject constructor(
                 val target = action.db.coerceIn(GraphicEQBands.MIN_GAIN_DB, GraphicEQBands.MAX_GAIN_DB)
                 eqProfileRepository.updatePreamp(target)
                 if (!silentFeedback) {
-                    appendBotMessage("Preamp EQ diatur ke **${"%+.1f".format(Locale.US, target)} dB**.")
+                    appendBotMessage(
+                        AppLocaleManager.localized(
+                            "EQ Preamp set to **${"%+.1f".format(Locale.US, target)} dB**.",
+                            "Preamp EQ diatur ke **${"%+.1f".format(Locale.US, target)} dB**."
+                        )
+                    )
                 }
             }
             is BeatlesAiAction.AdjustPreamp -> {
@@ -253,25 +288,33 @@ class BeatlesAiViewModel @Inject constructor(
                 val preset = BuiltInEQPresets.ALL.firstOrNull { it.id == action.presetId } ?: return
                 eqProfileRepository.applyPreset(preset, resetBassBoostIfFlat = preset.id == BuiltInEQPresets.FLAT.id)
                 if (!silentFeedback) {
-                    appendBotMessage("Preset EQ diganti ke **${preset.name}**.")
+                    appendBotMessage(
+                        AppLocaleManager.localized(
+                            "EQ preset switched to **${preset.name}**.",
+                            "Preset EQ diganti ke **${preset.name}**."
+                        )
+                    )
                 }
             }
             is BeatlesAiAction.SetEqEnabled -> {
                 eqProfileRepository.setGraphicEqEnabled(action.enabled)
                 if (!silentFeedback) {
-                    appendBotMessage(if (action.enabled) "Equalizer diaktifkan." else "Equalizer dimatikan.")
+                    appendBotMessage(
+                        if (action.enabled) AppLocaleManager.localized("Equalizer enabled.", "Equalizer diaktifkan.")
+                        else AppLocaleManager.localized("Equalizer disabled.", "Equalizer dimatikan.")
+                    )
                 }
             }
             is BeatlesAiAction.PlayerControl -> {
                 onPlayerCommand(action.command)
                 if (!silentFeedback) {
                     val label = when (action.command) {
-                        "play" -> "Lagu dilanjutkan."
-                        "pause" -> "Lagu dijeda."
-                        "mute" -> "Audio dibisukan."
-                        "unmute" -> "Audio diaktifkan kembali."
-                        "like" -> "Status favorit diperbarui."
-                        else -> "Perintah pemutar dijalankan."
+                        "play" -> AppLocaleManager.localized("Playback resumed.", "Lagu dilanjutkan.")
+                        "pause" -> AppLocaleManager.localized("Playback paused.", "Lagu dijeda.")
+                        "mute" -> AppLocaleManager.localized("Audio muted.", "Audio dibisukan.")
+                        "unmute" -> AppLocaleManager.localized("Audio unmuted.", "Audio diaktifkan kembali.")
+                        "like" -> AppLocaleManager.localized("Favorite status updated.", "Status favorit diperbarui.")
+                        else -> AppLocaleManager.localized("Player command executed.", "Perintah pemutar dijalankan.")
                     }
                     appendBotMessage(label)
                 }
@@ -281,8 +324,11 @@ class BeatlesAiViewModel @Inject constructor(
                     val id = insertLocalPlaylist(action.name)
                     if (!silentFeedback) {
                         appendBotMessage(
-                            text = "Playlist **\"${action.name}\"** berhasil dibuat!",
-                            chips = listOf(BeatlesAiChip("Buka Playlist", BeatlesAiAction.Navigate("local_playlist/$id")))
+                            text = AppLocaleManager.localized(
+                                "Playlist **\"${action.name}\"** created!",
+                                "Playlist **\"${action.name}\"** berhasil dibuat!"
+                            ),
+                            chips = listOf(BeatlesAiChip(AppLocaleManager.localized("Open Playlist", "Buka Playlist"), BeatlesAiAction.Navigate("local_playlist/$id")))
                         )
                     }
                 }

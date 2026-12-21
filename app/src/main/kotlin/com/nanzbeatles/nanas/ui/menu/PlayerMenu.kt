@@ -556,7 +556,7 @@ fun PlayerMenu(
                                     onClick = {
                                         com.nanzbeatles.nanas.utils.ShareLinks.copyText(
                                             context,
-                                            "Tautan Lagu",
+                                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Song Link", "Tautan Lagu"),
                                             com.nanzbeatles.nanas.utils.ShareLinks.playUrl(mediaMetadata.id)
                                         )
                                         onDismiss()
@@ -811,7 +811,7 @@ fun PlayerMenu(
                                 {
                                     Icon(
                                         painter = painterResource(R.drawable.lock),
-                                        contentDescription = "Terkunci",
+                                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Locked", "Terkunci"),
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -1610,48 +1610,24 @@ fun ListenTogetherDialog(
                             }
                             if (isHost) {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                val inviteLink = remember(room.roomCode) {
-                                    "Beatles LAN: Kode Ruang ${room.roomCode}"
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
+                                FilledTonalButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        val clip = android.content.ClipData.newPlainText(
+                                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Room Code", "Kode Ruang"),
+                                            room.roomCode
+                                        )
+                                        clipboard.setPrimaryClip(clip)
+                                        Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
+                                    }
                                 ) {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                            val clip = android.content.ClipData.newPlainText("Tautan Dengarkan Bersama", inviteLink)
-                                            clipboard.setPrimaryClip(clip)
-                                            Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
-                                        }
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.link),
-                                            contentDescription = stringResource(R.string.copy_link),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(stringResource(R.string.copy_link))
-                                    }
-
+                                    Icon(
+                                        painter = painterResource(R.drawable.content_copy),
+                                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Copy Code", "Salin Kode"),
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                     Spacer(modifier = Modifier.width(8.dp))
-
-                                    FilledTonalButton(
-                                        onClick = {
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                            val clip = android.content.ClipData.newPlainText("Kode Ruang", room.roomCode)
-                                            clipboard.setPrimaryClip(clip)
-                                            Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
-                                        }
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.content_copy),
-                                            contentDescription = stringResource(R.string.copy_code),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(stringResource(R.string.copy_code))
-                                    }
+                                    Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Copy Code", "Salin Kode"))
                                 }
                             }
                         }

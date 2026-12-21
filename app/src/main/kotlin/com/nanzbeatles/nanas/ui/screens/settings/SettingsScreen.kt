@@ -782,7 +782,7 @@ private fun GeneralSettingsContent(
                     {
                         Icon(
                             painter = painterResource(R.drawable.lock),
-                            contentDescription = "Terkunci",
+                            contentDescription = AppLocaleManager.localized("Locked", "Terkunci"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )

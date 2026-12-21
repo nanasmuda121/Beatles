@@ -48,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,8 +76,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nanzbeatles.nanas.LocalListenTogetherManager
 import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.R
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.eq.data.BuiltInEQPresets
 import com.nanzbeatles.nanas.eq.data.GraphicEQBands
 import com.nanzbeatles.nanas.eq.data.GraphicEQPreset
@@ -99,6 +102,9 @@ fun EqScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current
+    val listenTogetherManager = LocalListenTogetherManager.current
+    val roomRole = listenTogetherManager?.role?.collectAsState()?.value
+    val isLockedByHost = roomRole == com.nanzbeatles.nanas.listentogether.RoomRole.GUEST
 
     var showError by remember { mutableStateOf<String?>(null) }
     var showSavePresetDialog by remember { mutableStateOf(false) }
@@ -149,41 +155,44 @@ fun EqScreen(
 
     EqScreenContent(
         state = state,
-        onToggleEnabled = { viewModel.setEqualizerEnabled(it) },
-        onPresetSelected = { viewModel.selectPreset(it) },
-        onBandGainChanged = { index, gainDb -> viewModel.setBandGain(index, gainDb) },
-        onBassBoostChanged = { percent -> viewModel.setBassBoost(percent) },
-        onPreampChanged = { viewModel.setPreamp(it) },
-        onResetFlat = { viewModel.resetToFlat() },
-        onSaveCustomPreset = { showSavePresetDialog = true },
-        onProfileSelected = { viewModel.selectProfile(it) },
-        onImportCustomEQ = { filePickerLauncher.launch("text/plain") },
+        isLockedByHost = isLockedByHost,
+        onToggleEnabled = { if (!isLockedByHost) viewModel.setEqualizerEnabled(it) },
+        onPresetSelected = { if (!isLockedByHost) viewModel.selectPreset(it) },
+        onBandGainChanged = { index, gainDb -> if (!isLockedByHost) viewModel.setBandGain(index, gainDb) },
+        onBassBoostChanged = { percent -> if (!isLockedByHost) viewModel.setBassBoost(percent) },
+        onPreampChanged = { if (!isLockedByHost) viewModel.setPreamp(it) },
+        onResetFlat = { if (!isLockedByHost) viewModel.resetToFlat() },
+        onSaveCustomPreset = { if (!isLockedByHost) showSavePresetDialog = true },
+        onProfileSelected = { if (!isLockedByHost) viewModel.selectProfile(it) },
+        onImportCustomEQ = { if (!isLockedByHost) filePickerLauncher.launch("text/plain") },
         onOpenSystemEqualizer = {
-            playerConnection?.let { connection ->
-                val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
-                    putExtra(AudioEffect.EXTRA_AUDIO_SESSION, connection.player.audioSessionId)
-                    putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-                    putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-                }
-                if (intent.resolveActivity(context.packageManager) != null) {
-                    activityResultLauncher.launch(intent)
+            if (!isLockedByHost) {
+                playerConnection?.let { connection ->
+                    val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                        putExtra(AudioEffect.EXTRA_AUDIO_SESSION, connection.player.audioSessionId)
+                        putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                        putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                    }
+                    if (intent.resolveActivity(context.packageManager) != null) {
+                        activityResultLauncher.launch(intent)
+                    }
                 }
             }
         },
-        onDeleteProfile = { viewModel.deleteProfile(it) }
+        onDeleteProfile = { if (!isLockedByHost) viewModel.deleteProfile(it) }
     )
 
     if (showSavePresetDialog) {
         var presetName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showSavePresetDialog = false },
-            title = { Text("Simpan Preset EQ") },
+            title = { Text(AppLocaleManager.localized("Save EQ Preset", "Simpan Preset EQ")) },
             text = {
                 OutlinedTextField(
                     value = presetName,
                     onValueChange = { presetName = it },
-                    label = { Text("Nama preset") },
-                    placeholder = { Text("Contoh: Bass Favorit") },
+                    label = { Text(AppLocaleManager.localized("Preset name", "Nama preset")) },
+                    placeholder = { Text(AppLocaleManager.localized("e.g., Favorite Bass", "Contoh: Bass Favorit")) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -240,6 +249,7 @@ fun EqScreen(
 @Composable
 private fun EqScreenContent(
     state: EQState,
+    isLockedByHost: Boolean = false,
     onToggleEnabled: (Boolean) -> Unit,
     onPresetSelected: (GraphicEQPreset) -> Unit,
     onBandGainChanged: (Int, Float) -> Unit,
@@ -252,9 +262,9 @@ private fun EqScreenContent(
     onOpenSystemEqualizer: () -> Unit,
     onDeleteProfile: (String) -> Unit
 ) {
-    val activePresetName = remember(state.selectedPresetId, state.profiles, state.isEnabled, state.bassBoostPercent) {
+    val activePresetName = remember(state.selectedPresetId, state.profiles, state.isEnabled, state.bassBoostPercent, AppLocaleManager.currentLanguageTag) {
         if (!state.isEnabled) {
-            "Nonaktif"
+            AppLocaleManager.localized("Disabled", "Nonaktif")
         } else {
             val baseName = BuiltInEQPresets.findById(state.selectedPresetId)?.name
                 ?: state.profiles.find { it.id == state.selectedPresetId }?.name
@@ -307,6 +317,7 @@ private fun EqScreenContent(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onResetFlat,
+                        enabled = !isLockedByHost,
                         modifier = Modifier.testTag("eq_reset_flat_button")
                     ) {
                         Icon(
@@ -316,6 +327,7 @@ private fun EqScreenContent(
                     }
                     IconButton(
                         onClick = onImportCustomEQ,
+                        enabled = !isLockedByHost,
                         modifier = Modifier.testTag("eq_import_button")
                     ) {
                         Icon(
@@ -325,6 +337,7 @@ private fun EqScreenContent(
                     }
                     IconButton(
                         onClick = onOpenSystemEqualizer,
+                        enabled = !isLockedByHost,
                         modifier = Modifier.testTag("eq_system_button")
                     ) {
                         Icon(
@@ -336,8 +349,40 @@ private fun EqScreenContent(
                     Switch(
                         checked = state.isEnabled,
                         onCheckedChange = onToggleEnabled,
+                        enabled = !isLockedByHost,
                         modifier = Modifier.testTag("eq_master_switch")
                     )
+                }
+            }
+
+            if (isLockedByHost) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.lock),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.width(18.dp).height(18.dp)
+                        )
+                        Text(
+                            text = AppLocaleManager.localized(
+                                "Synced live with Listen Together host (read-only)",
+                                "Mengikuti pengaturan host Dengar Bersama (hanya lihat)"
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
                 }
             }
 
@@ -351,6 +396,7 @@ private fun EqScreenContent(
                         presets = state.presets,
                         selectedPresetId = state.selectedPresetId,
                         isEnabled = state.isEnabled,
+                        interactive = !isLockedByHost,
                         onPresetSelected = onPresetSelected
                     )
                 }
@@ -373,6 +419,7 @@ private fun EqScreenContent(
                     TenBandGraphicSliders(
                         bandGains = state.bandGains,
                         isEnabled = state.isEnabled,
+                        interactive = !isLockedByHost,
                         onBandGainChanged = onBandGainChanged,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -385,6 +432,7 @@ private fun EqScreenContent(
                     BassBoostControlSection(
                         bassBoostPercent = state.bassBoostPercent,
                         isEnabled = state.isEnabled,
+                        interactive = !isLockedByHost,
                         onBassBoostChanged = onBassBoostChanged
                     )
                 }
@@ -394,6 +442,7 @@ private fun EqScreenContent(
                     PreampAndActionsSection(
                         preampDb = state.preampDb,
                         isEnabled = state.isEnabled,
+                        interactive = !isLockedByHost,
                         onPreampChanged = onPreampChanged,
                         onResetFlat = onResetFlat,
                         onSaveCustomPreset = onSaveCustomPreset
@@ -406,7 +455,10 @@ private fun EqScreenContent(
                     item {
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         Text(
-                            text = "Profil Tersimpan & AutoEQ (${customProfiles.size})",
+                            text = AppLocaleManager.localized(
+                                "Saved & AutoEQ Profiles (${customProfiles.size})",
+                                "Profil Tersimpan & AutoEQ (${customProfiles.size})"
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -418,6 +470,7 @@ private fun EqScreenContent(
                         EQProfileItem(
                             profile = profile,
                             isSelected = state.isEnabled && state.selectedPresetId == profile.id,
+                            interactive = !isLockedByHost,
                             onSelected = { onProfileSelected(profile.id) },
                             onDelete = { onDeleteProfile(profile.id) }
                         )
@@ -433,6 +486,7 @@ private fun PresetModesRow(
     presets: List<GraphicEQPreset>,
     selectedPresetId: String,
     isEnabled: Boolean,
+    interactive: Boolean = true,
     onPresetSelected: (GraphicEQPreset) -> Unit
 ) {
     val scrollState = rememberScrollState()
@@ -451,6 +505,7 @@ private fun PresetModesRow(
             val selected = isEnabled && selectedPresetId == preset.id
             FilterChip(
                 selected = selected,
+                enabled = interactive,
                 onClick = { onPresetSelected(preset) },
                 label = {
                     Text(
@@ -609,6 +664,7 @@ private fun EqFrequencyResponseCurve(
 private fun TenBandGraphicSliders(
     bandGains: List<Float>,
     isEnabled: Boolean,
+    interactive: Boolean = true,
     onBandGainChanged: (Int, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -624,6 +680,7 @@ private fun TenBandGraphicSliders(
                 frequencyLabel = freqLabel,
                 gainDb = gainDb,
                 isEnabled = isEnabled,
+                interactive = interactive,
                 onGainChanged = { newGain -> onBandGainChanged(index, newGain) },
                 modifier = Modifier.weight(1f)
             )
@@ -637,6 +694,7 @@ private fun VerticalEqBandSlider(
     frequencyLabel: String,
     gainDb: Float,
     isEnabled: Boolean,
+    interactive: Boolean = true,
     onGainChanged: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -685,7 +743,8 @@ private fun VerticalEqBandSlider(
             modifier = Modifier
                 .width(28.dp)
                 .height(172.dp)
-                .pointerInput(bandIndex) {
+                .pointerInput(bandIndex, interactive) {
+                    if (!interactive) return@pointerInput
                     detectTapGestures(
                         onDoubleTap = {
                             currentOnGainChanged(0f)
@@ -703,7 +762,8 @@ private fun VerticalEqBandSlider(
                         }
                     )
                 }
-                .pointerInput(bandIndex) {
+                .pointerInput(bandIndex, interactive) {
+                    if (!interactive) return@pointerInput
                     detectVerticalDragGestures { change, _ ->
                         change.consume()
                         val h = size.height.toFloat().coerceAtLeast(1f)
@@ -793,6 +853,7 @@ private fun VerticalEqBandSlider(
 private fun BassBoostControlSection(
     bassBoostPercent: Int,
     isEnabled: Boolean,
+    interactive: Boolean = true,
     onBassBoostChanged: (Int) -> Unit
 ) {
     val bassDb = remember(bassBoostPercent) {
@@ -825,7 +886,10 @@ private fun BassBoostControlSection(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Sub-bass 58–85 Hz • >50% mode overdrive ekstrem",
+                        text = AppLocaleManager.localized(
+                            "Sub-bass 58–85 Hz • >50% extreme overdrive mode",
+                            "Sub-bass 58–85 Hz • >50% mode overdrive ekstrem"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -855,6 +919,7 @@ private fun BassBoostControlSection(
                 onValueChange = { raw ->
                     onBassBoostChanged(raw.roundToInt().coerceIn(0, 100))
                 },
+                enabled = interactive,
                 valueRange = 0f..100f,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -871,6 +936,7 @@ private fun BassBoostControlSection(
                     val label = if (level == 0) "Off" else "$level%"
                     FilterChip(
                         selected = selected,
+                        enabled = interactive,
                         onClick = { onBassBoostChanged(level) },
                         label = {
                             Text(
@@ -898,6 +964,7 @@ private fun BassBoostControlSection(
 private fun PreampAndActionsSection(
     preampDb: Float,
     isEnabled: Boolean,
+    interactive: Boolean = true,
     onPreampChanged: (Float) -> Unit,
     onResetFlat: () -> Unit,
     onSaveCustomPreset: () -> Unit
@@ -937,6 +1004,7 @@ private fun PreampAndActionsSection(
                 val stepped = (raw * 2f).roundToInt() / 2f
                 onPreampChanged(stepped)
             },
+            enabled = interactive,
             valueRange = GraphicEQBands.MIN_GAIN_DB..GraphicEQBands.MAX_GAIN_DB,
             modifier = Modifier
                 .fillMaxWidth()
@@ -949,6 +1017,7 @@ private fun PreampAndActionsSection(
         ) {
             OutlinedButton(
                 onClick = onResetFlat,
+                enabled = interactive,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("eq_flat_action_button")
@@ -957,11 +1026,12 @@ private fun PreampAndActionsSection(
             }
             OutlinedButton(
                 onClick = onSaveCustomPreset,
+                enabled = interactive,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("eq_save_custom_button")
             ) {
-                Text("Simpan Preset")
+                Text(AppLocaleManager.localized("Save Preset", "Simpan Preset"))
             }
         }
     }
@@ -971,6 +1041,7 @@ private fun PreampAndActionsSection(
 private fun EQProfileItem(
     profile: SavedEQProfile,
     isSelected: Boolean,
+    interactive: Boolean = true,
     onSelected: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -997,20 +1068,24 @@ private fun EQProfileItem(
         leadingContent = {
             RadioButton(
                 selected = isSelected,
+                enabled = interactive,
                 onClick = onSelected
             )
         },
         trailingContent = {
-            IconButton(onClick = { showDeleteDialog = true }) {
+            IconButton(
+                onClick = { showDeleteDialog = true },
+                enabled = interactive
+            ) {
                 Icon(
                     painter = painterResource(R.drawable.delete),
                     contentDescription = stringResource(R.string.delete_profile_desc),
-                    tint = MaterialTheme.colorScheme.error
+                    tint = if (interactive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                 )
             }
         },
         modifier = Modifier
-            .clickable(onClick = onSelected)
+            .clickable(enabled = interactive, onClick = onSelected)
             .padding(horizontal = 8.dp)
     )
 

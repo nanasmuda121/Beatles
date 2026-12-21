@@ -89,7 +89,14 @@ fun BoxScope.HideOnScrollFAB(
                 ) {
                     Icon(
                         painter = painterResource(if (isListenTogetherLocked) R.drawable.lock else R.drawable.group),
-                        contentDescription = if (isListenTogetherLocked) "Dengar Bersama Terkunci" else stringResource(R.string.listen_together),
+                        contentDescription = if (isListenTogetherLocked) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Listen Together Locked",
+                                "Dengar Bersama Terkunci"
+                            )
+                        } else {
+                            stringResource(R.string.listen_together)
+                        },
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -179,7 +186,14 @@ fun BoxScope.HideOnScrollFAB(
                 ) {
                     Icon(
                         painter = painterResource(if (isListenTogetherLocked) R.drawable.lock else R.drawable.group),
-                        contentDescription = if (isListenTogetherLocked) "Dengar Bersama Terkunci" else stringResource(R.string.listen_together),
+                        contentDescription = if (isListenTogetherLocked) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Listen Together Locked",
+                                "Dengar Bersama Terkunci"
+                            )
+                        } else {
+                            stringResource(R.string.listen_together)
+                        },
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -269,7 +283,14 @@ fun BoxScope.HideOnScrollFAB(
                 ) {
                     Icon(
                         painter = painterResource(if (isListenTogetherLocked) R.drawable.lock else R.drawable.group),
-                        contentDescription = if (isListenTogetherLocked) "Dengar Bersama Terkunci" else stringResource(R.string.listen_together),
+                        contentDescription = if (isListenTogetherLocked) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Listen Together Locked",
+                                "Dengar Bersama Terkunci"
+                            )
+                        } else {
+                            stringResource(R.string.listen_together)
+                        },
                         modifier = Modifier.size(20.dp)
                     )
                 }

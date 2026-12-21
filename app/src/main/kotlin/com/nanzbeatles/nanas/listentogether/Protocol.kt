@@ -71,7 +71,21 @@ object PlaybackActions {
     const val QUEUE_CLEAR = "queue_clear"
     const val SYNC_QUEUE = "sync_queue"
     const val SET_VOLUME = "set_volume"
+    const val SET_AUDIO_STYLE = "set_audio_style"
+    const val SET_EQ = "set_eq"
 }
+
+/**
+ * Synced Equalizer & Bass Boost snapshot shared from Host to Guests in Listen Together.
+ */
+@Serializable
+data class EqSyncState(
+    val enabled: Boolean = false,
+    @SerialName("preset_id") val presetId: String = "preset_flat",
+    val gains: List<Float> = emptyList(),
+    @SerialName("preamp_db") val preampDb: Float = 0f,
+    @SerialName("bass_boost_percent") val bassBoostPercent: Int = 0
+)
 
 /**
  * Base message structure
@@ -123,7 +137,9 @@ data class RoomState(
     val queue: List<TrackInfo> = emptyList(),
     @SerialName("room_name") val roomName: String = "",
     @SerialName("max_users") val maxUsers: Int = 5,
-    @SerialName("has_password") val hasPassword: Boolean = false
+    @SerialName("has_password") val hasPassword: Boolean = false,
+    @SerialName("audio_style") val audioStyle: String? = null,
+    @SerialName("eq_state") val eqState: EqSyncState? = null
 )
 
 // Request payloads
@@ -164,7 +180,9 @@ data class PlaybackActionPayload(
     val queue: List<TrackInfo>? = null,
     @SerialName("queue_title") val queueTitle: String? = null,
     val volume: Float? = null,
-    @SerialName("server_time") val serverTime: Long? = null
+    @SerialName("server_time") val serverTime: Long? = null,
+    @SerialName("audio_style") val audioStyle: String? = null,
+    @SerialName("eq_state") val eqState: EqSyncState? = null
 )
 
 @Serializable
@@ -235,7 +253,9 @@ data class RoomCreatedPayload(
     @SerialName("session_token") val sessionToken: String,
     @SerialName("room_name") val roomName: String = "",
     @SerialName("max_users") val maxUsers: Int = 5,
-    @SerialName("has_password") val hasPassword: Boolean = false
+    @SerialName("has_password") val hasPassword: Boolean = false,
+    @SerialName("audio_style") val audioStyle: String? = null,
+    @SerialName("eq_state") val eqState: EqSyncState? = null
 )
 
 @Serializable
@@ -333,7 +353,9 @@ data class SyncStatePayload(
     val position: Long,
     @SerialName("last_update") val lastUpdate: Long,
     val queue: List<TrackInfo>? = null,
-    val volume: Float? = null
+    val volume: Float? = null,
+    @SerialName("audio_style") val audioStyle: String? = null,
+    @SerialName("eq_state") val eqState: EqSyncState? = null
 )
 
 // Reconnection payloads

@@ -1449,7 +1449,14 @@ class MainActivity : ComponentActivity() {
                                                     onDismissRequest = { showHomeOverflowMenu = false }
                                                 ) {
                                                     DropdownMenuItem(
-                                                        text = { Text("Pintasan Ai (BeatlesAi)") },
+                                                        text = {
+                                                            Text(
+                                                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                                    "AI Shortcut (BeatlesAi)",
+                                                                    "Pintasan Ai (BeatlesAi)"
+                                                                )
+                                                            )
+                                                        },
                                                         leadingIcon = {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.AutoAwesome,
@@ -1464,7 +1471,14 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                     HorizontalDivider()
                                                     DropdownMenuItem(
-                                                        text = { Text("Chat Publik Beatles") },
+                                                        text = {
+                                                            Text(
+                                                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                                    "Beatles Public Chat",
+                                                                    "Chat Publik Beatles"
+                                                                )
+                                                            )
+                                                        },
                                                         leadingIcon = {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.ChatBubbleOutline,
@@ -1478,7 +1492,14 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                     )
                                                     DropdownMenuItem(
-                                                        text = { Text("Cari Pengguna") },
+                                                        text = {
+                                                            Text(
+                                                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                                    "Search Users",
+                                                                    "Cari Pengguna"
+                                                                )
+                                                            )
+                                                        },
                                                         leadingIcon = {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.PersonSearch,
@@ -1492,7 +1513,14 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                     )
                                                     DropdownMenuItem(
-                                                        text = { Text("Top Rank (EXP & Streak)") },
+                                                        text = {
+                                                            Text(
+                                                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                                    "Top Rank (EXP & Streak)",
+                                                                    "Top Rank (EXP & Streak)"
+                                                                )
+                                                            )
+                                                        },
                                                         leadingIcon = {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.EmojiEvents,
@@ -1506,7 +1534,14 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                     )
                                                     DropdownMenuItem(
-                                                        text = { Text("Lapor Bug & Saran") },
+                                                        text = {
+                                                            Text(
+                                                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                                    "Report Bug & Feedback",
+                                                                    "Lapor Bug & Saran"
+                                                                )
+                                                            )
+                                                        },
                                                         leadingIcon = {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.BugReport,
@@ -1547,7 +1582,14 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                     )
                                                     DropdownMenuItem(
-                                                        text = { Text("Kelola Profil & Akun") },
+                                                        text = {
+                                                            Text(
+                                                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                                    "Manage Profile & Account",
+                                                                    "Kelola Profil & Akun"
+                                                                )
+                                                            )
+                                                        },
                                                         leadingIcon = {
                                                             Icon(
                                                                 painter = painterResource(R.drawable.account),
@@ -2062,14 +2104,22 @@ class MainActivity : ComponentActivity() {
                                         )
                                     )
                                 } else {
-                                    Toast.makeText(this@MainActivity, "Lagu tidak ditemukan", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Song not found", "Lagu tidak ditemukan"),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                     navController.navigate(Screens.Home.route)
                                 }
                             }
                         }.onFailure {
                             reportException(it)
                             withContext(Dispatchers.Main) {
-                                Toast.makeText(this@MainActivity, "Gagal memuat lagu", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Failed to load song", "Gagal memuat lagu"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                                 navController.navigate(Screens.Home.route)
                             }
                         }

@@ -543,10 +543,10 @@ fun CloudAccountScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Kelola Profil & Akun") },
+                title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Manage Profile & Account", "Kelola Profil & Akun")) },
                 navigationIcon = {
                     IconButton(onClick = { navController.navigateUp() }) {
-                        Icon(painterResource(R.drawable.arrow_back), contentDescription = "Kembali")
+                        Icon(painterResource(R.drawable.arrow_back), contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back", "Kembali"))
                     }
                 },
             )
@@ -562,9 +562,9 @@ fun CloudAccountScreen(
             if (!session.isLoggedIn || user == null) {
                 item {
                     TabRow(selectedTabIndex = authTab) {
-                        Tab(selected = authTab == 0, onClick = { authTab = 0; feedback = null }, text = { Text("Masuk") })
-                        Tab(selected = authTab == 1, onClick = { authTab = 1; feedback = null }, text = { Text("Daftar") })
-                        Tab(selected = authTab == 2, onClick = { authTab = 2; feedback = null }, text = { Text("Lupa Pass") })
+                        Tab(selected = authTab == 0, onClick = { authTab = 0; feedback = null }, text = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sign In", "Masuk")) })
+                        Tab(selected = authTab == 1, onClick = { authTab = 1; feedback = null }, text = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Register", "Daftar")) })
+                        Tab(selected = authTab == 2, onClick = { authTab = 2; feedback = null }, text = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Reset Pass", "Lupa Pass")) })
                     }
                 }
                 item {
@@ -641,7 +641,7 @@ fun CloudAccountScreen(
                                 } else {
                                     Text(
                                         when (authTab) {
-                                            0 -> "Masuk ke Beatles Cloud"
+                                            0 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sign in to Beatles Cloud", "Masuk ke Beatles Cloud")
                                             1 -> "Daftar & Dapatkan UID"
                                             else -> "Kirim Permintaan Reset ke Admin"
                                         }
@@ -664,7 +664,7 @@ fun CloudAccountScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text("Edit Tampilan Profil Offline", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     Text(
-                                        "Opsional jika belum masuk Akun Beatles Cloud",
+                                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Optional before signing in to Beatles Cloud", "Opsional jika belum masuk Akun Beatles Cloud"),
                                         fontSize = 11.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1220,7 +1220,7 @@ fun CloudAccountScreen(
                                 onClick = { scope.launch { repo.logout() } },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            ) { Text("Keluar Akun Beatles Cloud") }
+                            ) { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sign Out Beatles Cloud", "Keluar Akun Beatles Cloud")) }
                         }
                     }
                 }
@@ -1258,10 +1258,10 @@ fun CloudLeaderboardScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Peringkat Global") },
+                title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Global Leaderboard", "Peringkat Global")) },
                 navigationIcon = {
                     IconButton(onClick = { navController.navigateUp() }) {
-                        Icon(painterResource(R.drawable.arrow_back), contentDescription = "Kembali")
+                        Icon(painterResource(R.drawable.arrow_back), contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back", "Kembali"))
                     }
                 },
             )
@@ -1269,8 +1269,8 @@ fun CloudLeaderboardScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Top EXP & Level") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Top Daily Streak") })
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Top EXP & Level", "Top EXP & Level")) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Top Daily Streak", "Top Daily Streak")) })
             }
             when {
                 loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
@@ -1379,10 +1379,10 @@ fun CloudUserSearchScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Cari Pengguna") },
+                title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Search Users", "Cari Pengguna")) },
                 navigationIcon = {
                     IconButton(onClick = { navController.navigateUp() }) {
-                        Icon(painterResource(R.drawable.arrow_back), contentDescription = "Kembali")
+                        Icon(painterResource(R.drawable.arrow_back), contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back", "Kembali"))
                     }
                 },
             )
@@ -1533,7 +1533,7 @@ fun CloudPublicProfileScreen(
                 title = { Text(profile?.user?.displayName ?: "Profil Pengguna") },
                 navigationIcon = {
                     IconButton(onClick = { navController.navigateUp() }) {
-                        Icon(painterResource(R.drawable.arrow_back), contentDescription = "Kembali")
+                        Icon(painterResource(R.drawable.arrow_back), contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back", "Kembali"))
                     }
                 },
             )
@@ -1801,7 +1801,7 @@ fun CloudGlobalChatScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Chat Publik",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Public Chat", "Chat Publik"),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
                                 maxLines = 1,
@@ -1843,7 +1843,7 @@ fun CloudGlobalChatScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = { navController.navigateUp() }) {
-                        Icon(painterResource(R.drawable.arrow_back), contentDescription = "Kembali")
+                        Icon(painterResource(R.drawable.arrow_back), contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back", "Kembali"))
                     }
                 },
                 actions = {
@@ -1980,7 +1980,10 @@ fun CloudGlobalChatScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Sapa pendengar lain atau bagikan lagu favoritmu langsung ke Chat Publik.",
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Say hi to other listeners or share your favorite song in Public Chat.",
+                                    "Sapa pendengar lain atau bagikan lagu favoritmu langsung ke Chat Publik."
+                                ),
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -2936,10 +2939,10 @@ fun CloudReportsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Lapor Bug & Saran") },
+                title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Report Bug & Feedback", "Lapor Bug & Saran")) },
                 navigationIcon = {
                     IconButton(onClick = { navController.navigateUp() }) {
-                        Icon(painterResource(R.drawable.arrow_back), contentDescription = "Kembali")
+                        Icon(painterResource(R.drawable.arrow_back), contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Back", "Kembali"))
                     }
                 },
             )
@@ -2954,7 +2957,12 @@ fun CloudReportsScreen(
                 item {
                     Card {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Masuk akun Beatles Cloud agar laporan tersimpan & mendapat balasan dari Admin.")
+                            Text(
+                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Sign in to Beatles Cloud so reports are saved and receive admin replies.",
+                                    "Masuk akun Beatles Cloud agar laporan tersimpan & mendapat balasan dari Admin."
+                                )
+                            )
                             Button(onClick = { navController.navigate("cloud_account") }) { Text("Masuk Sekarang") }
                         }
                     }
