@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller -->
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme (NanzBeatles v2) -->
     <style name="Theme.NanzBeatles" parent="android:Theme.Material.Light.NoActionBar">

@@ -1,3 +1,4 @@
+/** Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller */
 package com.nanzbeatles.music.betterlyrics
 
 import org.w3c.dom.Element

@@ -1,3 +1,5 @@
+/** Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller */
+
 /**
  * AuraMusic Project (C) 2026
  * Enhanced animations and transitions for smooth UI interactions

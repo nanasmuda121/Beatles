@@ -1,3 +1,4 @@
+/** Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller */
 package com.nanzbeatles.nanas.eq.audio
 
 import com.nanzbeatles.nanas.eq.data.FilterType

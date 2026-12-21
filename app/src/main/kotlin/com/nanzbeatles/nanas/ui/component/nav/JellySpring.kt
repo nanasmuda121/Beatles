@@ -1,3 +1,5 @@
+/** Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller */
+
 /**
  * Android jelly navigation physics spring & rubber-band math.
  * Adapted from NuvioMobile / react-native-jelly-tabs (MIT License, Copyright (c) 2026 Felipe.Software).

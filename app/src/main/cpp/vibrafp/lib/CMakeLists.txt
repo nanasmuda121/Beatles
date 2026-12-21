@@ -1,3 +1,4 @@
+# Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller
 cmake_minimum_required(VERSION 3.22.1)
 
 project("vibra_fp")

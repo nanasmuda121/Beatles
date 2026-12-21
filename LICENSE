@@ -1,0 +1,78 @@
+LISENSI APLIKASI BEATLES
+Open Source Bersyarat Reseller (Akses & Penggunaan Terbatas)
+Hak Cipta (c) 2026 Nanas
+
+"Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller."
+
+========================================================================
+1. KEPEMILIKAN DAN HAK CIPTA
+========================================================================
+Seluruh kode sumber, rancangan antarmuka, aset orisinal, struktur proyek,
+dan modul backend yang dibuat untuk aplikasi Beatles merupakan milik
+penuh developer asli ("Nanas"), kecuali komponen pihak ketiga yang tetap
+tunduk pada lisensi masing-masing sebagaimana tercantum pada bagian 7.
+
+========================================================================
+2. PIHAK YANG BERWENANG (DEVELOPER ASLI & RESELLER RESMI)
+========================================================================
+Lisensi ini bersifat bersyarat. Hanya pihak berikut yang diizinkan untuk
+mengakses, menyentuh, menggunakan, memodifikasi, membangun (build), atau
+mendistribusikan kode sumber dan/atau aplikasi Beatles:
+
+  a. Developer Asli (Nanas); dan
+  b. Reseller Resmi yang telah memperoleh izin tertulis langsung dari
+     Developer Asli sesuai perjanjian kerja sama atau pembelian lisensi
+     reseller yang sah.
+
+========================================================================
+3. LARANGAN UNTUK PIHAK TIDAK BERWENANG
+========================================================================
+Selain Developer Asli dan Reseller Resmi sebagaimana dimaksud pada
+bagian 2, SETIAP PIHAK DILARANG KERAS untuk:
+
+  a. Menyentuh, menyalin, memodifikasi, menggabungkan, atau mengambil
+     sebagian maupun seluruh kode sumber aplikasi ini.
+  b. Menggunakan, mengkompilasi ulang, menerbitkan ulang, menyewakan,
+     memperjualbelikan, atau mendistribusikan ulang kode sumber maupun
+     file aplikasi (APK) tanpa izin tertulis dari Developer Asli.
+  c. Mengklaim kepemilikan, melakukan rebranding ilegal, atau menghapus,
+     mengubah, maupun menutupi pemberitahuan hak cipta, atribusi, dan
+     watermark di dalam kode sumber.
+
+========================================================================
+4. KEWAJIBAN RESELLER RESMI
+========================================================================
+Reseller Resmi yang diberi akses kode sumber wajib:
+
+  a. Mempertahankan seluruh file LICENSE ini, atribusi pihak ketiga, dan
+     watermark resmi pada setiap salinan maupun pengembangan lanjutan.
+  b. Menggunakan kode sumber hanya dalam batas hak yang disetujui oleh
+     Developer Asli.
+  c. Tidak membagikan, menjual ulang akses kode sumber, atau mengalihkan
+     hak lisensi kepada pihak lain di luar kesepakatan resmi.
+
+========================================================================
+5. PENCABUTAN IZIN
+========================================================================
+Setiap pelanggaran terhadap ketentuan lisensi ini secara otomatis
+mencabut seluruh hak akses, penggunaan, modifikasi, dan distribusi yang
+pernah diberikan. Developer Asli berhak menuntut penghentian penggunaan
+dan distribusi yang melanggar sesuai hukum yang berlaku.
+
+========================================================================
+6. PENAFIAN JAMINAN (DISCLAIMER)
+========================================================================
+Kode sumber dan aplikasi ini disediakan "APA ADANYA" (AS IS), tanpa
+jaminan dalam bentuk apa pun, baik tersurat maupun tersirat, termasuk
+namun tidak terbatas pada jaminan kelayakan jual atau kesesuaian untuk
+tujuan tertentu. Developer Asli tidak bertanggung jawab atas kerugian
+yang timbul dari penggunaan atau modifikasi oleh pihak lain.
+
+========================================================================
+7. KOMPONEN PIHAK KETIGA
+========================================================================
+Bagian kode, pustaka, font, atau referensi pihak ketiga yang tercantum
+di dalam proyek ini (termasuk atribusi lisensi seperti MIT atau proyek
+sumber terbuka lain yang sudah ada di file sumber) tetap menjadi hak
+pemilik aslinya dan mengikuti syarat lisensi masing-masing. Lisensi ini
+tidak mengubah atau mencabut ketentuan lisensi komponen pihak ketiga.

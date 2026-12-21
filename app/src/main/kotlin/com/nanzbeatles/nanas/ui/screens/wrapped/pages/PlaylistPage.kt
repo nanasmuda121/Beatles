@@ -1,3 +1,4 @@
+/** Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller */
 package com.nanzbeatles.nanas.ui.screens.wrapped.pages
 
 import androidx.compose.animation.core.animateFloatAsState

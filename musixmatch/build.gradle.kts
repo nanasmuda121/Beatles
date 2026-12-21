@@ -1,3 +1,4 @@
+/** Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller */
 plugins {
     id("com.android.library")
     alias(libs.plugins.kotlin.serialization)

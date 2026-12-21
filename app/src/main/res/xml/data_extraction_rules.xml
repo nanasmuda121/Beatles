@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller -->
 <data-extraction-rules>
     <cloud-backup>
         <!-- Include all app data in cloud backups -->

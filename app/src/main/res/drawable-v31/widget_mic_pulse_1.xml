@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller -->
 <!-- Pulse ring frame 1 – API 31+ (accent1-200 with high alpha) -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="ring"

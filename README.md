@@ -15,3 +15,10 @@ Building release APK:
 ```bash
 ./gradlew assembleFossMobileUniversalRelease
 ```
+
+## Lisensi
+
+> Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller.
+
+Lihat file [LICENSE](LICENSE) untuk ketentuan lengkap penggunaan, modifikasi, dan distribusi. Selain developer asli (**Nanas**) dan reseller resmi yang mendapat izin tertulis, dilarang menyentuh, menggunakan, memodifikasi, atau mendistribusikan kode sumber maupun aplikasi ini.
+

@@ -1,3 +1,4 @@
+/** Aplikasi ini dibuat oleh Nanas untuk dikembangkan bersama dan bersifat opensource bersyarat reseller */
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
