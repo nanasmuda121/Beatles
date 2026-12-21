@@ -697,7 +697,7 @@ class ListenTogetherManager @Inject constructor(
                         val currentTrackId = player?.currentMediaItem?.mediaId
                         val currentMeta = player?.currentMediaItem?.metadata?.takeIf { it.id == currentTrackId }
                             ?: player?.currentMetadata?.takeIf { it.id == currentTrackId }
-                        if (currentMeta != null) {
+                        if (player != null && currentMeta != null) {
                             val serverTrackId = roomState.value?.currentTrack?.id
                             val pos = player.currentPosition.coerceAtLeast(0L)
                             val wasPlaying = player.playWhenReady
