@@ -140,6 +140,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -582,8 +583,6 @@ fun EnhancedLyricsView(
         val lineHeightPx = with(density) { LYRICS_ITEM_FALLBACK_HEIGHT_DP.toPx() }
         val indicatorHeightPx = with(density) { 72.dp.toPx() }
 
-        val constraintLineHeightPx = with(density) { 120.dp.toPx() }
-
         val positions = remember(itemHeights.toMap(), activeListIndex, mergedLyricsList) {
             val map = mutableMapOf<Int, Float>()
             if (activeListIndex == -1 || mergedLyricsList.isEmpty()) return@remember map
@@ -609,36 +608,30 @@ fun EnhancedLyricsView(
             map
         }
 
-        val minOffset = remember(itemHeights.toMap(), mergedLyricsList, activeListIndex, anchorY) {
+        val minOffset = remember(positions, itemHeights.toMap(), mergedLyricsList, anchorY, lineHeightPx, indicatorHeightPx) {
             if (mergedLyricsList.isEmpty() || activeListIndex == -1) return@remember 0f
-            val totalBelow = (activeListIndex until mergedLyricsList.size - 1).sumOf { i ->
-                val currentItem = mergedLyricsList[i]
-                val nextItem = mergedLyricsList[i + 1]
-                val height = itemHeights[i]?.toFloat() ?: (if (currentItem is LyricsListItem.Indicator) indicatorHeightPx else constraintLineHeightPx)
-                val nextNoGap = (nextItem as? LyricsListItem.Line)?.entry?.isBackground == true || nextItem is LyricsListItem.Indicator
-                (height + if (nextNoGap) 0f else with(density) { LYRICS_ITEM_GAP_DP.toPx() }).toDouble()
-            }.toFloat()
-            val lastItem = mergedLyricsList.last()
-            val lastHeight = itemHeights[mergedLyricsList.size - 1]?.toFloat() ?: (if (lastItem is LyricsListItem.Indicator) indicatorHeightPx else constraintLineHeightPx)
-            with(density) { 100.dp.toPx() } - anchorY - totalBelow - lastHeight
+            val lastIdx = mergedLyricsList.lastIndex
+            val lastPos = positions[lastIdx] ?: 0f
+            val lastItem = mergedLyricsList[lastIdx]
+            val lastHeight = itemHeights[lastIdx]?.toFloat()
+                ?: (if (lastItem is LyricsListItem.Indicator) indicatorHeightPx else lineHeightPx)
+            minOf(0f, with(density) { 100.dp.toPx() } - anchorY - lastPos - lastHeight)
         }
 
-        val maxOffset = remember(itemHeights.toMap(), mergedLyricsList, activeListIndex, maxHeightPx, anchorY) {
+        val maxOffset = remember(positions, mergedLyricsList, anchorY) {
             if (mergedLyricsList.isEmpty() || activeListIndex == -1) return@remember 0f
-            val totalAbove = (0 until activeListIndex).sumOf { i ->
-                val item = mergedLyricsList[i]
-                val height = itemHeights[i]?.toFloat() ?: (if (item is LyricsListItem.Indicator) indicatorHeightPx else constraintLineHeightPx)
-                val noGap = (item as? LyricsListItem.Line)?.entry?.isBackground == true || item is LyricsListItem.Indicator
-                (height + if (noGap) 0f else with(density) { LYRICS_ITEM_GAP_DP.toPx() }).toDouble()
-            }.toFloat()
-            maxHeightPx - with(density) { 150.dp.toPx() } - anchorY + totalAbove
+            val firstPos = positions[0] ?: 0f
+            val topVisibleY = maxOf(anchorY, with(density) { 120.dp.toPx() })
+            maxOf(0f, topVisibleY - anchorY - firstPos)
         }
 
         val scrollClampMin = minOf(minOffset, maxOffset)
         val scrollClampMax = maxOf(minOffset, maxOffset)
+        val currentScrollClampMin by rememberUpdatedState(scrollClampMin)
+        val currentScrollClampMax by rememberUpdatedState(scrollClampMax)
 
         LaunchedEffect(scrollClampMin, scrollClampMax) {
-            if (userManualOffset < scrollClampMin || userManualOffset > scrollClampMax) {
+            if (flingJob?.isActive != true && (userManualOffset < scrollClampMin || userManualOffset > scrollClampMax)) {
                 userManualOffset = userManualOffset.coerceIn(scrollClampMin, scrollClampMax)
             }
         }
@@ -663,28 +656,32 @@ fun EnhancedLyricsView(
         LaunchedEffect(showLyrics, lyrics, mergedLyricsList.size) {
             if (showLyrics && mergedLyricsList.isNotEmpty()) {
                 isInitialLayout = true
-                snapshotFlow {
-                    val h = itemHeights.toMap()
-                    val windowStart = (activeListIndex - 8).coerceAtLeast(0)
-                    val windowEnd = (activeListIndex + 12).coerceAtMost(mergedLyricsList.size - 1)
-                    (windowStart..windowEnd).all { h.containsKey(it) }
-                }.first { it }
+                withTimeoutOrNull(450L) {
+                    snapshotFlow {
+                        val h = itemHeights.toMap()
+                        val windowStart = (activeListIndex - 8).coerceAtLeast(0)
+                        val windowEnd = (activeListIndex + 12).coerceAtMost(mergedLyricsList.size - 1)
+                        (windowStart..windowEnd).all { h.containsKey(it) }
+                    }.first { it }
+                }
                 isInitialLayout = false
             }
         }
 
         LaunchedEffect(activeListIndex) {
-            if (mergedLyricsList.isNotEmpty()) {
+            if (mergedLyricsList.isNotEmpty() && isAutoScrollEnabled) {
                 val h = itemHeights.toMap()
                 val windowStart = (activeListIndex - 3).coerceAtLeast(0)
                 val windowEnd = (activeListIndex + 3).coerceAtMost(mergedLyricsList.size - 1)
                 val needsMeasurement = (windowStart..windowEnd).any { !h.containsKey(it) }
                 if (needsMeasurement) {
                     isInitialLayout = true
-                    snapshotFlow {
-                        val hh = itemHeights.toMap()
-                        (windowStart..windowEnd).all { hh.containsKey(it) }
-                    }.first { it }
+                    withTimeoutOrNull(450L) {
+                        snapshotFlow {
+                            val hh = itemHeights.toMap()
+                            (windowStart..windowEnd).all { hh.containsKey(it) }
+                        }.first { it }
+                    }
                     isInitialLayout = false
                 }
             }
@@ -771,23 +768,37 @@ fun EnhancedLyricsView(
                         awaitPointerEventScope {
                             while (true) {
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                if (isInitialLayout) continue
                                 flingJob?.cancel()
                                 velocityTracker.resetTracking()
-                                isAutoScrollEnabled = false
-                                lastPreviewTime = System.currentTimeMillis()
                                 velocityTracker.addPosition(down.uptimeMillis, down.position)
-                                verticalDrag(down.id) { change ->
-                                    userManualOffset = (userManualOffset + change.positionChange().y).coerceIn(scrollClampMin, scrollClampMax)
+                                var didDrag = false
+                                val completed = verticalDrag(down.id) { change ->
+                                    val dy = change.positionChange().y
+                                    if (!didDrag && abs(dy) > 0f) {
+                                        didDrag = true
+                                        isAutoScrollEnabled = false
+                                        if (!isSelectionModeActive) {
+                                            lastPreviewTime = System.currentTimeMillis()
+                                        }
+                                    }
+                                    val minClamp = currentScrollClampMin
+                                    val maxClamp = currentScrollClampMax
+                                    userManualOffset = (userManualOffset + dy).coerceIn(minClamp, maxClamp)
                                     velocityTracker.addPosition(change.uptimeMillis, change.position)
                                     change.consume()
                                 }
-                                val velocity = velocityTracker.calculateVelocity().y
-                                flingJob = scope.launch {
-                                    AnimationState(initialValue = userManualOffset, initialVelocity = velocity).animateDecay(decayAnimSpec) {
-                                        val clamped = value.coerceIn(scrollClampMin, scrollClampMax)
-                                        userManualOffset = clamped
-                                        if (value != clamped) cancelAnimation()
+                                if (completed && didDrag) {
+                                    val velocity = velocityTracker.calculateVelocity().y
+                                    if (abs(velocity) >= 50f) {
+                                        flingJob = scope.launch {
+                                            AnimationState(initialValue = userManualOffset, initialVelocity = velocity).animateDecay(decayAnimSpec) {
+                                                val minClamp = currentScrollClampMin
+                                                val maxClamp = currentScrollClampMax
+                                                val clamped = value.coerceIn(minClamp, maxClamp)
+                                                userManualOffset = clamped
+                                                if (value != clamped) cancelAnimation()
+                                            }
+                                        }
                                     }
                                 }
                             }
