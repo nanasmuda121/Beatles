@@ -289,6 +289,8 @@ val EnableGoogleCastKey = booleanPreferencesKey("enableGoogleCast")
 
 // SponsorBlock
 val SponsorBlockEnabledKey = booleanPreferencesKey("sponsorBlockEnabled")
+// Auto Reff (langsung masuk ke bagian reff saat mulai putar lagu)
+val AutoReffEnabledKey = booleanPreferencesKey("autoReffEnabled")
 val SponsorBlockSkipSponsorKey = booleanPreferencesKey("sponsorBlockSkipSponsor")
 val SponsorBlockSkipIntroKey = booleanPreferencesKey("sponsorBlockSkipIntro")
 val SponsorBlockSkipOutroKey = booleanPreferencesKey("sponsorBlockSkipOutro")

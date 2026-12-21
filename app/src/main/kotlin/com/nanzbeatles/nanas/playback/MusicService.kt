@@ -150,6 +150,7 @@ import com.nanzbeatles.nanas.constants.ShowLyricsKey
 import com.nanzbeatles.nanas.constants.ShuffleModeKey
 import com.nanzbeatles.nanas.constants.ShufflePlaylistFirstKey
 import com.nanzbeatles.nanas.constants.SimilarContent
+import com.nanzbeatles.nanas.constants.AutoReffEnabledKey
 import com.nanzbeatles.nanas.constants.SponsorBlockEnabledKey
 import com.nanzbeatles.nanas.constants.SponsorBlockSkipFillerKey
 import com.nanzbeatles.nanas.constants.SponsorBlockSkipInteractionKey
@@ -465,6 +466,17 @@ class MusicService :
 
     lateinit var sleepTimer: SleepTimer
     lateinit var sponsorBlockManager: SponsorBlockManager
+
+    // Auto Reff (jump once to detected chorus on track start; manual seeks are always respected)
+    val autoReffEnabled = MutableStateFlow(false)
+    val currentReffPoint = MutableStateFlow<ReffPoint?>(null)
+    private var autoReffJob: Job? = null
+    private var autoReffHandledMediaId: String? = null
+    private var isInternalAutoReffSeek = false
+    private var isAutoReffGuestBlocked = false
+    private val autoReffCache = object : LinkedHashMap<String, ReffPoint>(80, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ReffPoint>?): Boolean = size > 80
+    }
 
     @Inject
     @PlayerCache
@@ -1208,6 +1220,26 @@ class MusicService :
                 if (sponsorBlockPrefs.enabled) {
                     currentSponsorBlockVideoId()?.let { videoId ->
                         sponsorBlockManager.forceReload(videoId, currentPlaybackDurationMs())
+                    }
+                }
+            }
+
+        dataStore.data
+            .map { it[AutoReffEnabledKey] ?: false }
+            .distinctUntilChanged()
+            .collect(scope) { enabled ->
+                autoReffEnabled.value = enabled
+                if (!enabled) {
+                    autoReffJob?.cancel()
+                    autoReffJob = null
+                    autoReffHandledMediaId = null
+                    currentReffPoint.value = null
+                } else {
+                    autoReffHandledMediaId = null
+                    val item = player.currentMediaItem
+                    val mediaId = item?.mediaId
+                    if (!mediaId.isNullOrBlank()) {
+                        scheduleAutoReff(mediaId, currentMediaMetadata.value ?: item.metadata, allowJump = true)
                     }
                 }
             }
@@ -2351,6 +2383,14 @@ class MusicService :
         lastTransitionMediaId = newMediaId
 
         if (isNewSong) {
+            autoReffJob?.cancel()
+            autoReffJob = null
+            autoReffHandledMediaId = null
+            currentReffPoint.value = null
+            if (autoReffEnabled.value && !isVideoMode && !_isVideoSwitching.value && newMediaId != null) {
+                scheduleAutoReff(newMediaId, mediaItem?.metadata ?: currentMediaMetadata.value, allowJump = true)
+            }
+
             // If we were in video mode, just clear the source tracking without
             // resetting the full video state — this avoids the black screen gap
             // where video surface has no content while we re-fetch for the new song.
@@ -2488,6 +2528,15 @@ class MusicService :
             retryJob?.cancel()
             if (::sponsorBlockManager.isInitialized) {
                 sponsorBlockManager.updateDuration(currentPlaybackDurationMs())
+            }
+            player.currentMediaItem?.mediaId?.let { mediaId ->
+                if (autoReffEnabled.value && !isVideoMode && !_isVideoSwitching.value) {
+                    val pointMismatch = currentReffPoint.value?.mediaId != mediaId
+                    val pendingJump = autoReffHandledMediaId != mediaId && autoReffJob?.isActive != true
+                    if (pointMismatch || pendingJump) {
+                        scheduleAutoReff(mediaId, currentMediaMetadata.value ?: player.currentMediaItem?.metadata, allowJump = true)
+                    }
+                }
             }
             
             // Reset retry count for current song on successful playback
@@ -4558,7 +4607,138 @@ class MusicService :
         reason: Int
     ) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            if (!isInternalAutoReffSeek) {
+                autoReffHandledMediaId = player.currentMediaItem?.mediaId
+            }
             scheduleCrossfade()
+        }
+    }
+
+    fun setAutoReffEnabled(enabled: Boolean) {
+        scope.launch {
+            dataStore.edit { it[AutoReffEnabledKey] = enabled }
+        }
+    }
+
+    fun markAutoReffManualSeek(mediaId: String?) {
+        if (!mediaId.isNullOrBlank()) {
+            autoReffHandledMediaId = mediaId
+        }
+    }
+
+    fun setAutoReffGuestBlocked(blocked: Boolean) {
+        isAutoReffGuestBlocked = blocked
+    }
+
+    fun jumpToReffNow() {
+        val target = currentReffPoint.value ?: return
+        val mediaId = player.currentMediaItem?.mediaId ?: return
+        if (target.mediaId != mediaId || isAutoReffGuestBlocked || castConnectionHandler?.isCasting?.value == true) return
+        autoReffHandledMediaId = mediaId
+        isInternalAutoReffSeek = true
+        try {
+            player.seekTo(target.startMs)
+        } finally {
+            isInternalAutoReffSeek = false
+        }
+    }
+
+    private fun scheduleAutoReff(
+        mediaId: String,
+        metadata: MediaMetadata?,
+        allowJump: Boolean,
+    ) {
+        if (!autoReffEnabled.value || isVideoMode || _isVideoSwitching.value) return
+        autoReffJob?.cancel()
+        autoReffJob = scope.launch {
+            val cached = synchronized(autoReffCache) { autoReffCache[mediaId] }
+            var resolved: ReffPoint? = cached?.takeIf { it.isFromLyrics }
+            if (resolved != null) {
+                if (player.currentMediaItem?.mediaId == mediaId) {
+                    currentReffPoint.value = resolved
+                }
+            } else {
+                val (rawLyrics, lyricsOffsetMs) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val existing = runCatching { database.lyrics(mediaId).first() }.getOrNull()
+                    val offset = runCatching { database.song(mediaId).first()?.song?.lyricsOffset ?: 0 }.getOrDefault(0).toLong()
+                    var lyricsText = existing?.lyrics
+                    if ((lyricsText.isNullOrBlank() || lyricsText == LyricsEntity.LYRICS_NOT_FOUND) && metadata != null && ::lyricsHelper.isInitialized) {
+                        val preferredProvider = runCatching {
+                            dataStore.get(
+                                com.nanzbeatles.nanas.constants.PreferredLyricsProviderKey,
+                                com.nanzbeatles.nanas.constants.PreferredLyricsProvider.SIMPMUSIC.name,
+                            ).toEnum(com.nanzbeatles.nanas.constants.PreferredLyricsProvider.SIMPMUSIC)
+                        }.getOrDefault(com.nanzbeatles.nanas.constants.PreferredLyricsProvider.SIMPMUSIC)
+                        val fetched = kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                            runCatching { lyricsHelper.getLyricsFromProvider(metadata, preferredProvider) }.getOrNull()
+                        }
+                        if (fetched != null && fetched.lyrics.isNotBlank()) {
+                            lyricsText = fetched.lyrics
+                            if (existing == null) {
+                                database.query {
+                                    upsert(
+                                        LyricsEntity(
+                                            id = mediaId,
+                                            lyrics = fetched.lyrics,
+                                            provider = fetched.provider,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    lyricsText to offset
+                }
+
+                var durationMs = currentPlaybackDurationMs()
+                var waitedMs = 0L
+                while (durationMs <= 0L && waitedMs < 3_000L && player.currentMediaItem?.mediaId == mediaId) {
+                    delay(150)
+                    waitedMs += 150
+                    durationMs = currentPlaybackDurationMs()
+                }
+                if (player.currentMediaItem?.mediaId != mediaId || !autoReffEnabled.value) return@launch
+
+                resolved = AutoReffDetector.detectFromLyrics(
+                    mediaId = mediaId,
+                    rawLyrics = rawLyrics,
+                    songTitle = metadata?.title,
+                    durationMs = durationMs,
+                    lyricsOffsetMs = lyricsOffsetMs,
+                ) ?: AutoReffDetector.fallbackEstimate(mediaId, durationMs)
+
+                if (resolved != null) {
+                    synchronized(autoReffCache) { autoReffCache[mediaId] = resolved }
+                    currentReffPoint.value = resolved
+                }
+            }
+
+            val point = resolved ?: return@launch
+            if (!allowJump || !autoReffEnabled.value || isVideoMode || _isVideoSwitching.value) return@launch
+            if (isAutoReffGuestBlocked || castConnectionHandler?.isCasting?.value == true) return@launch
+            if (player.currentMediaItem?.mediaId != mediaId) return@launch
+            if (autoReffHandledMediaId == mediaId) return@launch
+
+            var waitReady = 0L
+            while (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_BUFFERING) {
+                if (waitReady >= 4_000L || player.currentMediaItem?.mediaId != mediaId || !autoReffEnabled.value) break
+                delay(120)
+                waitReady += 120
+            }
+            if (player.currentMediaItem?.mediaId != mediaId || autoReffHandledMediaId == mediaId || !autoReffEnabled.value) return@launch
+
+            val pos = player.currentPosition
+            if (pos < (point.startMs - 2_000L)) {
+                autoReffHandledMediaId = mediaId
+                isInternalAutoReffSeek = true
+                try {
+                    player.seekTo(point.startMs)
+                } finally {
+                    isInternalAutoReffSeek = false
+                }
+            } else {
+                autoReffHandledMediaId = mediaId
+            }
         }
     }
     

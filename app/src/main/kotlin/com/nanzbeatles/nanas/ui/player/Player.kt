@@ -297,6 +297,8 @@ fun BottomSheetPlayer(
 
     val sliderStyle by rememberEnumPreference(SliderStyleKey, SliderStyle.DEFAULT)
     val squigglySlider by rememberPreference(SquigglySliderKey, defaultValue = false)
+    val autoReffEnabled by playerConnection.autoReffEnabled.collectAsState()
+    val currentReffPoint by playerConnection.currentReffPoint.collectAsState()
 
     // Video mode state
     val videoModeEnabled by playerConnection.videoModeEnabled.collectAsState()
@@ -361,6 +363,10 @@ fun BottomSheetPlayer(
     val listenTogetherManager = LocalListenTogetherManager.current
     val listenTogetherRoleState = listenTogetherManager?.role?.collectAsState(initial = RoomRole.NONE)
     val isListenTogetherGuest = listenTogetherRoleState?.value == RoomRole.GUEST
+
+    LaunchedEffect(isListenTogetherGuest) {
+        playerConnection.setAutoReffGuestBlocked(isListenTogetherGuest)
+    }
 
     // Cast state
     val castHandler = remember(playerConnection) {
@@ -995,6 +1001,7 @@ fun BottomSheetPlayer(
 
             val handleSeekFinished: () -> Unit = {
                 if (!isListenTogetherGuest) {
+                    playerConnection.markAutoReffManualSeek(mediaMetadata?.id)
                     sliderPositionState.value?.let { targetPos ->
                         if (isCasting) {
                             castHandler?.seekTo(targetPos)
@@ -1008,94 +1015,169 @@ fun BottomSheetPlayer(
                 }
             }
 
-            when (sliderStyle) {
-                SliderStyle.DEFAULT -> {
-                    Slider(
-                        value = currentSliderValue,
-                        valueRange = currentSliderRange,
-                        onValueChange = handleSeekValueChange,
-                        onValueChangeFinished = handleSeekFinished,
-                        enabled = !isListenTogetherGuest,
-                        colors = sliderColors,
-                        modifier = sliderModifier,
-                    )
-                }
+            val activeReffPoint = currentReffPoint?.takeIf {
+                autoReffEnabled && it.mediaId == mediaMetadata?.id && duration != C.TIME_UNSET && duration > 0L && it.startMs in 1L until duration
+            }
+            val reffFraction = activeReffPoint?.let { (it.startMs.toFloat() / duration.toFloat()).coerceIn(0.06f, 0.94f) }
+            val reffAccentColor = if (isEditorial) iconButtonColor else MaterialTheme.colorScheme.primary
+            val trackInsetDp = when (sliderStyle) {
+                SliderStyle.SLIM -> 3.5.dp
+                SliderStyle.VISUALIZER -> 4.dp
+                else -> 10.dp
+            }
 
-                SliderStyle.WAVY -> {
-                    if (squigglySlider) {
-                        SquigglySlider(
-                            value = currentSliderValue,
-                            valueRange = currentSliderRange,
-                            onValueChange = handleSeekValueChange,
-                            onValueChangeFinished = handleSeekFinished,
-                            enabled = !isListenTogetherGuest,
-                            modifier = sliderModifier,
-                            colors = sliderColors,
-                            isPlaying = effectiveIsPlaying,
-                        )
-                    } else {
-                        WavySlider(
-                            value = currentSliderValue,
-                            valueRange = currentSliderRange,
-                            onValueChange = handleSeekValueChange,
-                            onValueChangeFinished = handleSeekFinished,
-                            enabled = !isListenTogetherGuest,
-                            colors = sliderColors,
-                            modifier = sliderModifier,
-                            isPlaying = effectiveIsPlaying
-                        )
-                    }
-                }
+            Box(modifier = sliderModifier) {
+                if (reffFraction != null) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val insetPx = trackInsetDp.toPx()
+                        val startX = insetPx
+                        val endX = (size.width - insetPx).coerceAtLeast(startX + 1f)
+                        val span = endX - startX
+                        val splitX = startX + span * reffFraction
+                        val gapPx = 3.dp.toPx()
+                        val bandHeight = 10.dp.toPx()
+                        val bandTop = center.y - bandHeight / 2f
 
-                SliderStyle.SLIM -> {
-                    Slider(
-                        value = currentSliderValue,
-                        valueRange = currentSliderRange,
-                        onValueChange = handleSeekValueChange,
-                        onValueChangeFinished = handleSeekFinished,
-                        enabled = !isListenTogetherGuest,
-                        thumb = { Spacer(modifier = Modifier.size(0.dp)) },
-                        track = { sliderState ->
-                            PlayerSliderTrack(
-                                sliderState = sliderState,
-                                colors = sliderColors
+                        // Bagian 1: Intro / Verse (sebelum reff)
+                        val introW = (splitX - gapPx - startX).coerceAtLeast(0f)
+                        if (introW > 1f) {
+                            drawRoundRect(
+                                color = TextBackgroundColor.copy(alpha = 0.10f),
+                                topLeft = Offset(startX, bandTop),
+                                size = Size(introW, bandHeight),
+                                cornerRadius = CornerRadius(bandHeight / 2f, bandHeight / 2f),
                             )
-                        },
-                        colors = sliderColors,
-                        modifier = sliderModifier
-                    )
-                }
-
-                SliderStyle.LIQUID -> {
-                    SamsungSlider(
-                        value = currentSliderValue,
-                        valueRange = currentSliderRange,
-                        onValueChange = handleSeekValueChange,
-                        onValueChangeFinished = handleSeekFinished,
-                        enabled = !isListenTogetherGuest,
-                        isPlaying = effectiveIsPlaying,
-                        colors = sliderColors,
-                        modifier = sliderModifier,
-                    )
-                }
-
-                SliderStyle.VISUALIZER -> {
-                    val audioSessionId = try {
-                        playerConnection.player.audioSessionId
-                    } catch (e: Exception) {
-                        0
+                        }
+                        // Bagian 2: Reff (highlight)
+                        val reffStart = (splitX + gapPx).coerceAtMost(endX)
+                        val reffW = (endX - reffStart).coerceAtLeast(0f)
+                        if (reffW > 1f) {
+                            drawRoundRect(
+                                color = reffAccentColor.copy(alpha = 0.28f),
+                                topLeft = Offset(reffStart, bandTop),
+                                size = Size(reffW, bandHeight),
+                                cornerRadius = CornerRadius(bandHeight / 2f, bandHeight / 2f),
+                            )
+                        }
                     }
-                    AudioVisualizerSlider(
-                        value = currentSliderValue,
-                        valueRange = currentSliderRange,
-                        onValueChange = handleSeekValueChange,
-                        onValueChangeFinished = handleSeekFinished,
-                        enabled = !isListenTogetherGuest,
-                        colors = sliderColors,
-                        audioSessionId = audioSessionId,
-                        isPlaying = effectiveIsPlaying,
-                        modifier = sliderModifier,
-                    )
+                }
+
+                when (sliderStyle) {
+                    SliderStyle.DEFAULT -> {
+                        Slider(
+                            value = currentSliderValue,
+                            valueRange = currentSliderRange,
+                            onValueChange = handleSeekValueChange,
+                            onValueChangeFinished = handleSeekFinished,
+                            enabled = !isListenTogetherGuest,
+                            colors = sliderColors,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    SliderStyle.WAVY -> {
+                        if (squigglySlider) {
+                            SquigglySlider(
+                                value = currentSliderValue,
+                                valueRange = currentSliderRange,
+                                onValueChange = handleSeekValueChange,
+                                onValueChangeFinished = handleSeekFinished,
+                                enabled = !isListenTogetherGuest,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = sliderColors,
+                                isPlaying = effectiveIsPlaying,
+                            )
+                        } else {
+                            WavySlider(
+                                value = currentSliderValue,
+                                valueRange = currentSliderRange,
+                                onValueChange = handleSeekValueChange,
+                                onValueChangeFinished = handleSeekFinished,
+                                enabled = !isListenTogetherGuest,
+                                colors = sliderColors,
+                                modifier = Modifier.fillMaxWidth(),
+                                isPlaying = effectiveIsPlaying
+                            )
+                        }
+                    }
+
+                    SliderStyle.SLIM -> {
+                        Slider(
+                            value = currentSliderValue,
+                            valueRange = currentSliderRange,
+                            onValueChange = handleSeekValueChange,
+                            onValueChangeFinished = handleSeekFinished,
+                            enabled = !isListenTogetherGuest,
+                            thumb = { Spacer(modifier = Modifier.size(0.dp)) },
+                            track = { sliderState ->
+                                PlayerSliderTrack(
+                                    sliderState = sliderState,
+                                    colors = sliderColors
+                                )
+                            },
+                            colors = sliderColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    SliderStyle.LIQUID -> {
+                        SamsungSlider(
+                            value = currentSliderValue,
+                            valueRange = currentSliderRange,
+                            onValueChange = handleSeekValueChange,
+                            onValueChangeFinished = handleSeekFinished,
+                            enabled = !isListenTogetherGuest,
+                            isPlaying = effectiveIsPlaying,
+                            colors = sliderColors,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    SliderStyle.VISUALIZER -> {
+                        val audioSessionId = try {
+                            playerConnection.player.audioSessionId
+                        } catch (e: Exception) {
+                            0
+                        }
+                        AudioVisualizerSlider(
+                            value = currentSliderValue,
+                            valueRange = currentSliderRange,
+                            onValueChange = handleSeekValueChange,
+                            onValueChangeFinished = handleSeekFinished,
+                            enabled = !isListenTogetherGuest,
+                            colors = sliderColors,
+                            audioSessionId = audioSessionId,
+                            isPlaying = effectiveIsPlaying,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                if (reffFraction != null) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val insetPx = trackInsetDp.toPx()
+                        val startX = insetPx
+                        val endX = (size.width - insetPx).coerceAtLeast(startX + 1f)
+                        val splitX = startX + (endX - startX) * reffFraction
+                        val lineHalf = 8.dp.toPx()
+                        drawLine(
+                            color = Color.Black.copy(alpha = 0.55f),
+                            start = Offset(splitX, center.y - lineHalf - 1f),
+                            end = Offset(splitX, center.y + lineHalf + 1f),
+                            strokeWidth = 4.dp.toPx(),
+                        )
+                        drawLine(
+                            color = reffAccentColor,
+                            start = Offset(splitX, center.y - lineHalf),
+                            end = Offset(splitX, center.y + lineHalf),
+                            strokeWidth = 2.dp.toPx(),
+                        )
+                        drawCircle(
+                            color = reffAccentColor,
+                            radius = 3.dp.toPx(),
+                            center = Offset(splitX, center.y - lineHalf - 2.dp.toPx()),
+                        )
+                    }
                 }
             }
         }
@@ -1355,6 +1437,103 @@ fun BottomSheetPlayer(
                     textAlign = TextAlign.End,
                     modifier = Modifier.widthIn(min = 36.dp)
                 )
+            }
+
+            // 2b. Baris kontrol Auto Reff (split Intro | Reff pada progress bar, bebas geser balik ke awal)
+            val displayedReff = currentReffPoint?.takeIf {
+                autoReffEnabled && it.mediaId == mediaMetadata?.id && duration != C.TIME_UNSET && duration > 0L && it.startMs in 1L until duration
+            }
+            val autoReffAccent = if (isEditorial) iconButtonColor else MaterialTheme.colorScheme.primary
+            val autoReffFg = if (autoReffEnabled) {
+                onColorFor(autoReffAccent, lightCandidate = Color.White, darkCandidate = Color(0xFF111114), minContrast = 4.5f)
+            } else {
+                TextBackgroundColor.copy(alpha = 0.78f)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PlayerHorizontalPadding, vertical = 2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (autoReffEnabled) autoReffAccent
+                            else TextBackgroundColor.copy(alpha = 0.08f)
+                        )
+                        .clickable(enabled = !isListenTogetherGuest) {
+                            playerConnection.setAutoReffEnabled(!autoReffEnabled)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.fast_forward),
+                        contentDescription = "Auto Reff",
+                        tint = autoReffFg,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = if (autoReffEnabled) "Auto Reff: ON" else "Auto Reff",
+                        fontSize = 11.sp,
+                        fontWeight = if (autoReffEnabled) FontWeight.Bold else FontWeight.Medium,
+                        color = autoReffFg,
+                        maxLines = 1,
+                    )
+                }
+
+                if (autoReffEnabled) {
+                    if (displayedReff != null) {
+                        val reffPrefix = if (displayedReff.isFromLyrics) "Reff" else "~Reff"
+                        val timeLabel = makeTimeString(displayedReff.startMs)
+                        val inIntroNow = (sliderPosition ?: effectivePosition) < displayedReff.startMs
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(TextBackgroundColor.copy(alpha = 0.10f))
+                                .clickable(enabled = !isListenTogetherGuest) {
+                                    if (isCasting) {
+                                        castHandler?.seekTo(displayedReff.startMs)
+                                    } else {
+                                        playerConnection.jumpToReffNow()
+                                    }
+                                    position = displayedReff.startMs
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                text = "Intro",
+                                fontSize = 10.5.sp,
+                                fontWeight = if (inIntroNow) FontWeight.Bold else FontWeight.Normal,
+                                color = TextBackgroundColor.copy(alpha = if (inIntroNow) 0.92f else 0.50f),
+                            )
+                            Text(
+                                text = "|",
+                                fontSize = 10.5.sp,
+                                color = TextBackgroundColor.copy(alpha = 0.35f),
+                            )
+                            Text(
+                                text = "$reffPrefix $timeLabel",
+                                fontSize = 10.5.sp,
+                                fontWeight = if (!inIntroNow) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (!inIntroNow) autoReffAccent else TextBackgroundColor.copy(alpha = 0.85f),
+                                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Mendeteksi reff…",
+                            fontSize = 10.5.sp,
+                            color = TextBackgroundColor.copy(alpha = 0.60f),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
 
             // 3. Audio Volume Slider & Gaya Suara (Slowed / Normal / etc.) — Hidden on Lyrics tab for a clean, spacious view

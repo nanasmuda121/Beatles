@@ -84,6 +84,7 @@ import com.nanzbeatles.nanas.constants.PersistentQueueKey
 import com.nanzbeatles.nanas.constants.PersistentShuffleAcrossQueuesKey
 import com.nanzbeatles.nanas.constants.RememberShuffleAndRepeatKey
 import com.nanzbeatles.nanas.constants.SeekExtraSeconds
+import com.nanzbeatles.nanas.constants.AutoReffEnabledKey
 import com.nanzbeatles.nanas.constants.SponsorBlockEnabledKey
 import com.nanzbeatles.nanas.constants.SponsorBlockSkipSponsorKey
 import com.nanzbeatles.nanas.constants.SponsorBlockSkipSelfPromoKey
@@ -210,6 +211,9 @@ fun PlayerSettings(
         defaultValue = false
     )
 
+    val (autoReffEnabled, onAutoReffEnabledChange) = rememberPreference(
+        AutoReffEnabledKey, false,
+    )
     val (sponsorBlockEnabled, onSponsorBlockEnabledChange) = rememberPreference(
         SponsorBlockEnabledKey, false,
     )
@@ -905,6 +909,34 @@ fun PlayerSettings(
                         )
                     },
                     onClick = { onSeekExtraSeconds(!seekExtraSeconds) }
+                ))
+                add(Material3SettingsItem(
+                    icon = painterResource(R.drawable.fast_forward),
+                    title = { Text("Auto Reff") },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Split the progress bar into Intro | Reff and jump straight to the chorus once per song. You can always scrub back to the start.",
+                                "Bagi progress bar jadi Intro | Reff dan langsung lompat ke reff sekali per lagu. Kamu tetap bebas menggeser kembali ke awal.",
+                            )
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = autoReffEnabled,
+                            onCheckedChange = onAutoReffEnabledChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (autoReffEnabled) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onAutoReffEnabledChange(!autoReffEnabled) }
                 ))
             }
         )

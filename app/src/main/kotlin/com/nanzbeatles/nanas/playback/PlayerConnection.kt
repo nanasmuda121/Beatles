@@ -196,6 +196,25 @@ import timber.log.Timber
     val sponsorBlockManager get() = service.sponsorBlockManager
     val sponsorBlockSegments get() = service.sponsorBlockManager.seekBarSegments
 
+    val autoReffEnabled get() = service.autoReffEnabled
+    val currentReffPoint get() = service.currentReffPoint
+
+    fun setAutoReffEnabled(enabled: Boolean) {
+        service.setAutoReffEnabled(enabled)
+    }
+
+    fun markAutoReffManualSeek(mediaId: String?) {
+        service.markAutoReffManualSeek(mediaId)
+    }
+
+    fun setAutoReffGuestBlocked(blocked: Boolean) {
+        service.setAutoReffGuestBlocked(blocked)
+    }
+
+    fun jumpToReffNow() {
+        service.jumpToReffNow()
+    }
+
     fun selectSubtitle(index: Int) {
         service.selectSubtitle(index)
     }
