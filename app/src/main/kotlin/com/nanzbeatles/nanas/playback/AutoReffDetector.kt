@@ -109,12 +109,12 @@ object AutoReffDetector {
             // Cari kemunculan ulang blok yang dimulai dari baris i
             var bestBlockForI = -1.0
             for (blockLen in 1..minOf(4, n - i)) {
+                val required = if (blockLen == 1) 1 else (blockLen + 1) / 2
                 val repeatedPositions = mutableListOf<Int>()
                 for (j in (i + blockLen) until n) {
                     val timeGap = lines[j].timeMs - startLine.timeMs
                     if (timeGap < 14_000L && (j - i) < 4) continue
                     val matchedLines = countMatchedInBlock(lines, i, j, blockLen)
-                    val required = if (blockLen == 1) 1 else (blockLen + 1) / 2
                     if (matchedLines >= required && isSimilar(lines[i], lines[j])) {
                         // Hindari menghitung ulang baris yang berdempetan dalam satu chorus sama
                         if (repeatedPositions.isEmpty() || lines[j].timeMs - lines[repeatedPositions.last()].timeMs >= 14_000L) {
@@ -129,7 +129,7 @@ object AutoReffDetector {
                 for (p in 0 until i) {
                     val gap = startLine.timeMs - lines[p].timeMs
                     if (gap < 14_000L && (i - p) < 4) continue
-                    if (countMatchedInBlock(lines, p, i, blockLen) >= if (blockLen == 1) 1 else (blockLen + 1) / 2 &&
+                    if (countMatchedInBlock(lines, p, i, blockLen) >= required &&
                         isSimilar(lines[p], lines[i]) &&
                         lines[p].timeMs >= minStartMs
                     ) {
