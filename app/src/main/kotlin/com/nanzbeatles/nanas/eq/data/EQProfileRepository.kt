@@ -47,7 +47,7 @@ object GraphicEQBands {
 
     const val MIN_GAIN_DB = -12f
     const val MAX_GAIN_DB = 12f
-    const val MAX_BASS_BOOST_DB = 12f
+    const val MAX_BASS_BOOST_DB = 24f
     const val BAND_COUNT = 10
 
     fun bassBoostPercentToDb(percent: Int): Float {
@@ -175,7 +175,7 @@ data class SavedEQProfile(
     val deviceModel: String,              // e.g., "Rock (10-Band)" or "Sony WH-1000XM4"
     val bands: List<ParametricEQBand>,    // EQ bands
     val preamp: Double = 0.0,             // Preamp gain in dB
-    val bassBoostDb: Double = 0.0,        // Dedicated low-frequency Bass Boost in dB (0.0..12.0)
+    val bassBoostDb: Double = 0.0,        // Dedicated low-frequency Bass Boost in dB (0.0..24.0; >12.0 = overdrive)
     val isCustom: Boolean = false,        // Whether this is a custom imported/saved profile
     val isActive: Boolean = false,        // Whether this profile is currently active
     val addedTimestamp: Long = System.currentTimeMillis()
@@ -509,7 +509,7 @@ class EQProfileRepository @Inject constructor(
     }
 
     /**
-     * Update the dedicated Bass Boost strength (0%..100%, corresponding to 0..+12 dB low-frequency boost) in real time.
+     * Update the dedicated Bass Boost strength (0%..100%, 0..+24 dB; 50% = +12 dB, >50% extreme overdrive) in real time.
      */
     fun updateBassBoost(percent: Int) {
         val clamped = percent.coerceIn(0, 100)

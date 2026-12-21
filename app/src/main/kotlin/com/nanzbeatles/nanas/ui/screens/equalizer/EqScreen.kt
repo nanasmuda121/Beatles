@@ -544,10 +544,10 @@ private fun EqFrequencyResponseCurve(
             val points = bandGains.mapIndexed { index, gainDb ->
                 val x = index * stepX
                 val bassContribution = when (index) {
-                    0 -> bassBoostDb * 0.78f // 31 Hz sub-bass shelf
-                    1 -> bassBoostDb * 0.92f // 62 Hz sub-bass shelf + 60 Hz punch peak
-                    2 -> bassBoostDb * 0.38f // 125 Hz upper-bass transition
-                    3 -> -bassBoostDb * 0.12f // 250 Hz anti-mud dip
+                    0 -> bassBoostDb * 1.0f // 31 Hz sub-bass shelf
+                    1 -> bassBoostDb * 1.2f // 62 Hz sub-bass shelf + 58 Hz punch peak
+                    2 -> bassBoostDb * 0.5f // 125 Hz upper-bass transition
+                    3 -> if (bassBoostDb <= 12f) -bassBoostDb * 0.12f else -1.44f + (bassBoostDb - 12f) * 0.65f
                     else -> 0f
                 }
                 val combinedDb = (gainDb + bassContribution).coerceIn(
@@ -786,8 +786,8 @@ private fun VerticalEqBandSlider(
 
 /**
  * Dedicated Bass Boost Control Feature inside the 10-band equalizer settings.
- * Allows users to enhance low-frequency output (60 Hz sub-punch + 85 Hz low-shelf)
- * from 0% (0.0 dB) up to 100% (+12.0 dB) independently of the 10-band preset curve.
+ * Allows users to enhance low-frequency output (58 Hz sub-punch + 85 Hz low-shelf)
+ * from 0% (0.0 dB) up to 100% (+24.0 dB, extreme overdrive above 50%).
  */
 @Composable
 private fun BassBoostControlSection(
@@ -825,25 +825,26 @@ private fun BassBoostControlSection(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Penguat frekuensi rendah & sub-bass (60–85 Hz)",
+                        text = "Sub-bass 58–85 Hz • >50% mode overdrive ekstrem",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                val badgeText = if (bassBoostPercent > 0) {
-                    String.format(Locale.US, "%d%% (+%.1f dB)", bassBoostPercent, bassDb)
-                } else {
-                    "Off (0.0 dB)"
+                val isExtreme = bassBoostPercent > 50
+                val badgeText = when {
+                    isExtreme -> String.format(Locale.US, "%d%% (+%.1f dB) • EXTREME", bassBoostPercent, bassDb)
+                    bassBoostPercent > 0 -> String.format(Locale.US, "%d%% (+%.1f dB)", bassBoostPercent, bassDb)
+                    else -> "Off (0.0 dB)"
                 }
                 Text(
                     text = badgeText,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = if (isEnabled && bassBoostPercent > 0) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        isEnabled && isExtreme -> MaterialTheme.colorScheme.error
+                        isEnabled && bassBoostPercent > 0 -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     modifier = Modifier.testTag("eq_bass_boost_value_label")
                 )

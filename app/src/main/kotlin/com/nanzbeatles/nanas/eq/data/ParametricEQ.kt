@@ -24,7 +24,7 @@ data class ParametricEQBand(
 data class ParametricEQ(
     val preamp: Double,                         // Preamp/gain in dB (to prevent clipping)
     val bands: List<ParametricEQBand>,          // List of EQ bands
-    val bassBoostDb: Double = 0.0,              // Dedicated low-frequency Bass Boost in dB (0.0..12.0)
+    val bassBoostDb: Double = 0.0,              // Dedicated low-frequency Bass Boost in dB (0.0..24.0; >12.0 = overdrive)
     val metadata: Map<String, String> = emptyMap()  // Additional metadata from file
 ) {
     companion object {

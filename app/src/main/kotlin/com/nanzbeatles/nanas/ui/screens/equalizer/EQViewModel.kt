@@ -125,7 +125,7 @@ class EQViewModel @Inject constructor(
     }
 
     /**
-     * Update dedicated Bass Boost strength (0% to 100%, corresponding to 0.0 to +12.0 dB low-frequency boost).
+     * Update dedicated Bass Boost strength (0% to 100%, 0.0 to +24.0 dB; >50% extreme overdrive).
      */
     fun setBassBoost(percent: Int) {
         eqProfileRepository.updateBassBoost(percent)

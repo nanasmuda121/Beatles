@@ -37,7 +37,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
     @Volatile
     private var filters: List<BiquadFilter> = emptyList()
 
-    // Dedicated 3-stage Bass Boost filter bank (85 Hz Low-Shelf + 60 Hz Sub-Punch Peak + 240 Hz Anti-Mud Dip)
+    // Dedicated 3-stage Bass Boost filter bank (85 Hz Low-Shelf + 58 Hz Sub-Punch Peak + 240 Hz Mud/Saturation)
     @Volatile
     private var bassBoostFilters: List<BiquadFilter> = emptyList()
 
@@ -45,16 +45,38 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
     private var bassBoostDb: Double = 0.0
 
     @Volatile
+    private var bassOverdrive: Double = 0.0
+
+    @Volatile
     private var preampGain: Double = 1.0
     private var pendingProfile: ParametricEQ? = null
 
     companion object {
         private const val TAG = "CustomEqualizerAudioProcessor"
+        private const val MAX_BASS_BOOST_DB = 30.0
+        private const val CLEAN_BASS_THRESHOLD_DB = 12.0
         private const val BASS_SHELF_FREQ_HZ = 85.0
-        private const val BASS_PUNCH_FREQ_HZ = 60.0
+        private const val BASS_PUNCH_FREQ_HZ = 58.0
         private const val BASS_MUD_CLEAN_FREQ_HZ = 240.0
         private val EMPTY_BUFFER: ByteBuffer =
             ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
+    }
+
+    private fun computeBassPreampGain(basePreampDb: Double, clampedBassDb: Double): Double {
+        val effectivePreampDb = if (clampedBassDb <= CLEAN_BASS_THRESHOLD_DB) {
+            basePreampDb - (clampedBassDb * 0.18)
+        } else {
+            basePreampDb - 2.16 + ((clampedBassDb - CLEAN_BASS_THRESHOLD_DB) * 0.45)
+        }
+        return 10.0.pow(effectivePreampDb / 20.0)
+    }
+
+    private fun computeBassOverdrive(clampedBassDb: Double): Double {
+        return if (clampedBassDb <= CLEAN_BASS_THRESHOLD_DB) {
+            0.0
+        } else {
+            ((clampedBassDb - CLEAN_BASS_THRESHOLD_DB) / 12.0).coerceIn(0.0, 1.5)
+        }
     }
 
     /**
@@ -71,11 +93,10 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
             return
         }
 
-        val clampedBassDb = parametricEQ.bassBoostDb.coerceIn(0.0, 15.0)
+        val clampedBassDb = parametricEQ.bassBoostDb.coerceIn(0.0, MAX_BASS_BOOST_DB)
         bassBoostDb = clampedBassDb
-        // Automatic -0.22 dB per +1 dB Bass Boost headroom compensation to keep lows tight and clean
-        val effectivePreampDb = parametricEQ.preamp - (clampedBassDb * 0.22)
-        preampGain = 10.0.pow(effectivePreampDb / 20.0)
+        bassOverdrive = computeBassOverdrive(clampedBassDb)
+        preampGain = computeBassPreampGain(parametricEQ.preamp, clampedBassDb)
 
         updateOrCreateFilters(parametricEQ.bands)
         updateOrCreateBassBoostFilters(clampedBassDb)
@@ -92,6 +113,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
     fun disable() {
         equalizerEnabled = false
         bassBoostDb = 0.0
+        bassOverdrive = 0.0
         preampGain = 1.0
         pendingProfile = null
         Timber.tag(TAG).d("Equalizer disabled")
@@ -138,15 +160,19 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
 
     /**
      * Updates or creates the 3-stage dedicated Bass Boost filter topology in-place:
-     * 1. 85 Hz Low-Shelf (`Q = 0.78`) for deep sub-bass extension (+75% of bassBoostDb)
-     * 2. 60 Hz Peaking (`Q = 1.15`) for chest-thumping kick/808 punch (+55% of bassBoostDb)
-     * 3. 240 Hz Peaking Dip (`Q = 1.41`) to prevent lower-mid mud (-15% of bassBoostDb)
+     * 1. 85 Hz Low-Shelf (`Q = 0.78`) for deep sub-bass extension (+100% of bassBoostDb)
+     * 2. 58 Hz Peaking (`Q = 1.05`) for massive kick/808 punch (+85% of bassBoostDb)
+     * 3. 240 Hz Peaking: clean anti-mud dip up to 50% (+12 dB), then flips to thick saturation above 50%
      */
     private fun updateOrCreateBassBoostFilters(boostDb: Double) {
         if (sampleRate == 0) return
-        val shelfGain = boostDb * 0.75
-        val punchGain = boostDb * 0.55
-        val mudCutGain = -boostDb * 0.15
+        val shelfGain = boostDb * 1.0
+        val punchGain = boostDb * 0.85
+        val mudGain = if (boostDb <= CLEAN_BASS_THRESHOLD_DB) {
+            -boostDb * 0.12
+        } else {
+            -1.44 + ((boostDb - CLEAN_BASS_THRESHOLD_DB) * 0.65)
+        }
 
         val currentBassFilters = bassBoostFilters
         if (currentBassFilters.size == 3) {
@@ -159,12 +185,12 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
             currentBassFilters[1].updateParameters(
                 frequency = BASS_PUNCH_FREQ_HZ,
                 gain = punchGain,
-                q = 1.15,
+                q = 1.05,
                 filterType = FilterType.PK
             )
             currentBassFilters[2].updateParameters(
                 frequency = BASS_MUD_CLEAN_FREQ_HZ,
-                gain = mudCutGain,
+                gain = mudGain,
                 q = 1.41,
                 filterType = FilterType.PK
             )
@@ -181,13 +207,13 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                     sampleRate = sampleRate,
                     frequency = BASS_PUNCH_FREQ_HZ,
                     gain = punchGain,
-                    q = 1.15,
+                    q = 1.05,
                     filterType = FilterType.PK
                 ),
                 BiquadFilter(
                     sampleRate = sampleRate,
                     frequency = BASS_MUD_CLEAN_FREQ_HZ,
-                    gain = mudCutGain,
+                    gain = mudGain,
                     q = 1.41,
                     filterType = FilterType.PK
                 )
@@ -211,10 +237,10 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         }
 
         pendingProfile?.let { profile ->
-            val clampedBassDb = profile.bassBoostDb.coerceIn(0.0, 15.0)
+            val clampedBassDb = profile.bassBoostDb.coerceIn(0.0, MAX_BASS_BOOST_DB)
             bassBoostDb = clampedBassDb
-            val effectivePreampDb = profile.preamp - (clampedBassDb * 0.22)
-            preampGain = 10.0.pow(effectivePreampDb / 20.0)
+            bassOverdrive = computeBassOverdrive(clampedBassDb)
+            preampGain = computeBassPreampGain(profile.preamp, clampedBassDb)
             updateOrCreateFilters(profile.bands)
             updateOrCreateBassBoostFilters(clampedBassDb)
             equalizerEnabled = true
@@ -228,16 +254,20 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
     override fun isActive(): Boolean = isActive
 
     @Suppress("NOTHING_TO_INLINE")
-    private inline fun softLimitSample(x: Double): Double {
-        // Transparent below 0.90 (-0.9 dBFS); soft-knee limiting above 0.90 to prevent digital clipping on +12 dB boosts
-        val absX = abs(x)
-        return if (absX <= 0.90) {
-            x
-        } else {
-            val excess = absX - 0.90
-            val limited = 0.90 + (0.098 * (excess / (excess + 0.098)))
-            if (x >= 0.0) limited else -limited
+    private inline fun limitSample(x: Double, overdrive: Double): Double {
+        if (overdrive <= 0.0) {
+            // Transparent below 0.90 (-0.9 dBFS); soft-knee limiting above 0.90 up to 50% Bass Boost
+            val absX = abs(x)
+            return if (absX <= 0.90) {
+                x
+            } else {
+                val excess = absX - 0.90
+                val limited = 0.90 + (0.098 * (excess / (excess + 0.098)))
+                if (x >= 0.0) limited else -limited
+            }
         }
+        // Extreme overdrive & hard-clipping above 50% Bass Boost (up to 4.5x drive at 100%)
+        return (x * (1.0 + overdrive * 3.5)).coerceIn(-1.0, 1.0)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -267,7 +297,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         }
 
         if (encoding == C.ENCODING_PCM_16BIT) {
-            processAudioBuffer16Bit(inputBuffer, outputBuffer, activeFilters, activeBassFilters, preampGain)
+            processAudioBuffer16Bit(inputBuffer, outputBuffer, activeFilters, activeBassFilters, preampGain, bassOverdrive)
         } else {
             outputBuffer.put(inputBuffer)
         }
@@ -280,7 +310,8 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         output: ByteBuffer,
         activeFilters: List<BiquadFilter>,
         activeBassFilters: List<BiquadFilter>,
-        gain: Double
+        gain: Double,
+        overdrive: Double
     ) {
         val sampleCount = input.remaining() / 2
         val filterCount = activeFilters.size
@@ -296,7 +327,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                     for (i in 0 until bassFilterCount) {
                         processed = activeBassFilters[i].processSample(processed)
                     }
-                    processed = softLimitSample(processed * gain)
+                    processed = limitSample(processed * gain, overdrive)
                     val outputSample = (processed * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
                     output.putShort(outputSample)
                 }
@@ -317,8 +348,8 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                         right = pair.second
                     }
 
-                    left = softLimitSample(left * gain)
-                    right = softLimitSample(right * gain)
+                    left = limitSample(left * gain, overdrive)
+                    right = limitSample(right * gain, overdrive)
 
                     val outL = (left * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
                     val outR = (right * 32767.0).coerceIn(-32768.0, 32767.0).toInt().toShort()
