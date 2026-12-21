@@ -48,6 +48,7 @@ import com.nanzbeatles.nanas.ui.screens.ExploreScreen
 import com.nanzbeatles.nanas.ui.screens.search.OnlineSearchResult
 import com.nanzbeatles.nanas.ui.screens.search.SearchScreen
 import com.nanzbeatles.nanas.ui.screens.settings.AboutScreen
+import com.nanzbeatles.nanas.ui.screens.settings.LicensesScreen
 import com.nanzbeatles.nanas.ui.screens.settings.AppearanceSettings
 import com.nanzbeatles.nanas.ui.screens.settings.BackupAndRestore
 import com.nanzbeatles.nanas.ui.screens.settings.ContentSettings
@@ -491,6 +492,10 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("settings/about") {
         AboutScreen(navController, scrollBehavior)
+    }
+
+    composable("settings/licenses") {
+        LicensesScreen(navController)
     }
 
     composable("login") {

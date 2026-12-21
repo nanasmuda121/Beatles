@@ -4,14 +4,17 @@ package com.nanzbeatles.nanas.ai
 import android.content.Context
 import org.json.JSONObject
 import timber.log.Timber
+import java.io.ByteArrayInputStream
+import java.io.DataInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
+import java.util.zip.GZIPInputStream
 import kotlin.math.exp
 
 /**
  * Pure Kotlin INT8-quantized 2-layer MLP runtime for BeatlesAi (zero native ONNX runtime overhead).
- * Loads model assets directly from assets/beatlesai/.
+ * Unpacks and decrypts assets/beatlesai/vault.pak strictly in memory.
  */
 class BeatlesAiEngine(private val context: Context) {
 
@@ -41,7 +44,13 @@ class BeatlesAiEngine(private val context: Context) {
     fun ensureLoaded() {
         if (loaded) return
 
-        val metaJson = JSONObject(readAssetText("beatlesai/model-meta.json"))
+        val entries = openSealedVault()
+        val metaBytes = checkNotNull(entries["model-meta.json"]) { "Missing model-meta.json in vault" }
+        val lexBytes = checkNotNull(entries["lexicon.json"]) { "Missing lexicon.json in vault" }
+        val catBytes = checkNotNull(entries["catalog.json"]) { "Missing catalog.json in vault" }
+        val bytes = checkNotNull(entries["model.bin"]) { "Missing model.bin in vault" }
+
+        val metaJson = JSONObject(metaBytes.toString(Charsets.UTF_8))
         dim = metaJson.getInt("dim")
         hidden = metaJson.getInt("hidden")
         temperature = metaJson.optDouble("temperature", 0.90).toFloat().coerceAtLeast(0.1f)
@@ -53,7 +62,7 @@ class BeatlesAiEngine(private val context: Context) {
         intents = parsedIntents
         numClasses = parsedIntents.size
 
-        val lexJson = JSONObject(readAssetText("beatlesai/lexicon.json"))
+        val lexJson = JSONObject(lexBytes.toString(Charsets.UTF_8))
         val slangObj = lexJson.optJSONObject("slang")
         val slangMap = HashMap<String, String>(slangObj?.length() ?: 0)
         if (slangObj != null) {
@@ -65,7 +74,7 @@ class BeatlesAiEngine(private val context: Context) {
         }
         normalizer = BeatlesAiNormalizer(slangMap)
 
-        val catJson = JSONObject(readAssetText("beatlesai/catalog.json"))
+        val catJson = JSONObject(catBytes.toString(Charsets.UTF_8))
         val featList = mutableListOf<BeatlesAiFeature>()
         val featArr = catJson.optJSONArray("features")
         if (featArr != null) {
@@ -118,7 +127,6 @@ class BeatlesAiEngine(private val context: Context) {
             problems = probList,
         )
 
-        val bytes = context.assets.open("beatlesai/model.bin").use { it.readBytes() }
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val magic = ByteArray(4)
         buf.get(magic)
@@ -286,7 +294,24 @@ class BeatlesAiEngine(private val context: Context) {
         return null
     }
 
-    private fun readAssetText(path: String): String {
-        return context.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    private fun openSealedVault(): Map<String, ByteArray> {
+        val enc = context.assets.open("beatlesai/vault.pak").use { it.readBytes() }
+        val gzBytes = BeatlesAiVaultKey.open(enc)
+        val out = HashMap<String, ByteArray>(4)
+        GZIPInputStream(ByteArrayInputStream(gzBytes)).use { gz ->
+            DataInputStream(gz).use { dis ->
+                val count = dis.readInt()
+                repeat(count) {
+                    val nameLen = dis.readUnsignedShort()
+                    val nameBytes = ByteArray(nameLen)
+                    dis.readFully(nameBytes)
+                    val dataLen = dis.readInt()
+                    val dataBytes = ByteArray(dataLen)
+                    dis.readFully(dataBytes)
+                    out[nameBytes.toString(Charsets.UTF_8)] = dataBytes
+                }
+            }
+        }
+        return out
     }
 }

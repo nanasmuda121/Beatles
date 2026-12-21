@@ -1108,6 +1108,28 @@ class MainActivity : ComponentActivity() {
                         launchSingleTop = true
                     }
                 }
+                val currentNavRoute = navBackStackEntry?.destination?.route
+                LaunchedEffect(currentNavRoute) {
+                    val inferredMode = when {
+                        currentNavRoute == null -> null
+                        currentNavRoute.startsWith("story_") -> com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY
+                        currentNavRoute.startsWith("game_") -> com.nanzbeatles.nanas.webtoon.AppExperienceMode.GAME
+                        currentNavRoute.startsWith("movie_") -> com.nanzbeatles.nanas.webtoon.AppExperienceMode.MOVIE
+                        currentNavRoute == Screens.Home.route || currentNavRoute == Screens.Library.route ->
+                            com.nanzbeatles.nanas.webtoon.AppExperienceMode.MUSIC
+                        else -> null
+                    }
+                    if (inferredMode != null && inferredMode != activeExperienceMode) {
+                        onAppExperienceModePrefChange(inferredMode.name)
+                        if (inferredMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.MOVIE) {
+                            runCatching {
+                                if (playerConnection?.player?.isPlaying == true) {
+                                    playerConnection?.player?.pause()
+                                }
+                            }
+                        }
+                    }
+                }
                 val (dynamicIslandAutoMode, _) = rememberPreference(
                     com.nanzbeatles.nanas.constants.DynamicIslandAutoEnableOnStartKey,
                     defaultValue = false

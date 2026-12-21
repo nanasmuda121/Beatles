@@ -38,6 +38,12 @@ class BeatlesAiViewModel @Inject constructor(
     private val _isReady = MutableStateFlow(false)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
 
+    private val _featureCount = MutableStateFlow(110)
+    val featureCount: StateFlow<Int> = _featureCount.asStateFlow()
+
+    private val _isThinking = MutableStateFlow(false)
+    val isThinking: StateFlow<Boolean> = _isThinking.asStateFlow()
+
     private val _messages = MutableStateFlow<List<BeatlesAiMessage>>(emptyList())
     val messages: StateFlow<List<BeatlesAiMessage>> = _messages.asStateFlow()
 
@@ -58,7 +64,10 @@ class BeatlesAiViewModel @Inject constructor(
         _messages.value = listOf(welcomeMessage())
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { engine.ensureLoaded() }
-                .onSuccess { _isReady.value = true }
+                .onSuccess {
+                    _featureCount.value = engine.catalog.features.size
+                    _isReady.value = true
+                }
         }
     }
 
@@ -144,12 +153,15 @@ class BeatlesAiViewModel @Inject constructor(
         )
 
         viewModelScope.launch {
+            _isThinking.value = true
             val result = withContext(Dispatchers.Default) {
                 engine.ensureLoaded()
                 val pred = engine.predict(trimmed)
                 pred to BeatlesAiExecutor.execute(trimmed, pred, liveState, engine)
             }
+            _featureCount.value = engine.catalog.features.size
             _isReady.value = true
+            _isThinking.value = false
             val (pred, exec) = result
             exec.immediateActions.forEach { action ->
                 executeAction(

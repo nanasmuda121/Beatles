@@ -123,12 +123,11 @@ object BeatlesAiExecutor {
             )
 
             BeatlesAiIntent.ABOUT_APP -> BeatlesAiExecutionResult(
-                reply = "**Beatles Music** adalah aplikasi hiburan lengkap karya **${cat.developerName}**:\n" +
-                    "• **Musik & Audio:** Equalizer 10-band + Bass Boost ekstrem (`0–24 dB`), Crossfade/Automix/Skip Silence/Late Night Mode, Voice Command, Google Cast, & Alarm Musik Pagi.\n" +
-                    "• **Lirik & Visual:** Lirik sinkron multi-provider (`LRCLIB`, `KuGou`, `BetterLyrics`, `SimpMusic`, `RushLyrics`), Romanisasi 12 bahasa, Terjemahan Lirik AI, Poster/Video Lirik, CanvasArt, Dynamic Island, 14 Tema & Toko Font.\n" +
-                    "• **Mode Tambahan:** Mode Film (PiP & offline), Mode Game Musik (**13 mini-game**), & Mode Baca Cerita multi-server.\n" +
-                    "• **Sosial & Cloud:** Beatles Cloud, Chat Publik, Top Rank (EXP & Streak), Dengar Bersama, Kenali Lagu, Wrapped, & Lapor Bug.\n" +
-                    "• **Privasi & Data:** Blokir screenshot, jeda/hapus riwayat, cache manager, & backup/impor CSV.",
+                reply = "**Beatles Music** adalah aplikasi hiburan lengkap karya **${cat.developerName}** (${cat.features.size} fitur & pengaturan):\n" +
+                    "• **Musik & Audio:** Equalizer 10-band + Bass Boost ekstrem (`0–24 dB`), **Audio Style** (`Normal`, `Sped up`, `Slowed + reverb`), Tempo & Pitch, Crossfade/Automix/Skip Silence/Late Night Mode, Voice Command, Google Cast, Bluetooth LE / Android Auto, & Alarm Musik Pagi.\n" +
+                    "• **Lirik, Chord & Visual:** Lirik sinkron 5 sumber, Romanisasi 12 bahasa, Terjemahan Lirik AI, **Learn Chords (Gitar & Piano)**, Poster Mode 2 (FotoLive/Video BG Remover), 7+ gaya video lirik, CanvasArt, Dynamic Island, Liquid Glass, 14 Tema + Partikel beat-react, & Toko Font.\n" +
+                    "• **Mode Tambahan:** Mode Film (PiP & offline), Mode Game Musik (**13 mini-game**), Mode Baca Cerita multi-server, & **Beatles TV**.\n" +
+                    "• **Sosial, Cloud & Privasi:** Beatles Cloud, Chat Publik, Top Rank (EXP & Streak), Dengar Bersama (Online & LAN), Kenali Lagu, Wrapped, Blokir Screenshot, Cache Manager, Backup/Impor CSV, & Lapor Bug.",
                 chips = listOf(
                     BeatlesAiChip("Pengaturan", BeatlesAiAction.Navigate("settings")),
                     BeatlesAiChip("Mode Film", BeatlesAiAction.Navigate("movie_home")),
@@ -176,20 +175,25 @@ object BeatlesAiExecutor {
             BeatlesAiIntent.NOW_PLAYING -> handleNowPlaying(state)
             BeatlesAiIntent.STATS_INFO -> handleStats(low)
             BeatlesAiIntent.UNKNOWN -> {
-                val rescued = matchBestFeature(low, prediction.normalizedText, cat, minScore = 11.0)
+                val rescued = matchBestFeature(low, prediction.normalizedText, cat, minScore = 7.5)
                 if (rescued != null) {
                     formatFeatureResult(rescued, cat)
                 } else {
-                    BeatlesAiExecutionResult(
-                        reply = "Hmm, itu agak di luar pembahasan Beatles Music nih. " +
-                            "Aku tahu semua fitur & pengaturan **Beatles Music** — tanya aja soal Tema, Font, Dynamic Island, Crossfade, Romanisasi, Penyedia Lirik, Privasi, Backup, Mode Film, 13 Mini-Game, Mode Baca, atau atur suara & bass!",
-                        chips = listOf(
-                            BeatlesAiChip("Semua Fitur Beatles", BeatlesAiAction.SendPrompt("Apa itu Beatles Music?")),
-                            BeatlesAiChip("Pengaturan", BeatlesAiAction.Navigate("settings")),
-                            BeatlesAiChip("Bass kekencengan", BeatlesAiAction.SendPrompt("Bass nya kekencengan")),
-                            BeatlesAiChip("Buat Playlist", BeatlesAiAction.SendPrompt("Gimana buat playlist?")),
+                    val problemRescued = matchBestProblem(low, cat)
+                    if (problemRescued != null) {
+                        formatProblemResult(problemRescued)
+                    } else {
+                        BeatlesAiExecutionResult(
+                            reply = "Hmm, itu agak di luar pembahasan Beatles Music nih. " +
+                                "Aku tahu **${cat.features.size} fitur & pengaturan** di **Beatles Music** — tanya aja soal Slowed + Reverb, Chord Gitar/Piano, Liquid Glass, Dynamic Island, Tema, Font, Crossfade, Romanisasi, Penyedia Lirik, Privasi, Backup/CSV, Mode Film, 13 Mini-Game, Mode Baca, Beatles TV, atau langsung atur suara & bass!",
+                            chips = listOf(
+                                BeatlesAiChip("Semua Fitur Beatles", BeatlesAiAction.SendPrompt("Apa itu Beatles Music?")),
+                                BeatlesAiChip("Pengaturan", BeatlesAiAction.Navigate("settings")),
+                                BeatlesAiChip("Bass kekencengan", BeatlesAiAction.SendPrompt("Bass nya kekencengan")),
+                                BeatlesAiChip("Buat Playlist", BeatlesAiAction.SendPrompt("Gimana buat playlist?")),
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -758,10 +762,31 @@ object BeatlesAiExecutor {
         cat: BeatlesAiCatalog,
         state: BeatlesAiLiveState,
     ): BeatlesAiExecutionResult {
+        val problem = matchBestProblem(low, cat)
+        if (problem != null) {
+            return formatProblemResult(problem)
+        }
+        val extra = if (state.bassBoostPercent > 50) {
+            "\n\n*(Catatan: Bass Boost kamu sekarang di **${state.bassBoostPercent}%** mode ekstrem — kalau suara terasa pecah, coba turunkan.)*"
+        } else ""
+        return BeatlesAiExecutionResult(
+            reply = "Kalau ada masalah pemutaran atau error di Beatles Music, coba bersihkan cache di **Penyimpanan** atau kirim laporan ke developer lewat **Lapor Bug & Saran**.$extra",
+            chips = listOf(
+                BeatlesAiChip("Penyimpanan & Cache", BeatlesAiAction.Navigate("settings/storage")),
+                BeatlesAiChip("Lapor Bug & Saran", BeatlesAiAction.Navigate("cloud_reports")),
+            )
+        )
+    }
+
+    private fun matchBestProblem(low: String, cat: BeatlesAiCatalog): BeatlesAiProblem? {
         val problemId = when {
             low.contains("tidak ada suara") || low.contains("ga ada suara") || low.contains("tidak bunyi") || low.contains("bisu") -> "no_sound"
             low.contains("kecil") -> "volume_low"
             low.contains("bass") && (low.contains("pecah") || low.contains("kenc")) -> "bass_too_high"
+            low.contains("alarm") && (low.contains("tidak") || low.contains("ga") || low.contains("telat")) -> "alarm_late"
+            low.contains("password") || low.contains("lupa sandi") -> "reset_password"
+            low.contains("streak") && (low.contains("hilang") || low.contains("belum") || low.contains("ga masuk")) -> "streak_lost"
+            low.contains("film") && (low.contains("gagal") || low.contains("buffer") || low.contains("error")) -> "movie_error"
             low.contains("gagal") && (low.contains("putar") || low.contains("mutar")) -> "playback_fails"
             low.contains("background") || low.contains("latar") || low.contains("berhenti sendiri") -> "stops_background"
             low.contains("sinkron") && low.contains("lirik") -> "lyrics_offsync"
@@ -777,36 +802,35 @@ object BeatlesAiExecutor {
             low.contains("login") || low.contains("akun") -> "login_cloud"
             else -> null
         }
-        val problem = cat.problems.firstOrNull { it.id == problemId }
-        if (problem != null) {
-            val steps = problem.how.mapIndexed { idx, s -> "${idx + 1}. $s" }.joinToString("\n")
-            val chips = mutableListOf<BeatlesAiChip>()
-            if (problem.id == "no_sound" || problem.id == "volume_low") {
+        return problemId?.let { id -> cat.problems.firstOrNull { it.id == id } }
+    }
+
+    private fun formatProblemResult(problem: BeatlesAiProblem): BeatlesAiExecutionResult {
+        val steps = problem.how.mapIndexed { idx, s -> "${idx + 1}. $s" }.joinToString("\n")
+        val chips = mutableListOf<BeatlesAiChip>()
+        when (problem.id) {
+            "no_sound", "volume_low" -> {
                 chips.add(BeatlesAiChip("Unmute & Vol 80%", BeatlesAiAction.SetVolumePercent(80)))
                 chips.add(BeatlesAiChip("Buka EQ", BeatlesAiAction.Navigate("equalizer")))
-            } else if (problem.id == "bass_too_high") {
+            }
+            "bass_too_high" -> {
                 chips.add(BeatlesAiChip("Turunkan Bass ke 30%", BeatlesAiAction.SetBassBoost(30)))
                 chips.add(BeatlesAiChip("Matikan Bass", BeatlesAiAction.SetBassBoost(0)))
-            } else if (problem.id == "slow_lag" || problem.id == "playback_fails") {
+            }
+            "slow_lag", "playback_fails", "storage_full" -> {
                 chips.add(BeatlesAiChip("Penyimpanan & Cache", BeatlesAiAction.Navigate("settings/storage")))
-            } else if (problem.id == "login_cloud") {
+            }
+            "login_cloud", "reset_password", "streak_lost" -> {
                 chips.add(BeatlesAiChip("Profil & Akun", BeatlesAiAction.Navigate("cloud_account")))
             }
-            chips.add(BeatlesAiChip("Lapor Bug", BeatlesAiAction.Navigate("cloud_reports")))
-            return BeatlesAiExecutionResult(
-                reply = "Solusi untuk **${problem.title}**:\n$steps",
-                chips = chips,
-            )
+            "alarm_late" -> chips.add(BeatlesAiChip("Buka Alarm", BeatlesAiAction.Navigate("settings/alarm")))
+            "movie_error" -> chips.add(BeatlesAiChip("Library Film", BeatlesAiAction.Navigate("movie_library")))
+            "island_missing" -> chips.add(BeatlesAiChip("Pengaturan", BeatlesAiAction.Navigate("settings")))
         }
-        val extra = if (state.bassBoostPercent > 50) {
-            "\n\n*(Catatan: Bass Boost kamu sekarang di **${state.bassBoostPercent}%** mode ekstrem — kalau suara terasa pecah, coba turunkan.)*"
-        } else ""
+        chips.add(BeatlesAiChip("Lapor Bug", BeatlesAiAction.Navigate("cloud_reports")))
         return BeatlesAiExecutionResult(
-            reply = "Kalau ada masalah pemutaran atau error di Beatles Music, coba bersihkan cache di **Penyimpanan** atau kirim laporan ke developer lewat **Lapor Bug & Saran**.$extra",
-            chips = listOf(
-                BeatlesAiChip("Penyimpanan & Cache", BeatlesAiAction.Navigate("settings/storage")),
-                BeatlesAiChip("Lapor Bug & Saran", BeatlesAiAction.Navigate("cloud_reports")),
-            )
+            reply = "Solusi untuk **${problem.title}**:\n$steps",
+            chips = chips,
         )
     }
 

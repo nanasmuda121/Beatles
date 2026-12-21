@@ -94,6 +94,110 @@ strVaultFile.writeText(
     """.trimIndent()
 )
 
+// Build-time sealed encrypted vault for BeatlesAi assets (no plaintext JSON/model inside APK).
+val aiSrcDir = file("src/main/beatlesai_src")
+val aiAssetNames = listOf("catalog.json", "lexicon.json", "model-meta.json", "model.bin")
+val aiKeyDir = layout.buildDirectory.dir("generated/source/beatlesai").get().asFile
+val aiAssetsDir = layout.buildDirectory.dir("generated/beatlesai_assets").get().asFile
+val aiPakFile = aiAssetsDir.resolve("beatlesai/vault.pak")
+val aiKeyFile = aiKeyDir.resolve("com/nanzbeatles/nanas/ai/BeatlesAiVaultKey.java")
+val aiRng = SecureRandom()
+val aiK0 = aiRng.nextInt()
+val aiK1 = aiRng.nextInt() or 1
+val aiK2 = aiRng.nextInt()
+val aiSalt = aiRng.nextInt()
+val aiRot = 1 + aiRng.nextInt(7)
+val aiM0 = aiRng.nextInt()
+val aiM1 = aiRng.nextInt()
+val aiM2 = aiRng.nextInt()
+val aiMS = aiRng.nextInt()
+val aiMR = aiRng.nextInt()
+aiPakFile.parentFile.mkdirs()
+aiKeyFile.parentFile.mkdirs()
+run {
+    val rawBundle = java.io.ByteArrayOutputStream()
+    java.io.DataOutputStream(rawBundle).use { dos ->
+        dos.writeInt(aiAssetNames.size)
+        for (assetName in aiAssetNames) {
+            val f = aiSrcDir.resolve(assetName)
+            if (!f.exists()) error("Missing BeatlesAi source asset: ${f.absolutePath}")
+            val nameBytes = assetName.toByteArray(Charsets.UTF_8)
+            val dataBytes = f.readBytes()
+            dos.writeShort(nameBytes.size)
+            dos.write(nameBytes)
+            dos.writeInt(dataBytes.size)
+            dos.write(dataBytes)
+        }
+    }
+    val gzBuf = java.io.ByteArrayOutputStream()
+    java.util.zip.GZIPOutputStream(gzBuf).use { it.write(rawBundle.toByteArray()) }
+    val plain = gzBuf.toByteArray()
+    val enc = ByteArray(plain.size)
+    var sA = aiK0 xor aiSalt xor Integer.rotateLeft(aiK2, aiRot) xor (plain.size * -0x7A143595)
+    var sB = aiK2 xor aiSalt.inv() xor Integer.rotateRight(aiK0, (aiRot xor 3) and 7) xor (aiK1 * -0x61C88647)
+    var prev = (aiSalt xor aiK1 xor (aiK2 ushr 7)) and 0xFF
+    for (i in plain.indices) {
+        sA = Integer.rotateLeft(sA xor (sA ushr 13), (i and 7) + aiRot) + aiK1
+        sB = Integer.rotateRight(sB + (sA xor (i * 0x27D4EB2D)), ((i + aiRot) and 5) + 1) xor aiK2
+        val ks = (sA xor (sA ushr 16) xor sB xor (sB ushr 9)) and 0xFF
+        val rot = ((i + aiRot) and 3) + 1
+        val p = plain[i].toInt() and 0xFF
+        val x = (p xor ks xor prev) and 0xFF
+        val cb = ((x shl rot) or (x ushr (8 - rot))) and 0xFF
+        enc[i] = cb.toByte()
+        prev = (cb xor ((ks * 0x45) and 0xFF)) and 0xFF
+        sA += (cb shl 3) xor aiK2
+        sB = sB xor ((cb * 0x1F) + prev)
+    }
+    aiPakFile.writeBytes(enc)
+    aiKeyFile.writeText(
+        """
+        package com.nanzbeatles.nanas.ai;
+
+        final class BeatlesAiVaultKey {
+            private static final int A0 = ${aiK0 xor aiM0};
+            private static final int B0 = $aiM0;
+            private static final int A1 = ${aiK1 xor aiM1};
+            private static final int B1 = $aiM1;
+            private static final int A2 = ${aiK2 xor aiM2};
+            private static final int B2 = $aiM2;
+            private static final int AS = ${aiSalt xor aiMS};
+            private static final int BS = $aiMS;
+            private static final int AR = ${aiRot xor aiMR};
+            private static final int BR = $aiMR;
+
+            private BeatlesAiVaultKey() {}
+
+            static byte[] open(byte[] enc) {
+                int k0 = A0 ^ B0;
+                int k1 = A1 ^ B1;
+                int k2 = A2 ^ B2;
+                int salt = AS ^ BS;
+                int rotSeed = AR ^ BR;
+                byte[] out = new byte[enc.length];
+                int sA = k0 ^ salt ^ Integer.rotateLeft(k2, rotSeed) ^ (enc.length * 0x85EBCA6B);
+                int sB = k2 ^ (~salt) ^ Integer.rotateRight(k0, (rotSeed ^ 3) & 7) ^ (k1 * 0x9E3779B9);
+                int prev = (salt ^ k1 ^ (k2 >>> 7)) & 0xFF;
+                for (int i = 0; i < enc.length; i++) {
+                    sA = Integer.rotateLeft(sA ^ (sA >>> 13), (i & 7) + rotSeed) + k1;
+                    sB = Integer.rotateRight(sB + (sA ^ (i * 0x27D4EB2D)), ((i + rotSeed) & 5) + 1) ^ k2;
+                    int ks = (sA ^ (sA >>> 16) ^ sB ^ (sB >>> 9)) & 0xFF;
+                    int rot = ((i + rotSeed) & 3) + 1;
+                    int cb = enc[i] & 0xFF;
+                    int x = ((cb >>> rot) | (cb << (8 - rot))) & 0xFF;
+                    out[i] = (byte) ((x ^ ks ^ prev) & 0xFF);
+                    prev = (cb ^ ((ks * 0x45) & 0xFF)) & 0xFF;
+                    sA += (cb << 3) ^ k2;
+                    sB ^= (cb * 0x1F) + prev;
+                }
+                return out;
+            }
+        }
+        """.trimIndent()
+    )
+    logger.lifecycle("BeatlesAi vault sealed (${enc.size} bytes)")
+}
+
 
 android {
     namespace = "com.nanzbeatles.nanas"
@@ -204,6 +308,8 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.srcDir("src/main/kotlin")
+            java.srcDir(aiKeyDir)
+            assets.srcDir(aiAssetsDir)
         }
         getByName("foss") {
             kotlin.srcDirs("src/foss/kotlin")

@@ -2,7 +2,7 @@
  "name": "BeatlesAi",
  "app": "Beatles Music",
  "developer": "NanasMuda",
- "version": 2,
+ "version": 3,
  "hashAlgo": "fnv1a-32",
  "quant": "int8-per-col",
  "dim": 4096,
@@ -39,11 +39,11 @@
  "clarifyFloor": 0.25,
  "temperature": 0.9,
  "measured": {
-  "features": 92,
-  "problems": 16,
-  "trainSamples": 2938,
-  "valSamples": 746,
-  "valTop1": 0.9866,
-  "valTop3": 0.9987
+  "features": 109,
+  "problems": 20,
+  "trainSamples": 3155,
+  "valSamples": 803,
+  "valTop1": 0.9851,
+  "valTop3": 0.9988
  }
 }

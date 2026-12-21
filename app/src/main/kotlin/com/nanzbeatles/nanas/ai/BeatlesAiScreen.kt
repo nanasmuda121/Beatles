@@ -2,7 +2,18 @@
 package com.nanzbeatles.nanas.ai
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -26,30 +38,34 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,13 +76,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
@@ -75,8 +98,9 @@ import androidx.navigation.NavController
 import com.nanzbeatles.nanas.LocalPlayerAwareWindowInsets
 import com.nanzbeatles.nanas.LocalPlayerConnection
 import com.nanzbeatles.nanas.extensions.toggleRepeatMode
+import com.nanzbeatles.nanas.models.MediaMetadata
+import kotlinx.coroutines.flow.MutableStateFlow
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BeatlesAiScreen(
     navController: NavController,
@@ -90,11 +114,13 @@ fun BeatlesAiScreen(
     val bassPercent by viewModel.bassBoostPercent.collectAsState()
     val eqEnabled by viewModel.eqEnabled.collectAsState()
     val isReady by viewModel.isReady.collectAsState()
+    val isThinking by viewModel.isThinking.collectAsState()
+    val featureCount by viewModel.featureCount.collectAsState()
     val showPlaylistDialog by viewModel.showCreatePlaylistDialog.collectAsState()
     val draftPlaylistName by viewModel.draftPlaylistName.collectAsState()
 
-    val emptyPlaying = remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
-    val emptyMetadata = remember { kotlinx.coroutines.flow.MutableStateFlow<com.nanzbeatles.nanas.models.MediaMetadata?>(null) }
+    val emptyPlaying = remember { MutableStateFlow(false) }
+    val emptyMetadata = remember { MutableStateFlow<MediaMetadata?>(null) }
     val isPlaying by (playerConnection?.isPlaying ?: emptyPlaying).collectAsState()
     val mediaMetadata by (playerConnection?.mediaMetadata ?: emptyMetadata).collectAsState()
     val isMuted = playerConnection?.player?.volume == 0f
@@ -104,6 +130,23 @@ fun BeatlesAiScreen(
         mutableStateOf(draftPlaylistName)
     }
     val listState = rememberLazyListState()
+
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val surface = MaterialTheme.colorScheme.surface
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+    val outlineSoft = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+
+    val pulseTransition = rememberInfiniteTransition(label = "ai_orb")
+    val orbScale by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (isThinking || !isReady) 1.12f else 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (isThinking) 650 else 2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "orb_scale",
+    )
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -154,15 +197,31 @@ fun BeatlesAiScreen(
         )
     }
 
+    fun runChipAction(action: BeatlesAiAction) {
+        if (action is BeatlesAiAction.SendPrompt) {
+            submitPrompt(action.prompt)
+        } else {
+            viewModel.executeAction(
+                action = action,
+                onPlayerCommand = ::handlePlayerCommand,
+                onNavigate = { route ->
+                    runCatching { navController.navigate(route) }
+                },
+                onOpenUrl = ::openExternal,
+            )
+        }
+    }
+
     if (showPlaylistDialog) {
         AlertDialog(
             onDismissRequest = { viewModel.dismissCreatePlaylistDialog() },
-            title = { Text("Buat Playlist Baru") },
+            title = { Text("Buat Playlist Baru", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = playlistNameInput,
                     onValueChange = { playlistNameInput = it },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     placeholder = { Text("Contoh: Lagu Galau Malam") },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -172,7 +231,7 @@ fun BeatlesAiScreen(
                     onClick = { viewModel.createPlaylistFromDialog(playlistNameInput) },
                     enabled = playlistNameInput.isNotBlank(),
                 ) {
-                    Text("Buat")
+                    Text("Buat", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -183,196 +242,282 @@ fun BeatlesAiScreen(
         )
     }
 
-    Scaffold(
+    Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        primary.copy(alpha = 0.14f),
+                        tertiary.copy(alpha = 0.06f),
+                        surface,
+                        surface,
+                    )
+                )
+            )
             .imePadding(),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "Pintasan Ai",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = if (isReady) "BeatlesAi • Siap (Offline)" else "BeatlesAi • Menyiapkan model…",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Sleek Floating Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = surfaceHigh.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, outlineSoft),
+                    modifier = Modifier.size(40.dp),
+                ) {
                     IconButton(onClick = { navController.navigateUp() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Kembali",
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                },
-                actions = {
+                }
+
+                Spacer(Modifier.width(10.dp))
+
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .scale(orbScale)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(primary.copy(alpha = 0.35f), tertiary.copy(alpha = 0.35f))
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(primary, tertiary))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Pintasan Ai",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.3).sp,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (isReady) Color(0xFF22C55E) else Color(0xFFF59E0B))
+                        )
+                        Text(
+                            text = when {
+                                isThinking -> "BeatlesAi • Memproses…"
+                                isReady -> "BeatlesAi • Offline • $featureCount Fitur"
+                                else -> "BeatlesAi • Memuat model…"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = surfaceHigh.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, outlineSoft),
+                    modifier = Modifier.size(40.dp),
+                ) {
                     IconButton(onClick = { viewModel.clearChat() }) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "Bersihkan chat",
+                            modifier = Modifier.size(19.dp),
                         )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
-        },
-        bottomBar = {
-            Surface(
-                tonalElevation = 3.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(LocalPlayerAwareWindowInsets.current),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        placeholder = {
-                            Text(
-                                "Tanya BeatlesAi…",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(
-                            onSend = {
-                                if (input.isNotBlank()) {
-                                    val msg = input
-                                    input = ""
-                                    submitPrompt(msg)
-                                }
-                            }
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = if (input.isNotBlank()) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clickable(enabled = input.isNotBlank()) {
-                                val msg = input
-                                input = ""
-                                submitPrompt(msg)
-                            },
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "Kirim",
-                                tint = if (input.isNotBlank()) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
                     }
                 }
             }
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            // Compact live audio status strip (Volume, Bass Boost, EQ)
+
+            // 2. Compact Live Audio Status Pills
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .clickable { runCatching { navController.navigate("equalizer") } }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                StatusBadge(
+                LiveAudioPill(
                     icon = Icons.Rounded.VolumeUp,
                     label = "Vol $volumePercent%",
-                    accent = MaterialTheme.colorScheme.primary,
+                    accent = primary,
+                    onClick = { submitPrompt("Suaranya kekecilan") },
+                    modifier = Modifier.weight(1f),
                 )
-                StatusBadge(
+                val isExtremeBass = bassPercent > 50
+                LiveAudioPill(
                     icon = Icons.Rounded.GraphicEq,
-                    label = if (bassPercent > 50) "Bass $bassPercent% EXTREME" else "Bass $bassPercent%",
-                    accent = if (bassPercent > 50) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                    label = if (isExtremeBass) "Bass $bassPercent% !" else "Bass $bassPercent%",
+                    accent = if (isExtremeBass) MaterialTheme.colorScheme.error else tertiary,
+                    onClick = { runCatching { navController.navigate("equalizer") } },
+                    modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = if (eqEnabled) "EQ On" else "EQ Off",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (eqEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                LiveAudioPill(
+                    icon = Icons.Rounded.Tune,
+                    label = if (eqEnabled) "EQ Aktif" else "EQ Mati",
+                    accent = if (eqEnabled) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = { runCatching { navController.navigate("equalizer") } },
+                    modifier = Modifier.weight(1f),
                 )
             }
 
+            Spacer(Modifier.height(6.dp))
+
+            // 3. Chat Stream + Welcome Hero Card
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             ) {
+                if (messages.size <= 1) {
+                    item(key = "hero_card") {
+                        WelcomeHeroCard(
+                            featureCount = featureCount,
+                            onAction = ::runChipAction,
+                        )
+                    }
+                }
+
                 items(messages, key = { it.id }) { msg ->
-                    BeatlesAiBubble(
-                        message = msg,
-                        onChipClick = { action ->
-                            if (action is BeatlesAiAction.SendPrompt) {
-                                submitPrompt(action.prompt)
-                            } else {
-                                viewModel.executeAction(
-                                    action = action,
-                                    onPlayerCommand = ::handlePlayerCommand,
-                                    onNavigate = { route ->
-                                        runCatching { navController.navigate(route) }
-                                    },
-                                    onOpenUrl = ::openExternal,
+                    AnimatedVisibility(
+                        visible = true,
+                        enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 4 },
+                    ) {
+                        BeatlesAiBubble(
+                            message = msg,
+                            onChipClick = ::runChipAction,
+                        )
+                    }
+                }
+            }
+
+            // 4. Floating Pill Composer
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(LocalPlayerAwareWindowInsets.current)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = surfaceHigh.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, primary.copy(alpha = if (input.isNotBlank()) 0.55f else 0.18f)),
+                    tonalElevation = 6.dp,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (input.isEmpty()) {
+                                Text(
+                                    text = "Tanya fitur, atur bass, atau ngobrol santai…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                        },
-                    )
+                            BasicTextField(
+                                value = input,
+                                onValueChange = { input = it },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                                cursorBrush = SolidColor(primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        if (input.isNotBlank()) {
+                                            val msg = input
+                                            input = ""
+                                            submitPrompt(msg)
+                                        }
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                            )
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        val sendEnabled = input.isNotBlank()
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (sendEnabled) {
+                                        Brush.linearGradient(listOf(primary, tertiary))
+                                    } else {
+                                        Brush.linearGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            )
+                                        )
+                                    }
+                                )
+                                .clickable(enabled = sendEnabled) {
+                                    val msg = input
+                                    input = ""
+                                    submitPrompt(msg)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Kirim",
+                                tint = if (sendEnabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -380,27 +525,174 @@ fun BeatlesAiScreen(
 }
 
 @Composable
-private fun StatusBadge(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun LiveAudioPill(
+    icon: ImageVector,
     label: String,
     accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        modifier = modifier.clickable(onClick = onClick),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = accent,
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WelcomeHeroCard(
+    featureCount: Int,
+    onAction: (BeatlesAiAction) -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, primary.copy(alpha = 0.22f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(Brush.linearGradient(listOf(primary, tertiary))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Halo dari BeatlesAi",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = "Kenal $featureCount fitur & pengaturan Beatles Music secara offline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                QuickGridCard(
+                    title = "Bass & Suara",
+                    subtitle = "Atur EQ / Bass",
+                    icon = Icons.Rounded.GraphicEq,
+                    tint = Color(0xFFF43F5E),
+                    onClick = { onAction(BeatlesAiAction.SendPrompt("Bass nya kekencengan")) },
+                    modifier = Modifier.weight(1f),
+                )
+                QuickGridCard(
+                    title = "Buat Playlist",
+                    subtitle = "Langsung ke Library",
+                    icon = Icons.Rounded.PlaylistAdd,
+                    tint = Color(0xFF10B981),
+                    onClick = { onAction(BeatlesAiAction.OpenCreatePlaylistDialog()) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                QuickGridCard(
+                    title = "Mode Film",
+                    subtitle = "Tonton & offline",
+                    icon = Icons.Rounded.Movie,
+                    tint = Color(0xFF6366F1),
+                    onClick = { onAction(BeatlesAiAction.Navigate("movie_home")) },
+                    modifier = Modifier.weight(1f),
+                )
+                QuickGridCard(
+                    title = "Mode Game",
+                    subtitle = "13 mini-game musik",
+                    icon = Icons.Rounded.SportsEsports,
+                    tint = Color(0xFFF59E0B),
+                    onClick = { onAction(BeatlesAiAction.Navigate("game_home")) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickGridCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = tint.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.28f)),
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -410,83 +702,173 @@ private fun BeatlesAiBubble(
     message: BeatlesAiMessage,
     onChipClick: (BeatlesAiAction) -> Unit,
 ) {
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
     val alignment = if (message.isUser) Alignment.End else Alignment.Start
-    val bubbleColor = if (message.isUser) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val textColor = if (message.isUser) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
     val shape = if (message.isUser) {
-        RoundedCornerShape(topStart = 18.dp, topEnd = 6.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+        RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
     } else {
-        RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+        RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
     }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = alignment,
     ) {
-        Surface(
-            color = bubbleColor,
-            shape = shape,
-            modifier = Modifier.widthIn(max = 310.dp),
-        ) {
-            Text(
-                text = formatSimpleBold(message.text),
-                color = textColor,
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            )
+        if (message.isUser) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 300.dp)
+                    .clip(shape)
+                    .background(Brush.linearGradient(listOf(primary, tertiary)))
+                    .padding(horizontal = 15.dp, vertical = 11.dp),
+            ) {
+                Text(
+                    text = message.text,
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                )
+            }
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
+                shape = shape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = Modifier.widthIn(max = 318.dp),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = primary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "BeatlesAi",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = primary,
+                        )
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = formatRichText(message.text, primary),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.5.sp),
+                    )
+                }
+            }
         }
+
         if (message.chips.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(7.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.widthIn(max = 320.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.widthIn(max = 322.dp),
             ) {
                 message.chips.forEach { chip ->
-                    AssistChip(
-                        onClick = { onChipClick(chip.action) },
-                        label = {
+                    val chipIcon = iconForAction(chip.action)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, primary.copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onChipClick(chip.action) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = chipIcon,
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier.size(14.dp),
+                            )
                             Text(
                                 text = chip.label,
                                 style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        ),
-                    )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-private fun formatSimpleBold(raw: String): AnnotatedString = buildAnnotatedString {
+private fun iconForAction(action: BeatlesAiAction): ImageVector = when (action) {
+    is BeatlesAiAction.Navigate -> when {
+        action.route.startsWith("movie") -> Icons.Rounded.Movie
+        action.route.startsWith("game") -> Icons.Rounded.SportsEsports
+        action.route.startsWith("equalizer") -> Icons.Rounded.GraphicEq
+        action.route.startsWith("cloud_chat") -> Icons.Rounded.Forum
+        action.route.startsWith("cloud_leaderboard") -> Icons.Rounded.EmojiEvents
+        action.route.startsWith("settings") -> Icons.Rounded.Settings
+        action.route.startsWith("library") -> Icons.Rounded.MusicNote
+        else -> Icons.Rounded.Bolt
+    }
+    is BeatlesAiAction.OpenExternalUrl -> Icons.Rounded.OpenInNew
+    is BeatlesAiAction.SetBassBoost, is BeatlesAiAction.AdjustBassBoost -> Icons.Rounded.GraphicEq
+    is BeatlesAiAction.SetVolumePercent, is BeatlesAiAction.AdjustVolume -> Icons.Rounded.VolumeUp
+    is BeatlesAiAction.SetPreamp, is BeatlesAiAction.AdjustPreamp, is BeatlesAiAction.ApplyEqPreset, is BeatlesAiAction.SetEqEnabled -> Icons.Rounded.Tune
+    is BeatlesAiAction.CreatePlaylistNow, is BeatlesAiAction.OpenCreatePlaylistDialog -> Icons.Rounded.PlaylistAdd
+    is BeatlesAiAction.PlayerControl -> Icons.Rounded.MusicNote
+    is BeatlesAiAction.SendPrompt -> Icons.Rounded.AutoAwesome
+}
+
+private fun formatRichText(raw: String, codeTint: Color): AnnotatedString = buildAnnotatedString {
     var i = 0
     while (i < raw.length) {
-        val start = raw.indexOf("**", i)
-        if (start == -1) {
+        val nextBold = raw.indexOf("**", i)
+        val nextCode = raw.indexOf('`', i)
+        val next = when {
+            nextBold == -1 && nextCode == -1 -> -1
+            nextBold == -1 -> nextCode
+            nextCode == -1 -> nextBold
+            else -> minOf(nextBold, nextCode)
+        }
+        if (next == -1) {
             append(raw.substring(i))
             break
         }
-        append(raw.substring(i, start))
-        val end = raw.indexOf("**", start + 2)
-        if (end == -1) {
-            append(raw.substring(start))
-            break
+        append(raw.substring(i, next))
+        if (next == nextBold) {
+            val end = raw.indexOf("**", next + 2)
+            if (end == -1) {
+                append(raw.substring(next))
+                break
+            }
+            pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+            append(raw.substring(next + 2, end))
+            pop()
+            i = end + 2
+        } else {
+            val end = raw.indexOf('`', next + 1)
+            if (end == -1) {
+                append(raw.substring(next))
+                break
+            }
+            pushStyle(
+                SpanStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = codeTint,
+                )
+            )
+            append(raw.substring(next + 1, end))
+            pop()
+            i = end + 1
         }
-        pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-        append(raw.substring(start + 2, end))
-        pop()
-        i = end + 2
     }
 }
