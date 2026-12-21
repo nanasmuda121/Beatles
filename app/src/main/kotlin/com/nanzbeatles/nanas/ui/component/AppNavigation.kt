@@ -103,6 +103,7 @@ import com.nanzbeatles.nanas.utils.rememberPreference
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.tan
 
 /**
  * Provides the backing screen [HazeState] so the floating Liquid Glass navigation bar
@@ -448,6 +449,7 @@ fun AppNavigationBar(
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .height(trackHeight)
+                .graphicsLayer { clip = false }
                 .onSizeChanged {
                     motion.resize(it.width / density.density, it.height / density.density, tabItems.size)
                 }
@@ -480,28 +482,30 @@ fun AppNavigationBar(
                     .matchParentSize()
                     .graphicsLayer {
                         val frame = motion.frame
-                        scaleX = frame.trackScale
-                        scaleY = frame.trackScale
+                        clip = false
+                        transformOrigin = TransformOrigin.Center
+                        translationX = frame.panelOffset * density.density
+                        translationY = frame.trackOffsetY * density.density
+                        scaleX = frame.trackScaleX
+                        scaleY = frame.trackScaleY
+                    }
+                    .drawWithContent {
+                        val skewTan = tan(Math.toRadians(motion.frame.trackSkewDeg.toDouble())).toFloat()
+                        if (abs(skewTan) > 0.0005f) {
+                            val halfH = size.height / 2f
+                            drawContext.canvas.save()
+                            drawContext.canvas.translate(0f, halfH)
+                            drawContext.canvas.skew(skewTan, 0f)
+                            drawContext.canvas.translate(0f, -halfH)
+                            this@drawWithContent.drawContent()
+                            drawContext.canvas.restore()
+                        } else {
+                            this@drawWithContent.drawContent()
+                        }
                     },
             ) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer {
-                            val frame = motion.frame
-                            transformOrigin = TransformOrigin(
-                                if (size.width > 0) frame.originX * density.density / size.width else 0.5f,
-                                0.5f,
-                            )
-                            scaleX = frame.trackScaleX
-                            translationY = frame.trackOffsetY * density.density
-                        },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .graphicsLayer { translationX = motion.frame.panelOffset * density.density },
-                    ) {
+                Box(modifier = Modifier.matchParentSize()) {
+                    Box(modifier = Modifier.matchParentSize()) {
                         Box(
                             Modifier
                                 .matchParentSize()
