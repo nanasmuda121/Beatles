@@ -169,6 +169,7 @@ fun ListenTogetherScreen(
     val roomsLoading by listenTogetherManager.roomsLoading.collectAsState()
     val syncedAudioStyle by listenTogetherManager.syncedAudioStyle.collectAsState()
     val syncedEqState by listenTogetherManager.syncedEqState.collectAsState()
+    val bufferingUsers by listenTogetherManager.bufferingUsers.collectAsState()
     val isOnlineLocked = serverEnabled == false
     var showRequestSongDialog by rememberSaveable { mutableStateOf(false) }
     var activeRoomTab by rememberSaveable { mutableIntStateOf(0) }
@@ -793,8 +794,10 @@ fun ListenTogetherScreen(
                                     .clickable {
                                         if (tabOnline) {
                                             serverUrl = ListenTogetherServers.onlineServerUrl
-                                            listenTogetherManager.connect(ListenTogetherServers.onlineServerUrl)
                                             listenTogetherManager.refreshStatusAndRooms()
+                                            if (isCloudAuthenticated && !isOnlineLocked) {
+                                                listenTogetherManager.connect(ListenTogetherServers.onlineServerUrl)
+                                            }
                                         } else {
                                             serverUrl = ListenTogetherServers.LAN_SERVER_URL
                                             listenTogetherManager.disconnect()
@@ -844,8 +847,8 @@ fun ListenTogetherScreen(
             }
         }
 
-        // 2. Synced Cloud Identity Bar (instant sync from Beatles Cloud + Profile prefs)
-        if (!isInRoom) {
+        // 2. Synced Cloud Identity Bar (hidden on Online tab when locked or awaiting Cloud login)
+        if (!isInRoom && (!isOnlineMode || (isCloudAuthenticated && !isOnlineLocked))) {
             item {
                 if (isCloudAuthenticated && (effectiveDisplayName.isNotBlank() || effectiveHandle.isNotBlank())) {
                     Surface(
@@ -956,7 +959,7 @@ fun ListenTogetherScreen(
             }
         }
 
-        // 3. Online Lock State OR Compact Status + Primary Action Buttons
+        // 3. Online Lock State OR Online Login Gate OR Compact Status + Primary Action Buttons
         if (isOnlineMode && isOnlineLocked && !isInRoom) {
             item {
                 Card(
@@ -998,8 +1001,8 @@ fun ListenTogetherScreen(
                         )
                         Text(
                             text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                "Online Listen Together is temporarily disabled by admin.",
-                                "Fitur Dengar Bersama Online sedang dinonaktifkan sementara oleh admin."
+                                "Online Listen Together is temporarily disabled by admin. Switch to Offline (LAN) tab to keep listening together on the same Wi-Fi.",
+                                "Mode Online sedang dinonaktifkan sementara oleh admin. Gunakan tab Room Offline (LAN) untuk tetap mendengarkan bersama di Wi-Fi yang sama."
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f),
@@ -1012,6 +1015,67 @@ fun ListenTogetherScreen(
                             Icon(painterResource(R.drawable.refresh), contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Check Again", "Cek Lagi"))
+                        }
+                    }
+                }
+            }
+        } else if (isOnlineMode && !isCloudAuthenticated && !isInRoom) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.lock),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        Text(
+                            text = AppLocaleManager.localized(
+                                "Sign in Required for Online Mode",
+                                "Perlu Login untuk Mode Online"
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = AppLocaleManager.localized(
+                                "Sign in to Beatles Cloud to create or join Online Listen Together rooms. Offline (LAN) mode works without signing in.",
+                                "Masuk ke akun Beatles Cloud untuk membuat atau bergabung ke Room Online. Mode Offline (LAN) tetap bisa dipakai tanpa login."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Button(
+                            onClick = { navController.navigate("cloud_account") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                AppLocaleManager.localized("Sign in to Beatles Cloud", "Masuk Beatles Cloud"),
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }
@@ -1250,6 +1314,7 @@ fun ListenTogetherScreen(
                         isOnlineMode = isOnlineMode,
                         currentUserId = currentUserIdValue,
                         currentCloudUser = cloudUser,
+                        bufferingCount = bufferingUsers.size,
                         context = context,
                         onUserClick = { clickedUserId, username ->
                             if (isHost && clickedUserId != currentUserIdValue) {
@@ -1495,7 +1560,7 @@ fun ListenTogetherScreen(
                     }
                 }
             }
-        } else if (isOnlineMode && !isOnlineLocked) {
+        } else if (isOnlineMode && !isOnlineLocked && isCloudAuthenticated) {
             item {
                 PublicRoomsSection(
                     rooms = publicRooms,
@@ -1777,6 +1842,7 @@ private fun RoomHeroCard(
     isOnlineMode: Boolean,
     currentUserId: String,
     currentCloudUser: CloudUser? = null,
+    bufferingCount: Int = 0,
     context: Context,
     onUserClick: (String, String) -> Unit,
 ) {
@@ -1944,6 +2010,36 @@ private fun RoomHeroCard(
                         tint = primary.copy(alpha = 0.7f),
                         modifier = Modifier.size(18.dp),
                     )
+                }
+            }
+
+            if (bufferingCount > 0) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(13.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                        Text(
+                            text = AppLocaleManager.localized(
+                                "Syncing playback • Waiting for $bufferingCount listener(s) to load…",
+                                "Menyinkronkan • Menunggu $bufferingCount pendengar memuat lagu…"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 

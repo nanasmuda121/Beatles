@@ -105,7 +105,20 @@ class ListenTogetherManager @Inject constructor(
     
     // Track ID being buffered
     private var bufferingTrackId: String? = null
-    
+
+    // Lockstep host buffer coordination (prevents Host from running ahead while Guest loads)
+    @Volatile
+    private var hostShouldPlayAfterBuffer: Boolean = false
+    @Volatile
+    private var hostBufferTargetPos: Long = 0L
+    private var hostBufferTimeoutJob: Job? = null
+    private var lastHostTrackReadyJob: Job? = null
+    private var guestBufferWaitJob: Job? = null
+
+    // Save/restore guest shuffle & repeat modes so guest timeline always mirrors host
+    private var savedGuestShuffleMode: Boolean? = null
+    private var savedGuestRepeatMode: Int? = null
+
     // Track active sync job to cancel it if a better update arrives
     private var activeSyncJob: Job? = null
 
@@ -166,6 +179,123 @@ class ListenTogetherManager @Inject constructor(
     val isGuestInRoom: Boolean get() = client.isInRoom && !client.isHost
     val hasPersistedSession: Boolean get() = client.hasPersistedSession
     
+    private fun connectedPeerCount(): Int =
+        roomState.value?.users?.count { it.isConnected } ?: 1
+
+    private fun saveAndDisableGuestShuffleRepeat(player: Player) {
+        if (savedGuestShuffleMode == null) {
+            savedGuestShuffleMode = player.shuffleModeEnabled
+        }
+        if (savedGuestRepeatMode == null) {
+            savedGuestRepeatMode = player.repeatMode
+        }
+        if (player.shuffleModeEnabled) player.shuffleModeEnabled = false
+        if (player.repeatMode != Player.REPEAT_MODE_OFF) player.repeatMode = Player.REPEAT_MODE_OFF
+    }
+
+    private fun restoreGuestShuffleRepeat() {
+        val player = playerConnection?.player ?: return
+        savedGuestShuffleMode?.let {
+            runCatching { player.shuffleModeEnabled = it }
+        }
+        savedGuestRepeatMode?.let {
+            runCatching { player.repeatMode = it }
+        }
+        savedGuestShuffleMode = null
+        savedGuestRepeatMode = null
+    }
+
+    private fun syncMetadataToService(connection: PlayerConnection) {
+        runCatching {
+            val meta = connection.player.currentMetadata
+            if (meta != null) {
+                connection.service.currentMediaMetadata.value = meta
+            }
+        }
+    }
+
+    private fun resumeHostAfterBuffer(trackId: String) {
+        if (!isHost || !isInRoom) return
+        val connection = playerConnection ?: return
+        val shouldPlay = hostShouldPlayAfterBuffer
+        val targetPos = hostBufferTargetPos
+        hostShouldPlayAfterBuffer = false
+        bufferingTrackId = null
+        bufferCompleteReceivedForTrack = null
+        hostBufferTimeoutJob?.cancel()
+        hostBufferTimeoutJob = null
+        lastHostTrackReadyJob?.cancel()
+        lastHostTrackReadyJob = null
+        scope.launch(Dispatchers.Main) {
+            if (playerConnection !== connection || !isHost || !isInRoom) return@launch
+            isSyncing = true
+            try {
+                if (kotlin.math.abs(connection.player.currentPosition - targetPos) > 150L) {
+                    connection.seekTo(targetPos)
+                }
+                if (shouldPlay) {
+                    lastSyncedIsPlaying = true
+                    client.sendPlaybackAction(PlaybackActions.PLAY, position = targetPos)
+                    connection.play()
+                } else {
+                    lastSyncedIsPlaying = false
+                    client.sendPlaybackAction(PlaybackActions.PAUSE, position = targetPos)
+                    connection.pause()
+                }
+                Timber.tag(TAG).d("[SYNC] Host buffer release for $trackId: play=$shouldPlay pos=$targetPos")
+            } finally {
+                delay(180L)
+                isSyncing = false
+            }
+        }
+    }
+
+    private fun startHostBufferWait(trackId: String, targetPos: Long, shouldPlay: Boolean) {
+        val connection = playerConnection ?: return
+        bufferingTrackId = trackId
+        hostBufferTargetPos = targetPos.coerceAtLeast(0L)
+        hostShouldPlayAfterBuffer = shouldPlay
+        lastHostTrackReadyJob?.cancel()
+        hostBufferTimeoutJob?.cancel()
+
+        // Pause host locally without emitting a spurious PAUSE to the room
+        scope.launch(Dispatchers.Main) {
+            if (playerConnection !== connection || !isHost || !isInRoom) return@launch
+            isSyncing = true
+            try {
+                connection.pause()
+            } finally {
+                delay(120L)
+                isSyncing = false
+            }
+        }
+
+        // Send host's own buffer_ready only once host's player reaches STATE_READY for this track
+        lastHostTrackReadyJob = scope.launch(Dispatchers.Main) {
+            var attempts = 0
+            while (attempts < 200) { // up to 10s
+                val p = playerConnection?.player ?: break
+                if (p.currentMediaItem?.mediaId == trackId && p.playbackState == Player.STATE_READY) {
+                    break
+                }
+                delay(50L)
+                attempts++
+            }
+            if (isHost && isInRoom && bufferingTrackId == trackId) {
+                client.sendBufferReady(trackId)
+            }
+        }
+
+        // Safety valve so a stalled/2G guest can never freeze the room indefinitely
+        hostBufferTimeoutJob = scope.launch {
+            delay(12_000L)
+            if (isHost && isInRoom && bufferingTrackId == trackId) {
+                Timber.tag(TAG).w("[SYNC] Host buffer wait timeout (12s) for $trackId, releasing playback")
+                resumeHostAfterBuffer(trackId)
+            }
+        }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             try {
@@ -181,24 +311,32 @@ class ListenTogetherManager @Inject constructor(
                 if (currentTrackId != null && currentTrackId != lastSyncedTrackId) {
                     Timber.tag(TAG)
                         .d("[SYNC] Sending track change before play state: track = $currentTrackId")
-                    player.currentMetadata?.let { metadata ->
+                    val metadata = player.currentMediaItem?.metadata?.takeIf { it.id == currentTrackId }
+                        ?: player.currentMetadata?.takeIf { it.id == currentTrackId }
+                    if (metadata != null) {
                         sendTrackChangeInternal(metadata)
                         lastSyncedTrackId = currentTrackId
-                        // Reset play state since server resets IsPlaying on track change
                         lastSyncedIsPlaying = false
+                        if (connectedPeerCount() > 1 && playWhenReady) {
+                            startHostBufferWait(currentTrackId, 0L, true)
+                            return
+                        }
                     }
-                    // ALWAYS send play state after track change if host is playing
-                    // Server sets IsPlaying=false on track change, so we must send it
                     if (playWhenReady) {
                         Timber.tag(TAG).d("[SYNC] Host is playing, sending PLAY after track change")
                         lastSyncedIsPlaying = true
                         val position = player.currentPosition
+                        client.sendBufferReady(currentTrackId)
                         client.sendPlaybackAction(PlaybackActions.PLAY, position = position)
                     }
                     return
                 }
                 
-                // Only send play/pause if track is already synced
+                // Only send play/pause if track is already synced (if waiting on room buffer, update intent instead)
+                if (bufferingTrackId != null) {
+                    hostShouldPlayAfterBuffer = playWhenReady
+                    return
+                }
                 sendPlayState(playWhenReady, player)
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Error in onPlayWhenReadyChanged")
@@ -232,25 +370,29 @@ class ListenTogetherManager @Inject constructor(
                 val player = connection.player
                 
                 val trackId = mediaItem.mediaId
-                if (trackId == lastSyncedTrackId) return
+                if (trackId.isBlank() || trackId == "unknown" || trackId == lastSyncedTrackId) return
                 
                 lastSyncedTrackId = trackId
                 // Reset play state tracking since server resets IsPlaying on track change
                 lastSyncedIsPlaying = false
                 
-                // Get metadata and send track change
-                player.currentMetadata?.let { metadata ->
-                    Timber.tag(TAG).d("Host sending track change: ${metadata.title}")
+                // Prefer exact transitioning mediaItem metadata so cover/title/id never lag behind
+                val metadata = mediaItem.metadata?.takeIf { it.id == trackId }
+                    ?: player.currentMetadata?.takeIf { it.id == trackId }
+                if (metadata != null) {
+                    Timber.tag(TAG).d("Host sending track change: ${metadata.title} ($trackId)")
                     sendTrackChange(metadata)
-                    
-                    // ALWAYS send PLAY after track change if host is currently playing
-                    // Server sets IsPlaying=false on track change, so we must re-send it
+
                     val isPlaying = player.playWhenReady
-                    if (isPlaying) {
-                        Timber.tag(TAG).d("Host is playing during track change, sending PLAY")
+                    if (connectedPeerCount() > 1) {
+                        // Lockstep buffer wait: pause host until all connected listeners finish loading
+                        startHostBufferWait(trackId, 0L, isPlaying)
+                    } else if (isPlaying) {
                         lastSyncedIsPlaying = true
-                        val position = player.currentPosition
-                        client.sendPlaybackAction(PlaybackActions.PLAY, position = position)
+                        client.sendBufferReady(trackId)
+                        client.sendPlaybackAction(PlaybackActions.PLAY, position = player.currentPosition)
+                    } else {
+                        client.sendBufferReady(trackId)
                     }
                 }
             } catch (e: Exception) {
@@ -552,14 +694,24 @@ class ListenTogetherManager @Inject constructor(
                         }
                         val connection = playerConnection
                         val player = connection?.player
-                        player?.currentMetadata?.let { metadata ->
-                            Timber.tag(TAG).d("[SYNC] Sending current track to newly joined user: ${metadata.title}")
-                            sendTrackChangeInternal(metadata)
-                            // If host is currently playing, also send PLAY with current position so the guest jumps to the live position
-                            if (player.playWhenReady) {
-                                val pos = player.currentPosition
-                                Timber.tag(TAG).d("[SYNC] Host playing, sending PLAY at $pos for new joiner")
+                        val currentTrackId = player?.currentMediaItem?.mediaId
+                        val currentMeta = player?.currentMediaItem?.metadata?.takeIf { it.id == currentTrackId }
+                            ?: player?.currentMetadata?.takeIf { it.id == currentTrackId }
+                        if (currentMeta != null) {
+                            val serverTrackId = roomState.value?.currentTrack?.id
+                            val pos = player.currentPosition.coerceAtLeast(0L)
+                            val wasPlaying = player.playWhenReady
+                            if (serverTrackId != currentMeta.id) {
+                                Timber.tag(TAG).d("[SYNC] Sending current track to newly joined user: ${currentMeta.title}")
+                                sendTrackChangeInternal(currentMeta)
+                                lastSyncedTrackId = currentMeta.id
+                                startHostBufferWait(currentMeta.id, pos, wasPlaying)
+                            } else if (wasPlaying) {
+                                lastSyncedIsPlaying = true
                                 client.sendPlaybackAction(PlaybackActions.PLAY, position = pos)
+                            } else {
+                                lastSyncedIsPlaying = false
+                                client.sendPlaybackAction(PlaybackActions.PAUSE, position = pos)
                             }
                         }
                     } catch (e: Exception) {
@@ -569,12 +721,44 @@ class ListenTogetherManager @Inject constructor(
             }
 
             is ListenTogetherEvent.BufferWait -> {
-                Timber.tag(TAG).d("BufferWait: waiting for ${event.waitingFor.size} users")
+                Timber.tag(TAG).d("BufferWait: track=${event.trackId}, waiting for ${event.waitingFor.size} users")
+                if (isHost && isInRoom && event.waitingFor.any { it != userId.value }) {
+                    val p = playerConnection?.player
+                    if (p != null && (p.playWhenReady || hostShouldPlayAfterBuffer)) {
+                        val pos = if (bufferingTrackId == event.trackId) hostBufferTargetPos else p.currentPosition.coerceAtLeast(0L)
+                        bufferingTrackId = event.trackId
+                        hostBufferTargetPos = pos
+                        hostShouldPlayAfterBuffer = true
+                        if (p.playWhenReady) {
+                            scope.launch(Dispatchers.Main) {
+                                isSyncing = true
+                                try {
+                                    playerConnection?.pause()
+                                } finally {
+                                    delay(120L)
+                                    isSyncing = false
+                                }
+                            }
+                        }
+                        if (hostBufferTimeoutJob?.isActive != true) {
+                            hostBufferTimeoutJob = scope.launch {
+                                delay(12_000L)
+                                if (isHost && isInRoom && bufferingTrackId == event.trackId) {
+                                    resumeHostAfterBuffer(event.trackId)
+                                }
+                            }
+                        }
+                    }
+                }
             }
             
             is ListenTogetherEvent.BufferComplete -> {
                 Timber.tag(TAG).d("BufferComplete for track: ${event.trackId}")
-                if (!isHost && bufferingTrackId == event.trackId) {
+                if (isHost) {
+                    if (bufferingTrackId == null || bufferingTrackId == event.trackId) {
+                        resumeHostAfterBuffer(event.trackId)
+                    }
+                } else if (bufferingTrackId == event.trackId) {
                     bufferCompleteReceivedForTrack = event.trackId
                     applyPendingSyncIfReady()
                 }
@@ -769,9 +953,18 @@ class ListenTogetherManager @Inject constructor(
         stopLanServer()
         pendingInitialSyncJob?.cancel()
         pendingInitialSyncJob = null
+        hostBufferTimeoutJob?.cancel()
+        hostBufferTimeoutJob = null
+        lastHostTrackReadyJob?.cancel()
+        lastHostTrackReadyJob = null
+        guestBufferWaitJob?.cancel()
+        guestBufferWaitJob = null
+        hostShouldPlayAfterBuffer = false
+        hostBufferTargetPos = 0L
         if (lastRole == RoomRole.GUEST) {
             restoreGuestMuteState()
             restoreGuestAudioEffects()
+            restoreGuestShuffleRepeat()
         }
         if (playerListenerRegistered) {
             playerConnection?.player?.removeListener(playerListener)
@@ -1129,13 +1322,11 @@ class ListenTogetherManager @Inject constructor(
                 }
                 
                 PlaybackActions.SKIP_NEXT -> {
-                    Timber.tag(TAG).d("Guest: SKIP_NEXT")
-                    connection.seekToNext()
+                    Timber.tag(TAG).d("Guest: SKIP_NEXT ignored (awaiting authoritative CHANGE_TRACK)")
                 }
 
                 PlaybackActions.SKIP_PREV -> {
-                    Timber.tag(TAG).d("Guest: SKIP_PREV")
-                    connection.seekToPrevious()
+                    Timber.tag(TAG).d("Guest: SKIP_PREV ignored (awaiting authoritative CHANGE_TRACK)")
                 }
 
                 PlaybackActions.QUEUE_ADD -> {
@@ -1218,48 +1409,62 @@ class ListenTogetherManager @Inject constructor(
                 PlaybackActions.SYNC_QUEUE -> {
                     val queue = action.queue
                     val queueTitle = action.queueTitle
-                    if (queue != null) {
-                        Timber.tag(TAG).d("Guest: SYNC_QUEUE size=${queue.size}")
-                        // Cancel any pending "smart" sync (e.g. YouTube radio fetch) in favor of this authoritative queue
-                        activeSyncJob?.cancel()
-                        
+                    if (queue != null && queue.isNotEmpty()) {
+                        if (bufferingTrackId != null) {
+                            Timber.tag(TAG).d("Guest: Ignoring SYNC_QUEUE while buffering track $bufferingTrackId")
+                            return
+                        }
+                        val validQueue = queue.filter { it.id.isNotBlank() && it.id != "unknown" }
+                        if (validQueue.isEmpty()) return
+                        Timber.tag(TAG).d("Guest: SYNC_QUEUE size=${validQueue.size}")
                         scope.launch(Dispatchers.Main) {
                             if (playerConnection !== connection) return@launch
                             val player = connection.player
-                            
-                            // Map TrackInfo to MediaItems
-                            val mediaItems = queue.map { track ->
-                                track.toMediaMetadata().toMediaItem()
+                            saveAndDisableGuestShuffleRepeat(player)
+
+                            val authoritativeTrack = roomState.value?.currentTrack?.takeIf { it.id.isNotBlank() && it.id != "unknown" }
+                            val targetId = authoritativeTrack?.id ?: player.currentMediaItem?.mediaId
+                            val newIndex = if (targetId != null) validQueue.indexOfFirst { it.id == targetId } else -1
+
+                            // NEVER overwrite the active playing track with queue[0] when targetId isn't in queue!
+                            if (newIndex == -1) {
+                                Timber.tag(TAG).w("Guest: SYNC_QUEUE skipped (active track $targetId not present in queue)")
+                                return@launch
                             }
-                            
-                            // Try to find current track in new queue to preserve playback state
-                            val currentId = player.currentMediaItem?.mediaId
-                            var newIndex = -1
-                            if (currentId != null) {
-                                newIndex = mediaItems.indexOfFirst { it.mediaId == currentId }
+
+                            val existingIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+                            val incomingIds = validQueue.map { it.id }
+                            if (existingIds == incomingIds && player.currentMediaItemIndex == newIndex) {
+                                return@launch
                             }
-                            
+
+                            val mediaItems = validQueue.mapIndexed { idx, track ->
+                                if (idx == newIndex && authoritativeTrack != null) {
+                                    authoritativeTrack.toMediaMetadata().toMediaItem()
+                                } else {
+                                    track.toMediaMetadata().toMediaItem()
+                                }
+                            }
                             val currentPos = player.currentPosition
                             val wasPlaying = player.isPlaying
-                            
-                            connection.allowInternalSync = true
-                            if (newIndex != -1) {
-                                player.setMediaItems(mediaItems, newIndex, currentPos)
-                            } else {
-                                player.setMediaItems(mediaItems)
-                            }
-                            connection.allowInternalSync = false
 
-                            // Restore playing state if needed
-                            if (wasPlaying && !player.isPlaying) {
-                                connection.play()
-                            }
-                            
-                            // Sync queue title
+                            isSyncing = true
+                            connection.allowInternalSync = true
                             try {
-                                connection.service.queueTitle = queueTitle
-                            } catch (e: Exception) {
-                                Timber.tag(TAG).e(e, "Failed to set queue title during SYNC_QUEUE")
+                                player.setMediaItems(mediaItems, newIndex, currentPos)
+                                syncMetadataToService(connection)
+                                try {
+                                    connection.service.queueTitle = queueTitle
+                                } catch (e: Exception) {
+                                    Timber.tag(TAG).e(e, "Failed to set queue title during SYNC_QUEUE")
+                                }
+                                if (wasPlaying && !player.isPlaying) {
+                                    connection.play()
+                                }
+                            } finally {
+                                connection.allowInternalSync = false
+                                delay(120L)
+                                isSyncing = false
                             }
                         }
                     }
@@ -1340,6 +1545,7 @@ class ListenTogetherManager @Inject constructor(
         }
 
         bufferingTrackId = currentTrack.id
+        guestBufferWaitJob?.cancel()
         
         scope.launch(Dispatchers.Main) {
             if (playerConnection !== connection) return@launch
@@ -1347,33 +1553,31 @@ class ListenTogetherManager @Inject constructor(
             connection.allowInternalSync = true
 
             try {
-                // Apply queue/media (same)
-                if (queue != null && queue.isNotEmpty()) {
-                    val mediaItems = queue.map { it.toMediaMetadata().toMediaItem() }
-                    
-                    // Find index of current track
-                    var startIndex = mediaItems.indexOfFirst { it.mediaId == currentTrack.id }
+                // Disable shuffle/repeat on guest so timeline always mirrors host's exact track order
+                saveAndDisableGuestShuffleRepeat(player)
+
+                val validQueue = queue?.filter { it.id.isNotBlank() && it.id != "unknown" }.orEmpty()
+                val authoritativeItem = currentTrack.toMediaMetadata().toMediaItem()
+
+                if (validQueue.isNotEmpty()) {
+                    val mediaItems = validQueue.map { it.toMediaMetadata().toMediaItem() }.toMutableList()
+                    val startIndex = mediaItems.indexOfFirst { it.mediaId == currentTrack.id }
                     if (startIndex == -1) {
-                        Timber.tag(TAG).w("Current track ${currentTrack.id} not found in queue, defaulting to 0")
-                        val singleItem = currentTrack.toMediaMetadata().toMediaItem()
-                        // Prepend or fallback? Let's just play the track alone if not in queue
-                        player.setMediaItems(listOf(singleItem), 0, position)
+                        Timber.tag(TAG).w("Current track ${currentTrack.id} not found in queue, loading authoritative single item")
+                        player.setMediaItems(listOf(authoritativeItem), 0, position)
                     } else {
+                        // Force authoritative host title/cover/id at the active index
+                        mediaItems[startIndex] = authoritativeItem
                         player.setMediaItems(mediaItems, startIndex, position)
                     }
                 } else {
-                    // No queue provided, fallback to loading just the track (or radio) via syncToTrack logic
-                    // But we want to avoid double loading.
-                    // If queue is null, we might be in a state where we should fetch radio?
-                    // But here we assume authoritative state.
-                    Timber.tag(TAG).d("No queue in state, loading single track")
-                    // Construct single item
-                    val item = currentTrack.toMediaMetadata().toMediaItem()
-                    player.setMediaItems(listOf(item), 0, position)
+                    Timber.tag(TAG).d("No queue in state, loading authoritative single track ${currentTrack.id}")
+                    player.setMediaItems(listOf(authoritativeItem), 0, position)
                 }
-                
-                connection.seekTo(position)  // Always seek immediately to target pos
-                player.prepare() // Crucial so freshly joined guest immediately starts loading & buffering
+
+                syncMetadataToService(connection)
+                connection.seekTo(position)
+                player.prepare()
 
                 // Sync queue title
                 try {
@@ -1383,35 +1587,36 @@ class ListenTogetherManager @Inject constructor(
                 }
                 
                 if (bypassBuffer) {
-                    // Immediate sync on join / reconnect / manual sync
+                    // Immediate sync on mid-song join / reconnect / manual sync (compensate elapsed buffer time!)
+                    val waitStartMs = System.currentTimeMillis()
                     Timber.tag(TAG).d("Bypass buffer: immediately applying play=$isPlaying at pos=$position")
                     player.playWhenReady = isPlaying
 
                     var attempts = 0
-                    while (player.playbackState != Player.STATE_READY && attempts < 100) {
+                    while (player.playbackState != Player.STATE_READY && attempts < 160) {
                         delay(50)
                         attempts++
                     }
+                    syncMetadataToService(connection)
                     if (player.playbackState == Player.STATE_READY) {
-                        Timber.tag(TAG).d("Player ready after ${attempts * 50}ms, seeking to $position")
-                        player.seekTo(position)
+                        val elapsedMs = if (isPlaying) (System.currentTimeMillis() - waitStartMs).coerceAtLeast(0L) else 0L
+                        val liveTargetPos = position + elapsedMs
+                        Timber.tag(TAG).d("Player ready after ${attempts * 50}ms, seeking to live pos=$liveTargetPos")
+                        player.seekTo(liveTargetPos)
                         if (isPlaying) {
                             connection.play()
-                            Timber.tag(TAG).d("Bypass: PLAY issued")
                         } else {
                             connection.pause()
-                            Timber.tag(TAG).d("Bypass: PAUSE issued")
                         }
                     } else {
-                        Timber.tag(TAG).w("Player not ready after 5s timeout during bypass sync (playWhenReady=$isPlaying retained)")
+                        Timber.tag(TAG).w("Player not ready after 8s timeout during bypass sync (playWhenReady=$isPlaying retained)")
                     }
                     
-                    // Clear sync state
                     pendingSyncState = null
                     bufferingTrackId = null
                     bufferCompleteReceivedForTrack = null
                 } else {
-                    // Normal sync: pause, store pending, send buffer_ready
+                    // Lockstep buffer sync: pause, store pending, wait until STATE_READY before sending buffer_ready!
                     connection.pause()
                     pendingSyncState = SyncStatePayload(
                         currentTrack = currentTrack,
@@ -1419,8 +1624,23 @@ class ListenTogetherManager @Inject constructor(
                         position = position,
                         lastUpdate = System.currentTimeMillis()
                     )
-                    applyPendingSyncIfReady()
-                    client.sendBufferReady(currentTrack.id)
+                    guestBufferWaitJob = scope.launch(Dispatchers.Main) {
+                        var attempts = 0
+                        while (attempts < 200) { // up to 10s
+                            val p = playerConnection?.player ?: break
+                            if (p.currentMediaItem?.mediaId == currentTrack.id && p.playbackState == Player.STATE_READY) {
+                                break
+                            }
+                            delay(50L)
+                            attempts++
+                        }
+                        if (playerConnection === connection && !isHost && isInRoom && bufferingTrackId == currentTrack.id) {
+                            syncMetadataToService(connection)
+                            connection.seekTo(pendingSyncState?.position ?: position)
+                            client.sendBufferReady(currentTrack.id)
+                            applyPendingSyncIfReady()
+                        }
+                    }
                 }
                 
             } catch (e: Exception) {
@@ -1460,7 +1680,8 @@ class ListenTogetherManager @Inject constructor(
                         connection.playQueue(
                             YouTubeQueue(
                                 endpoint = WatchEndpoint(videoId = track.id),
-                                preloadItem = queue.firstOrNull()?.toMediaMetadata()
+                                preloadItem = queue.firstOrNull { it.id == track.id }?.toMediaMetadata()
+                                    ?: track.toMediaMetadata()
                             )
                         )
                         try {
@@ -1707,9 +1928,9 @@ class ListenTogetherManager @Inject constructor(
             addToCollabPlaylist(trackInfo)
         }
         
-        // Also grab current queue to send along with track change
+        // Also grab current queue to send along with track change (skipping invalid/unknown entries)
         val currentQueue = try {
-            playerConnection?.queueWindows?.value?.map { it.toTrackInfo() }
+            playerConnection?.queueWindows?.value?.mapNotNull { it.toTrackInfo() }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed to get current queue")
             null
@@ -1736,7 +1957,7 @@ class ListenTogetherManager @Inject constructor(
         queueObserverJob = scope.launch {
             playerConnection?.queueWindows
                 ?.map { windows ->
-                    windows.map { it.toTrackInfo() }
+                    windows.mapNotNull { it.toTrackInfo() }
                 }
                 ?.distinctUntilChanged()
                 ?.collectLatest { tracks ->
@@ -1785,17 +2006,32 @@ class ListenTogetherManager @Inject constructor(
         lastSyncedVolume = null
     }
 
-    private fun androidx.media3.common.Timeline.Window.toTrackInfo(): TrackInfo {
-        val metadata = mediaItem.metadata ?: return TrackInfo("unknown", "Unknown", "Unknown", "", 0, "")
-        val durationMs = if (metadata.duration > 0) metadata.duration.toLong() * 1000 else 180000L
+    private fun androidx.media3.common.Timeline.Window.toTrackInfo(): TrackInfo? {
+        val metadata = mediaItem.metadata
+        if (metadata != null) {
+            if (metadata.id.isBlank() || metadata.id == "unknown") return null
+            val durationMs = if (metadata.duration > 0) metadata.duration.toLong() * 1000 else 180000L
+            return TrackInfo(
+                id = metadata.id,
+                title = metadata.title,
+                artist = metadata.artists.joinToString(", ") { it.name },
+                album = metadata.album?.title,
+                duration = durationMs,
+                thumbnail = metadata.thumbnailUrl,
+                suggestedBy = metadata.suggestedBy
+            )
+        }
+        val mediaId = mediaItem.mediaId
+        if (mediaId.isBlank() || mediaId == "unknown") return null
+        val mMeta = mediaItem.mediaMetadata
+        val title = mMeta.title?.toString()?.takeIf { it.isNotBlank() } ?: return null
         return TrackInfo(
-            id = metadata.id,
-            title = metadata.title,
-            artist = metadata.artists.joinToString(", ") { it.name },
-            album = metadata.album?.title,
-            duration = durationMs,
-            thumbnail = metadata.thumbnailUrl,
-            suggestedBy = metadata.suggestedBy
+            id = mediaId,
+            title = title,
+            artist = mMeta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Artist",
+            album = mMeta.albumTitle?.toString(),
+            duration = 180000L,
+            thumbnail = mMeta.artworkUri?.toString(),
         )
     }
 
@@ -1849,7 +2085,7 @@ class ListenTogetherManager @Inject constructor(
         val connection = playerConnection ?: return
         suggestionId?.let { client.dismissSuggestion(it) }
         scope.launch(Dispatchers.IO) {
-            val preload = YouTube.queue(listOf(track.id)).getOrNull()?.firstOrNull()?.toMediaMetadata()
+            val preload = YouTube.queue(listOf(track.id)).getOrNull()?.firstOrNull { it.id == track.id }?.toMediaMetadata()
                 ?.copy(suggestedBy = track.suggestedBy)
                 ?: track.toMediaMetadata()
             launch(Dispatchers.Main) {

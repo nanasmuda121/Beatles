@@ -764,34 +764,21 @@ private fun GeneralSettingsContent(
                 onClick = { navController.navigate("settings/integrations/lastfm") }
             ),
             Material3SettingsItem(
-                icon = painterResource(if (isTogetherLocked) R.drawable.lock else R.drawable.group),
+                icon = painterResource(R.drawable.group),
                 title = { Text(stringResource(R.string.listen_together)) },
                 description = {
                     Text(
                         if (isTogetherLocked) {
                             AppLocaleManager.localized(
-                                "Temporarily disabled by admin",
-                                "Dinonaktifkan sementara oleh admin",
+                                "Online server locked • Offline (LAN) available",
+                                "Server online terkunci • Mode Offline (LAN) tetap aktif",
                             )
                         } else {
                             stringResource(R.string.listen_together_description)
                         }
                     )
                 },
-                trailingContent = if (isTogetherLocked) {
-                    {
-                        Icon(
-                            painter = painterResource(R.drawable.lock),
-                            contentDescription = AppLocaleManager.localized("Locked", "Terkunci"),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                } else null,
-                enabled = !isTogetherLocked,
-                onClick = if (isTogetherLocked) null else {
-                    { navController.navigate("settings/integrations/listen_together") }
-                },
+                onClick = { navController.navigate("settings/integrations/listen_together") },
             ),
             Material3SettingsItem(
                 icon = painterResource(R.drawable.integration),

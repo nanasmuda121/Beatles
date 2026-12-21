@@ -2146,7 +2146,7 @@ item(key = "speed_dial_shuffle") {
             onListenTogetherClick = {
                 navController.navigate("listen_together")
             },
-            isListenTogetherLocked = isListenTogetherLocked,
+            isListenTogetherLocked = false,
         )
 
 

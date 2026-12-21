@@ -1474,6 +1474,27 @@ class MainActivity : ComponentActivity() {
                                                         text = {
                                                             Text(
                                                                 com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                                    "Listen Together",
+                                                                    "Dengar Bersama"
+                                                                )
+                                                            )
+                                                        },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                painter = painterResource(R.drawable.group),
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.secondary
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showHomeOverflowMenu = false
+                                                            navController.navigate("listen_together")
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
                                                                     "Beatles Public Chat",
                                                                     "Chat Publik Beatles"
                                                                 )

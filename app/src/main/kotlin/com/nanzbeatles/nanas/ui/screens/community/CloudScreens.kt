@@ -1252,6 +1252,74 @@ fun CloudAccountScreen(
 // =========================================================================
 // 2. LEADERBOARD (TOP EXP & TOP STREAK)
 // =========================================================================
+@Composable
+private fun CloudLoginRequiredState(
+    navController: NavController,
+    title: String,
+    description: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.lock),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Button(
+                    onClick = { navController.navigate("cloud_account") },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Sign in to Beatles Cloud",
+                            "Masuk Beatles Cloud",
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudLeaderboardScreen(
@@ -1259,13 +1327,18 @@ fun CloudLeaderboardScreen(
     cloudViewModel: BeatlesCloudViewModel = hiltViewModel(),
 ) {
     val repo = cloudViewModel.repo
+    val session by repo.sessionState.collectAsState()
     val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
     var tab by rememberSaveable { mutableIntStateOf(0) } // 0 EXP, 1 Streak
     var items by remember { mutableStateOf<List<CloudLeaderboardEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(tab) {
+    LaunchedEffect(tab, session.isLoggedIn) {
+        if (!session.isLoggedIn || session.user == null) {
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         error = null
         when (val r = repo.fetchLeaderboard(if (tab == 1) "streak" else "exp")) {
@@ -1287,6 +1360,18 @@ fun CloudLeaderboardScreen(
             )
         }
     ) { padding ->
+        if (!session.isLoggedIn || session.user == null) {
+            CloudLoginRequiredState(
+                navController = navController,
+                title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sign in required", "Perlu Login Beatles Cloud"),
+                description = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "Sign in to your Beatles Cloud account to view the Global Leaderboard.",
+                    "Masuk ke akun Beatles Cloud terlebih dahulu untuk melihat Peringkat Global.",
+                ),
+                modifier = Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Top EXP & Level", "Top EXP & Level")) })
@@ -1381,12 +1466,17 @@ fun CloudUserSearchScreen(
     cloudViewModel: BeatlesCloudViewModel = hiltViewModel(),
 ) {
     val repo = cloudViewModel.repo
+    val session by repo.sessionState.collectAsState()
     val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<CloudUser>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, session.isLoggedIn) {
+        if (!session.isLoggedIn || session.user == null) {
+            loading = false
+            return@LaunchedEffect
+        }
         delay(280L)
         loading = true
         when (val r = repo.searchUsers(query)) {
@@ -1408,6 +1498,18 @@ fun CloudUserSearchScreen(
             )
         }
     ) { padding ->
+        if (!session.isLoggedIn || session.user == null) {
+            CloudLoginRequiredState(
+                navController = navController,
+                title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sign in required", "Perlu Login Beatles Cloud"),
+                description = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "Sign in to Beatles Cloud to search listeners and view profiles.",
+                    "Masuk ke akun Beatles Cloud untuk mencari pengguna dan melihat profil.",
+                ),
+                modifier = Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
         Column(Modifier.fillMaxSize().padding(padding)) {
             OutlinedTextField(
                 value = query,
@@ -1474,6 +1576,7 @@ fun CloudPublicProfileScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = cloudViewModel.repo
+    val session by repo.sessionState.collectAsState()
     val playerConnection = LocalPlayerConnection.current
     val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
 
@@ -1482,7 +1585,11 @@ fun CloudPublicProfileScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var selectedPlaylist by remember { mutableStateOf<CloudPublicPlaylistDetail?>(null) }
 
-    LaunchedEffect(userId) {
+    LaunchedEffect(userId, session.isLoggedIn) {
+        if (!session.isLoggedIn || session.user == null) {
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         when (val r = repo.fetchPublicProfile(userId)) {
             is CloudApiResult.Success -> profile = r.data
@@ -1559,6 +1666,18 @@ fun CloudPublicProfileScreen(
             )
         }
     ) { padding ->
+        if (!session.isLoggedIn || session.user == null) {
+            CloudLoginRequiredState(
+                navController = navController,
+                title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sign in required", "Perlu Login Beatles Cloud"),
+                description = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "Sign in to Beatles Cloud to view user profiles and public playlists.",
+                    "Masuk ke akun Beatles Cloud untuk melihat profil pengguna dan playlist publik.",
+                ),
+                modifier = Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
         when {
             loading -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
             error != null || profile == null -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { Text(error ?: "Profil tidak ditemukan") }
@@ -1778,8 +1897,12 @@ fun CloudGlobalChatScreen(
         initialLoading = false
     }
 
-    // Polls ONLY while Chat screen is actively visible; zero push notifications or background jobs!
+    // Polls ONLY while Chat screen is actively visible & logged in; zero push notifications or background jobs!
     LaunchedEffect(isScreenActive, session.isLoggedIn) {
+        if (!session.isLoggedIn || session.user == null) {
+            initialLoading = false
+            return@LaunchedEffect
+        }
         while (isActive && isScreenActive) {
             pollLatest()
             delay(5000L)
@@ -1892,6 +2015,18 @@ fun CloudGlobalChatScreen(
             )
         },
     ) { padding ->
+        if (!session.isLoggedIn || session.user == null) {
+            CloudLoginRequiredState(
+                navController = navController,
+                title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Sign in required", "Perlu Login Beatles Cloud"),
+                description = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                    "Sign in to your Beatles Cloud account to join Public Chat and share songs.",
+                    "Masuk ke akun Beatles Cloud terlebih dahulu untuk membuka Chat Publik dan berbagi lagu.",
+                ),
+                modifier = Modifier.padding(top = padding.calculateTopPadding(), bottom = bottomClearance),
+            )
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()

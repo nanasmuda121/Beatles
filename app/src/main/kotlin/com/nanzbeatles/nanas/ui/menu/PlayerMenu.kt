@@ -764,83 +764,28 @@ fun PlayerMenu(
 
         item { Spacer(modifier = Modifier.height(10.dp)) }
 
-        item {
-            Material3MenuGroup(
-                items = buildList {
-                    add(
+        if (isListenTogetherGuest) {
+            item { Spacer(modifier = Modifier.height(10.dp)) }
+            item {
+                Material3MenuGroup(
+                    items = listOf(
                         Material3MenuItemData(
-                            title = { Text(text = stringResource(R.string.listen_together)) },
-                            description = if (isTogetherLocked) {
-                                {
-                                    Text(
-                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                                            "Disabled by admin",
-                                            "Dinonaktifkan sementara oleh admin",
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
-                            } else null,
+                            title = { Text(text = stringResource(R.string.resync)) },
                             icon = {
-                                // Show lock icon if disabled by admin, otherwise badge for pending suggestions
-                                Box {
-                                    Icon(
-                                        painter = painterResource(if (isTogetherLocked) R.drawable.lock else R.drawable.group),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    if (!isTogetherLocked && pendingSuggestions.isNotEmpty()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .offset(x = 8.dp, y = (-6).dp)
-                                                .align(Alignment.TopEnd)
-                                        ) {
-                                            Text(
-                                                text = pendingSuggestions.size.toString(),
-                                                color = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        }
-                                    }
-                                }
+                                Icon(
+                                    painter = painterResource(R.drawable.replay),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             },
-                            trailingContent = if (isTogetherLocked) {
-                                {
-                                    Icon(
-                                        painter = painterResource(R.drawable.lock),
-                                        contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Locked", "Terkunci"),
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            } else null,
-                            onClick = if (isTogetherLocked) null else {
-                                { showListenTogetherDialog = true }
-                            },
+                            onClick = {
+                                listenTogetherManager.requestSync()
+                                onDismiss()
+                            }
                         )
                     )
-                    if (isListenTogetherGuest) {
-                        add(
-                            Material3MenuItemData(
-                                title = { Text(text = stringResource(R.string.resync)) },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.replay),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                },
-                                onClick = {
-                                    listenTogetherManager.requestSync()
-                                    onDismiss()
-                                }
-                            )
-                        )
-                    }
-                }
-            )
+                )
+            }
         }
 
         item { Spacer(modifier = Modifier.height(10.dp)) }
