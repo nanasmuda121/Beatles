@@ -888,9 +888,11 @@ class MainActivity : ComponentActivity() {
                             currentRoute!!.startsWith("story_schedule")
                         )
                 }
+                val isBeatlesAiRoute = currentRoute == "beatles_ai"
                 val isStoryViewerRoute = currentRoute?.startsWith("story_viewer") == true ||
                     isMovieRoute ||
                     isImmersiveGameRoute ||
+                    isBeatlesAiRoute ||
                     isInPipMode
 
                 val windowSize = configuration.containerDpSize
@@ -946,7 +948,8 @@ class MainActivity : ComponentActivity() {
                         currentRoute == Screens.Profile.route ||
                         currentRoute?.startsWith("story_") == true ||
                         currentRoute?.startsWith("movie_") == true ||
-                        currentRoute?.startsWith("game_") == true
+                        currentRoute?.startsWith("game_") == true ||
+                        isBeatlesAiRoute
                     ) {
                         0.dp
                     } else {
@@ -1696,7 +1699,7 @@ class MainActivity : ComponentActivity() {
 
                             if (!showRail && currentRoute != "wrapped" && !isInPipMode) {
                                 Box(modifier = Modifier.graphicsLayer { clip = false }) {
-                                    if (!isMovieRoute) {
+                                    if (!isMovieRoute && !isBeatlesAiRoute) {
                                         BottomSheetPlayer(
                                             state = playerBottomSheetState,
                                             navController = navController,
@@ -1732,7 +1735,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             } else {
-                                if (currentRoute != "wrapped" && !isMovieRoute && !isInPipMode) {
+                                if (currentRoute != "wrapped" && !isMovieRoute && !isBeatlesAiRoute && !isInPipMode) {
                                     BottomSheetPlayer(
                                         state = playerBottomSheetState,
                                         navController = navController,
