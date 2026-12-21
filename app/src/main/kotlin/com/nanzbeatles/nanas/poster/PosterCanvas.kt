@@ -48,7 +48,9 @@ import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -192,8 +194,9 @@ fun PosterCard(
                     ) {
                         val cover = card.cover
                         if (cover != null) {
+                            val coverImg = remember(cover) { cover.asImageBitmap() }
                             Image(
-                                bitmap = cover.asImageBitmap(),
+                                bitmap = coverImg,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -624,8 +627,9 @@ fun PosterCardVertical(
                     ) {
                         val cover = card.cover
                         if (cover != null) {
+                            val coverImg = remember(cover) { cover.asImageBitmap() }
                             Image(
-                                bitmap = cover.asImageBitmap(),
+                                bitmap = coverImg,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -963,8 +967,9 @@ private fun PosterCardVerticalGlassmorphism(
             // Bias warna cover sangat tipis (alpha rendah) agar nuansa kaca tetap transparan terhadap background
             val blurred = card.blurredCover ?: card.cover
             if (blurred != null) {
+                val blurredImage = remember(blurred) { blurred.asImageBitmap() }
                 Image(
-                    bitmap = blurred.asImageBitmap(),
+                    bitmap = blurredImage,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     alpha = 0.14f,
@@ -1145,8 +1150,9 @@ private fun PosterCardVerticalGlassmorphism(
                 ) {
                     val cover = card.cover
                     if (cover != null) {
+                        val coverImage = remember(cover) { cover.asImageBitmap() }
                         Image(
-                            bitmap = cover.asImageBitmap(),
+                            bitmap = coverImage,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
@@ -1748,6 +1754,7 @@ fun PosterContent(
     posterShine: Boolean = true,
     bgBreathZoom: Boolean = true,
     livePhotoTimeSec: Float? = null,
+    previewTimeState: State<Float?>? = null,
     animDurationSec: Float = PosterLivePhotoSpec.DURATION_SEC,
     loopContinuous: Boolean = false,
     waveSpeed: Float = 1.0f,
@@ -1772,13 +1779,16 @@ fun PosterContent(
         Modifier
     }
 
-    // Urutan indeks kemunculan kartu untuk jeda antar kartu pada Mode 2 (FotoLive)
-    val cardElementsOrder = if (mode == PosterMode.PHOTO3D) {
-        elements.filter { it.kind == ElementKind.CARD }.map { it.id }
-    } else {
-        emptyList()
+    // Urutan indeks kemunculan kartu untuk jeda antar kartu pada Mode 2 (FotoLive / Video)
+    val cardElementsOrder = remember(mode, elements) {
+        if (mode == PosterMode.PHOTO3D) {
+            elements.filter { it.kind == ElementKind.CARD }.map { it.id }
+        } else {
+            emptyList()
+        }
     }
-    val cameraAnim = if (mode == PosterMode.PHOTO3D && bgBreathZoom && livePhotoTimeSec != null) {
+    val useGpuPreviewLayer = mode == PosterMode.PHOTO3D && previewTimeState != null && captureLayer == null
+    val cameraAnim = if (!useGpuPreviewLayer && mode == PosterMode.PHOTO3D && bgBreathZoom && livePhotoTimeSec != null) {
         PosterLivePhotoSpec.computeCameraAnimState(
             timeSec = livePhotoTimeSec,
             totalDurationSec = animDurationSec,
@@ -1812,7 +1822,69 @@ fun PosterContent(
                 val wDp = with(density) { bw.toDp() }
                 val hDp = with(density) { bh.toDp() }
 
-                if (mode == PosterMode.PHOTO3D && el.kind == ElementKind.CARD && livePhotoTimeSec != null) {
+                if (useGpuPreviewLayer && el.kind == ElementKind.CARD) {
+                    val cardOrderIdx = cardElementsOrder.indexOf(el.id).coerceAtLeast(0)
+                    val totalCards = cardElementsOrder.size
+                    val cardData = cards.getOrNull(el.refIndex)
+                    if (cardData != null) {
+                        // Pure GPU-layer animation: composed ONCE, zero per-frame recomposition or motion-blur overdraw!
+                        Box(
+                            modifier = Modifier
+                                .requiredSize(wDp, hDp)
+                                .graphicsLayer {
+                                    val t = previewTimeState?.value
+                                    cameraDistance = 11f * densityScalar
+                                    if (t == null) {
+                                        translationX = el.cx * cw - bw / 2f
+                                        translationY = el.cy * ch - bh / 2f
+                                        scaleX = el.scale * (if (el.flipX) -1f else 1f)
+                                        scaleY = el.scale
+                                        rotationZ = el.rotation
+                                        rotationX = el.rotX
+                                        rotationY = el.rotY
+                                        alpha = 1f
+                                    } else {
+                                        val anim = PosterLivePhotoSpec.computeCardState(
+                                            el = el,
+                                            cardOrderIndex = cardOrderIdx,
+                                            timeSec = t,
+                                            animMode = fotoLiveAnimMode,
+                                            totalDurationSec = animDurationSec,
+                                            loopContinuous = loopContinuous,
+                                            waveSpeed = waveSpeed,
+                                            flipSpeed = flipSpeed,
+                                            totalCardCount = totalCards,
+                                        )
+                                        if (!anim.visible) {
+                                            alpha = 0f
+                                        } else {
+                                            translationX = anim.cx * cw - bw / 2f
+                                            translationY = anim.cy * ch - bh / 2f
+                                            scaleX = anim.scale * (if (el.flipX) -1f else 1f)
+                                            scaleY = anim.scale
+                                            rotationZ = anim.rotationZ
+                                            rotationX = anim.rotX
+                                            rotationY = anim.rotY
+                                            alpha = 1f
+                                        }
+                                    }
+                                }
+                        ) {
+                            PosterCardVertical(
+                                card = cardData,
+                                widthPx = bw,
+                                sparkle = sparkle,
+                                rotY = el.rotY,
+                                sparkleStyle = el.sparkleStyle,
+                                landingEdgeGlow = 0f,
+                                shineProgress = -1f,
+                                sparklePulse = 1f,
+                                enableShine = posterShine,
+                                cardTheme = mode2CardTheme,
+                            )
+                        }
+                    }
+                } else if (mode == PosterMode.PHOTO3D && el.kind == ElementKind.CARD && livePhotoTimeSec != null) {
                     val cardOrderIdx = cardElementsOrder.indexOf(el.id).coerceAtLeast(0)
                     val anim = PosterLivePhotoSpec.computeCardState(
                         el = el,
@@ -1828,49 +1900,7 @@ fun PosterContent(
                     if (anim.visible) {
                         val cardData = cards.getOrNull(el.refIndex)
                         if (cardData != null) {
-                            // Motion blur lembut: 3 sub-sampel jejak gerak searah kecepatan saat kartu melesat
-                            if (anim.motionBlurStrength > 0.015f) {
-                                for (step in 3 downTo 1) {
-                                    val frac = step / 3f
-                                    val trailAlpha = (0.16f * anim.motionBlurStrength * (1.12f - frac * 0.55f))
-                                        .coerceIn(0f, 0.24f)
-                                    Box(
-                                        modifier = Modifier
-                                            .requiredSize(wDp, hDp)
-                                            .animatedCardTransform(
-                                                cx = anim.cx - anim.motionBlurDxFrac * frac,
-                                                cy = anim.cy - anim.motionBlurDyFrac * frac,
-                                                scale = anim.scale,
-                                                flipX = el.flipX,
-                                                rotationZDeg = anim.rotationZ,
-                                                rotXDeg = anim.rotX,
-                                                rotYDeg = anim.rotY - anim.motionBlurRotYDeg * frac,
-                                                bw = bw,
-                                                bh = bh,
-                                                cw = cw,
-                                                ch = ch,
-                                                alphaVal = trailAlpha,
-                                                densityVal = densityScalar,
-                                                frameStamp = livePhotoTimeSec + step * 0.0001f,
-                                            )
-                                    ) {
-                                        PosterCardVertical(
-                                            card = cardData,
-                                            widthPx = bw,
-                                            sparkle = false,
-                                            rotY = anim.rotY - anim.motionBlurRotYDeg * frac,
-                                            sparkleStyle = el.sparkleStyle,
-                                            landingEdgeGlow = 0f,
-                                            shineProgress = -1f,
-                                            sparklePulse = 1f,
-                                            enableShine = false,
-                                            cardTheme = mode2CardTheme,
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Kartu utama dengan gelombang elips halus / flip 3D & kilau kaca khusus di kartu
+                            // Kartu utama tanpa 3× clone ghost agar pratinjau mulus di semua perangkat
                             Box(
                                 modifier = Modifier
                                     .requiredSize(wDp, hDp)
@@ -1906,21 +1936,46 @@ fun PosterContent(
                         }
                     }
                 } else {
-                    val renderEl = if (!cameraAnim.isIdentity && (el.kind == ElementKind.BACKGROUND || el.kind == ElementKind.CUTOUT)) {
+                    val renderEl = if (!useGpuPreviewLayer && !cameraAnim.isIdentity && (el.kind == ElementKind.BACKGROUND || el.kind == ElementKind.CUTOUT)) {
                         PosterLivePhotoSpec.applyCameraToElement(el, cameraAnim, cw, ch)
                     } else {
                         el
                     }
+                    val transformMod = if (useGpuPreviewLayer && bgBreathZoom && (el.kind == ElementKind.BACKGROUND || el.kind == ElementKind.CUTOUT)) {
+                        Modifier.graphicsLayer {
+                            val t = previewTimeState?.value
+                            val drawEl = if (t != null) {
+                                val cam = PosterLivePhotoSpec.computeCameraAnimState(
+                                    timeSec = t,
+                                    totalDurationSec = animDurationSec,
+                                    loopContinuous = loopContinuous,
+                                    waveSpeed = waveSpeed,
+                                )
+                                if (!cam.isIdentity) PosterLivePhotoSpec.applyCameraToElement(el, cam, cw, ch) else el
+                            } else el
+                            translationX = drawEl.cx * cw - bw / 2f
+                            translationY = drawEl.cy * ch - bh / 2f
+                            scaleX = drawEl.scale * (if (drawEl.flipX) -1f else 1f)
+                            scaleY = drawEl.scale
+                            rotationZ = drawEl.rotation
+                            rotationX = drawEl.rotX
+                            rotationY = drawEl.rotY
+                            cameraDistance = 11f * densityScalar
+                        }
+                    } else {
+                        Modifier.elementTransform(renderEl, bw, bh, cw, ch)
+                    }
                     Box(
                         modifier = Modifier
                             .requiredSize(wDp, hDp)
-                            .elementTransform(renderEl, bw, bh, cw, ch)
+                            .then(transformMod)
                     ) {
                         when (el.kind) {
                             ElementKind.BACKGROUND -> {
-                                backgrounds.getOrNull(el.refIndex)?.let {
+                                backgrounds.getOrNull(el.refIndex)?.let { bgBmp ->
+                                    val bgImg = remember(bgBmp) { bgBmp.asImageBitmap() }
                                     Image(
-                                        bitmap = it.asImageBitmap(),
+                                        bitmap = bgImg,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize(),
@@ -1948,9 +2003,10 @@ fun PosterContent(
                                     )
                                 }
                             }
-                            ElementKind.CUTOUT -> cutouts.getOrNull(el.refIndex)?.let {
+                            ElementKind.CUTOUT -> cutouts.getOrNull(el.refIndex)?.let { cutBmp ->
+                                val cutImg = remember(cutBmp) { cutBmp.asImageBitmap() }
                                 Image(
-                                    bitmap = it.asImageBitmap(),
+                                    bitmap = cutImg,
                                     contentDescription = null,
                                     contentScale = if (el.fill) ContentScale.Crop else ContentScale.FillBounds,
                                     modifier = Modifier.fillMaxSize(),
@@ -2125,9 +2181,11 @@ private fun BoxScope.WatermarkMode2(cw: Float, ch: Float) {
 @Composable
 fun PosterEditorSurface(
     vm: PosterViewModel,
-    captureLayer: GraphicsLayer,
+    captureLayer: GraphicsLayer?,
     modifier: Modifier = Modifier,
     livePhotoTimeSec: Float? = null,
+    previewTimeState: State<Float?>? = null,
+    isPlayingPreview: Boolean = false,
     animDurationSec: Float = PosterLivePhotoSpec.DURATION_SEC,
     loopContinuous: Boolean = false,
     waveSpeed: Float = 1.0f,
@@ -2164,6 +2222,7 @@ fun PosterEditorSurface(
             posterShine = vm.posterShine,
             bgBreathZoom = vm.bgBreathZoom,
             livePhotoTimeSec = livePhotoTimeSec,
+            previewTimeState = previewTimeState,
             animDurationSec = animDurationSec,
             loopContinuous = loopContinuous,
             waveSpeed = vm.waveSpeed,
@@ -2174,7 +2233,7 @@ fun PosterEditorSurface(
 
         // Overlay seleksi (di luar area capture, jadi tidak ikut ter-export)
         val sel = vm.selected
-        if (sel != null && livePhotoTimeSec == null) {
+        if (sel != null && !isPlayingPreview && livePhotoTimeSec == null) {
             val (bw, bh) = vm.baseSize(sel, cw, ch)
             Box(
                 modifier = Modifier

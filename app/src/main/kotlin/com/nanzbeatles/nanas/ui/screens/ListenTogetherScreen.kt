@@ -16,7 +16,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,7 +81,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
@@ -160,6 +171,20 @@ fun ListenTogetherScreen(
     val syncedEqState by listenTogetherManager.syncedEqState.collectAsState()
     val isOnlineLocked = serverEnabled == false
     var showRequestSongDialog by rememberSaveable { mutableStateOf(false) }
+    var activeRoomTab by rememberSaveable { mutableIntStateOf(0) }
+    var lastSeenChatCount by rememberSaveable { mutableIntStateOf(0) }
+    val unreadChatCount = if (activeRoomTab == 1) 0 else (chatMessages.size - lastSeenChatCount).coerceAtLeast(0)
+    LaunchedEffect(activeRoomTab, chatMessages.size) {
+        if (activeRoomTab == 1) {
+            lastSeenChatCount = chatMessages.size
+        }
+    }
+    LaunchedEffect(roomState != null) {
+        if (roomState == null) {
+            activeRoomTab = 0
+            lastSeenChatCount = 0
+        }
+    }
 
     var savedUsername by rememberPreference(ListenTogetherUsernameKey, "")
     var serverUrl by rememberPreference(ListenTogetherServerUrlKey, ListenTogetherServers.defaultServerUrl)
@@ -645,46 +670,78 @@ fun ListenTogetherScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 0. Top Header Bar with Close (X) button — closes screen WITHOUT leaving active room
+        // 0. Sleek Studio Header Bar with Close (X) button — closes screen WITHOUT leaving active room
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp),
+                    .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.group),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
-                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(if (isInRoom) R.drawable.graphic_eq else R.drawable.group),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = AppLocaleManager.localized("Listen Together", "Dengar Bersama"),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (isInRoom) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Text(
-                            text = AppLocaleManager.localized(
-                                "Close keeps your room active",
-                                "Tutup tanpa meninggalkan room"
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = AppLocaleManager.localized("Listen Together", "Dengar Bersama"),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.3).sp,
+                            color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (isInRoom) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF22C55E))
+                            )
+                        }
                     }
+                    Text(
+                        text = when {
+                            isInRoom -> AppLocaleManager.localized(
+                                "Closing keeps your room active",
+                                "Tutup tanpa meninggalkan room"
+                            )
+                            isOnlineMode -> AppLocaleManager.localized(
+                                "Sync music live with friends anywhere",
+                                "Dengar musik sinkron bareng teman dari mana saja"
+                            )
+                            else -> AppLocaleManager.localized(
+                                "Local Wi-Fi / Hotspot audio sync",
+                                "Sinkron musik di jaringan Wi-Fi / Hotspot lokal"
+                            )
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                     modifier = Modifier.size(40.dp),
                 ) {
                     IconButton(onClick = { navController.navigateUp() }) {
@@ -692,7 +749,7 @@ fun ListenTogetherScreen(
                             painter = painterResource(R.drawable.close),
                             contentDescription = AppLocaleManager.localized("Close", "Tutup"),
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
@@ -1181,30 +1238,19 @@ fun ListenTogetherScreen(
         }
 
         if (isInRoom) {
-            // Room status card
             roomState?.let { room ->
-                item {
-                    RoomStatusCard(
-                        roomCode = room.roomCode,
-                        roomName = room.roomName,
-                        userCount = room.users.size,
-                        maxUsers = room.maxUsers,
-                        hasPassword = room.hasPassword,
-                        isHost = isHost,
-                        isOnlineMode = isOnlineMode,
-                        context = context
-                    )
-                }
-
-                // Connected users
                 val connectedUsers = room.users.filter { it.isConnected }
                 val currentUserIdValue = userId ?: ""
+
+                // 1. Flagship Unified Hero Card (Now Playing + Room Code + Copy Code + Member Strip)
                 item {
-                    ConnectedUsersSection(
-                        users = connectedUsers,
+                    RoomHeroCard(
+                        room = room,
                         isHost = isHost,
+                        isOnlineMode = isOnlineMode,
                         currentUserId = currentUserIdValue,
                         currentCloudUser = cloudUser,
+                        context = context,
                         onUserClick = { clickedUserId, username ->
                             if (isHost && clickedUserId != currentUserIdValue) {
                                 selectedUserForMenu = clickedUserId
@@ -1214,7 +1260,7 @@ fun ListenTogetherScreen(
                     )
                 }
 
-                // Pending join requests (host only)
+                // 2. Host Join Requests Alert (always visible regardless of active tab)
                 if (isHost && pendingJoinRequests.isNotEmpty()) {
                     item {
                         PendingJoinRequestsSection(
@@ -1230,142 +1276,222 @@ fun ListenTogetherScreen(
                     }
                 }
 
-                // Song Request button for Guests
-                if (!isHost) {
-                    item {
-                        GuestRequestSongCard(onClick = { showRequestSongDialog = true })
-                    }
-                }
-
-                // Pending song requests (host only: Play Now, Queue Next, Reject)
-                if (isHost && pendingSuggestions.isNotEmpty()) {
-                    item {
-                        PendingSuggestionsSection(
-                            suggestions = pendingSuggestions,
-                            onPlayNow = { suggestion ->
-                                listenTogetherManager.playRequestedTrackNow(suggestion.trackInfo, suggestion.suggestionId)
-                                Toast.makeText(
-                                    context,
-                                    AppLocaleManager.localized(
-                                        "Playing requested song: ${suggestion.trackInfo.title}",
-                                        "Memutar lagu request: ${suggestion.trackInfo.title}"
-                                    ),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            },
-                            onApprove = { listenTogetherManager.approveSuggestion(it) },
-                            onReject = {
-                                listenTogetherManager.rejectSuggestion(
-                                    it,
-                                    AppLocaleManager.localized("Rejected by host", "Ditolak oleh tuan rumah")
-                                )
-                            }
-                        )
-                    }
-                }
-
-                // Equalizer & Audio Effects (Slowed, Sped Up, 8D, Concert, Lo-fi, EQ & Bass Boost) — Host editable, Guest locked read-only
+                // 3. Clean In-Room Segmented Tab Bar: Room | Chat | FX & EQ | Playlist
                 item {
-                    AudioEffectsSection(
-                        isHost = isHost,
-                        currentStyleName = syncedAudioStyle,
-                        eqState = syncedEqState,
-                        onSelectStyle = { mode -> listenTogetherManager.setAudioStyleAsHost(mode) },
-                        onOpenEqualizer = { navController.navigate("equalizer") }
+                    RoomSegmentedTabBar(
+                        activeTab = activeRoomTab,
+                        requestCount = if (isHost) pendingSuggestions.size else 0,
+                        unreadChatCount = unreadChatCount,
+                        playlistTrackCount = collabPlaylistTracks.size,
+                        onSelectTab = { activeRoomTab = it },
                     )
                 }
 
-                // Ephemeral Room Chat
-                item {
-                    RoomChatSection(
-                        messages = chatMessages,
-                        currentUserId = currentUserIdValue,
-                        input = roomChatInput,
-                        onInputChange = { if (it.length <= 200) roomChatInput = it },
-                        onSend = {
-                            val text = roomChatInput.trim()
-                            if (text.isNotEmpty()) {
-                                listenTogetherManager.sendChatMessage(text)
-                                roomChatInput = ""
+                when (activeRoomTab) {
+                    0 -> {
+                        // Guest Song Request CTA
+                        if (!isHost) {
+                            item {
+                                GuestRequestSongCard(onClick = { showRequestSongDialog = true })
                             }
-                        },
-                    )
-                }
+                        }
 
-                // Collaborative playlist section (Host editable, Guest read-only)
-                item {
-                    CollaborativePlaylistSection(
-                        isHost = isHost,
-                        collabPlaylistName = collabPlaylistName,
-                        collabPlaylistTracks = collabPlaylistTracks,
-                        onStartPlaylist = { name ->
-                            listenTogetherManager.startCollabPlaylist(name)
-                            Toast.makeText(context, R.string.collab_playlist_created, Toast.LENGTH_SHORT).show()
-                        },
-                        onRemoveTrack = { trackId ->
-                            listenTogetherManager.removeFromCollabPlaylist(trackId)
-                        },
-                        onClearPlaylist = {
-                            listenTogetherManager.clearCollabPlaylist()
-                        },
-                        onSaveToLibrary = { name, tracks ->
-                            coroutineScope.launch(Dispatchers.IO) {
-                                val playlistId = PlaylistEntity.generatePlaylistId()
-                                database.query {
-                                    insert(
-                                        PlaylistEntity(
-                                            id = playlistId,
-                                            name = name,
-                                            bookmarkedAt = java.time.LocalDateTime.now(),
-                                            isEditable = true
-                                        )
+                        // Host Song Requests queue
+                        if (isHost) {
+                            if (pendingSuggestions.isNotEmpty()) {
+                                item {
+                                    PendingSuggestionsSection(
+                                        suggestions = pendingSuggestions,
+                                        onPlayNow = { suggestion ->
+                                            listenTogetherManager.playRequestedTrackNow(suggestion.trackInfo, suggestion.suggestionId)
+                                            Toast.makeText(
+                                                context,
+                                                AppLocaleManager.localized(
+                                                    "Playing requested song: ${suggestion.trackInfo.title}",
+                                                    "Memutar lagu request: ${suggestion.trackInfo.title}"
+                                                ),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        onApprove = { listenTogetherManager.approveSuggestion(it) },
+                                        onReject = {
+                                            listenTogetherManager.rejectSuggestion(
+                                                it,
+                                                AppLocaleManager.localized("Rejected by host", "Ditolak oleh tuan rumah")
+                                            )
+                                        }
                                     )
-                                    tracks.forEachIndexed { index, track ->
-                                        insert(
-                                            SongEntity(
-                                                id = track.id,
-                                                title = track.title,
-                                                duration = (track.duration / 1000).toInt(),
-                                                thumbnailUrl = track.thumbnail
-                                            )
-                                        )
-                                        insert(
-                                            PlaylistSongMap(
-                                                songId = track.id,
-                                                playlistId = playlistId,
-                                                position = index
-                                            )
-                                        )
-                                    }
                                 }
-                                launch(Dispatchers.Main) {
-                                    Toast.makeText(context, R.string.collab_playlist_saved, Toast.LENGTH_SHORT).show()
+                            } else {
+                                item {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.queue_music),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = AppLocaleManager.localized("No song requests yet", "Belum ada request lagu"),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                                Text(
+                                                    text = AppLocaleManager.localized(
+                                                        "Guests can search & send song requests directly to you.",
+                                                        "Tamu dapat mencari & mengirim request lagu langsung ke kamu."
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
-                    )
-                }
 
-                // Leave room button
-                item {
-                    Button(
-                        onClick = { listenTogetherManager.leaveRoom() },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error
-                        ),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.logout),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(R.string.leave_room),
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        // Compact Connected Members list (tap manage for host)
+                        item {
+                            MembersListCard(
+                                users = connectedUsers,
+                                isHost = isHost,
+                                currentUserId = currentUserIdValue,
+                                currentCloudUser = cloudUser,
+                                onManageUser = { clickedUserId, username ->
+                                    if (isHost && clickedUserId != currentUserIdValue) {
+                                        selectedUserForMenu = clickedUserId
+                                        selectedUsername = username
+                                    }
+                                }
+                            )
+                        }
+
+                        // Refined Danger-Tinted Leave Room Button
+                        item {
+                            OutlinedButton(
+                                onClick = { listenTogetherManager.leaveRoom() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f),
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.logout),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    stringResource(R.string.leave_room),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        // Ephemeral Room Chat tab
+                        item {
+                            RoomChatSection(
+                                messages = chatMessages,
+                                currentUserId = currentUserIdValue,
+                                input = roomChatInput,
+                                onInputChange = { if (it.length <= 200) roomChatInput = it },
+                                onSend = {
+                                    val text = roomChatInput.trim()
+                                    if (text.isNotEmpty()) {
+                                        listenTogetherManager.sendChatMessage(text)
+                                        roomChatInput = ""
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    2 -> {
+                        // Audio Effects & 10-Band EQ tab
+                        item {
+                            AudioEffectsSection(
+                                isHost = isHost,
+                                currentStyleName = syncedAudioStyle,
+                                eqState = syncedEqState,
+                                onSelectStyle = { mode -> listenTogetherManager.setAudioStyleAsHost(mode) },
+                                onOpenEqualizer = { navController.navigate("equalizer") }
+                            )
+                        }
+                    }
+
+                    3 -> {
+                        // Collaborative Playlist tab (Host editable, Guest read-only)
+                        item {
+                            CollaborativePlaylistSection(
+                                isHost = isHost,
+                                collabPlaylistName = collabPlaylistName,
+                                collabPlaylistTracks = collabPlaylistTracks,
+                                onStartPlaylist = { name ->
+                                    listenTogetherManager.startCollabPlaylist(name)
+                                    Toast.makeText(context, R.string.collab_playlist_created, Toast.LENGTH_SHORT).show()
+                                },
+                                onRemoveTrack = { trackId ->
+                                    listenTogetherManager.removeFromCollabPlaylist(trackId)
+                                },
+                                onClearPlaylist = {
+                                    listenTogetherManager.clearCollabPlaylist()
+                                },
+                                onSaveToLibrary = { name, tracks ->
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        val playlistId = PlaylistEntity.generatePlaylistId()
+                                        database.query {
+                                            insert(
+                                                PlaylistEntity(
+                                                    id = playlistId,
+                                                    name = name,
+                                                    bookmarkedAt = java.time.LocalDateTime.now(),
+                                                    isEditable = true
+                                                )
+                                            )
+                                            tracks.forEachIndexed { index, track ->
+                                                insert(
+                                                    SongEntity(
+                                                        id = track.id,
+                                                        title = track.title,
+                                                        duration = (track.duration / 1000).toInt(),
+                                                        thumbnailUrl = track.thumbnail
+                                                    )
+                                                )
+                                                insert(
+                                                    PlaylistSongMap(
+                                                        songId = track.id,
+                                                        playlistId = playlistId,
+                                                        position = index
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        launch(Dispatchers.Main) {
+                                            Toast.makeText(context, R.string.collab_playlist_saved, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1637,6 +1763,493 @@ private fun ConnectionStatusCard(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(stringResource(R.string.reconnect), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomHeroCard(
+    room: com.nanzbeatles.nanas.listentogether.RoomState,
+    isHost: Boolean,
+    isOnlineMode: Boolean,
+    currentUserId: String,
+    currentCloudUser: CloudUser? = null,
+    context: Context,
+    onUserClick: (String, String) -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHighest
+    val connectedUsers = remember(room.users) { room.users.filter { it.isConnected } }
+    val track = room.currentTrack
+    val roomTitle = room.roomName.ifBlank {
+        if (isOnlineMode) AppLocaleManager.localized("Online Room", "Ruang Online")
+        else AppLocaleManager.localized("Local Room", "Ruang LAN")
+    }
+    val localIp = remember { com.nanzbeatles.nanas.listentogether.LanRoomDiscovery.getLocalIpAddress() }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = surfaceHigh,
+        border = BorderStroke(1.dp, primary.copy(alpha = 0.22f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            primary.copy(alpha = 0.14f),
+                            surfaceHigh,
+                            surfaceHigh,
+                        )
+                    )
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Top badge row: Room name + lock + capacity
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (room.hasPassword) {
+                    Icon(
+                        painter = painterResource(R.drawable.lock),
+                        contentDescription = AppLocaleManager.localized("Locked", "Berkunci"),
+                        tint = primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                Text(
+                    text = roomTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = primary.copy(alpha = 0.16f),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.group),
+                            contentDescription = null,
+                            tint = primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = "${connectedUsers.size}/${room.maxUsers}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = primary,
+                        )
+                    }
+                }
+            }
+
+            // Now Playing Showcase Strip
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(primary.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!track?.thumbnail.isNullOrBlank()) {
+                            AsyncImage(
+                                model = track?.thumbnail,
+                                contentDescription = track?.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.music_note),
+                                contentDescription = null,
+                                tint = primary,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (room.isPlaying) Color(0xFF22C55E) else MaterialTheme.colorScheme.outline)
+                            )
+                            Text(
+                                text = when {
+                                    track == null -> AppLocaleManager.localized("WAITING FOR TRACK", "MENUNGGU LAGU")
+                                    room.isPlaying -> AppLocaleManager.localized("NOW PLAYING", "SEDANG DIPUTAR")
+                                    else -> AppLocaleManager.localized("PAUSED", "DIJEDA")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (room.isPlaying) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                letterSpacing = 0.6.sp,
+                            )
+                        }
+                        Text(
+                            text = track?.title ?: AppLocaleManager.localized("Nothing playing yet", "Belum ada lagu diputar"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = track?.artist ?: if (isHost) {
+                                AppLocaleManager.localized("Play any song to sync with everyone", "Putar lagu agar tersinkron ke semua")
+                            } else {
+                                AppLocaleManager.localized("Synced live with room host", "Tersinkron otomatis dengan host")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(if (room.isPlaying) R.drawable.pause else R.drawable.play),
+                        contentDescription = null,
+                        tint = primary.copy(alpha = 0.7f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            // Room Code + Copy Code + Role Badge Row (zero Share Link!)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, primary.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            val clip = android.content.ClipData.newPlainText(
+                                AppLocaleManager.localized("Room Code", "Kode Ruang"),
+                                room.roomCode
+                            )
+                            clipboard.setPrimaryClip(clip)
+                            Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column {
+                            Text(
+                                text = AppLocaleManager.localized("ROOM CODE", "KODE ROOM"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                letterSpacing = 0.8.sp,
+                            )
+                            Text(
+                                text = room.roomCode,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = primary,
+                                letterSpacing = 2.5.sp,
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.content_copy),
+                                contentDescription = AppLocaleManager.localized("Copy Code", "Salin Kode"),
+                                tint = primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = AppLocaleManager.localized("Copy", "Salin"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = primary,
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isHost) primary else MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 14.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(if (isHost) R.drawable.crown else R.drawable.person),
+                            contentDescription = null,
+                            tint = if (isHost) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = if (isHost) "HOST" else AppLocaleManager.localized("GUEST", "TAMU"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isHost) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                            letterSpacing = 0.5.sp,
+                        )
+                    }
+                }
+            }
+
+            if (!isOnlineMode && isHost) {
+                Text(
+                    text = "LAN: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // Integrated Horizontal Member Avatar Strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                connectedUsers.forEach { user ->
+                    UserAvatar(
+                        user = user,
+                        isCurrentUser = user.userId == currentUserId,
+                        avatarUrl = if (user.userId == currentUserId) currentCloudUser?.avatarUrl else null,
+                        isClickable = isHost && user.userId != currentUserId,
+                        onClick = { onUserClick(user.userId, user.username) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomSegmentedTabBar(
+    activeTab: Int,
+    requestCount: Int,
+    unreadChatCount: Int,
+    playlistTrackCount: Int,
+    onSelectTab: (Int) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val tabs = listOf(
+                Triple(0, AppLocaleManager.localized("Room", "Ruang"), Icons.Rounded.QueueMusic),
+                Triple(1, "Chat", Icons.Rounded.ChatBubbleOutline),
+                Triple(2, "FX & EQ", Icons.Rounded.GraphicEq),
+                Triple(3, AppLocaleManager.localized("List", "Playlist"), Icons.Rounded.LibraryMusic),
+            )
+            tabs.forEach { (idx, label, icon) ->
+                val selected = activeTab == idx
+                val badgeCount = when (idx) {
+                    0 -> requestCount
+                    1 -> unreadChatCount
+                    3 -> playlistTrackCount
+                    else -> 0
+                }
+                Surface(
+                    onClick = { onSelectTab(idx) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Box {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                if (badgeCount > 0 && !selected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 3.dp, y = (-2).dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (idx == 1) Color(0xFFF43F5E)
+                                                else MaterialTheme.colorScheme.primary
+                                            )
+                                    )
+                                }
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MembersListCard(
+    users: List<UserInfo>,
+    isHost: Boolean,
+    currentUserId: String,
+    currentCloudUser: CloudUser? = null,
+    onManageUser: (String, String) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "${AppLocaleManager.localized("Members", "Anggota")} (${users.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            users.forEach { member ->
+                val isMe = member.userId == currentUserId
+                val canManage = isHost && !isMe
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = canManage) { onManageUser(member.userId, member.username) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (member.isHost) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.secondaryContainer
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val avatar = if (isMe) currentCloudUser?.avatarUrl else null
+                            if (!avatar.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = avatar,
+                                    contentDescription = member.username,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                )
+                            } else {
+                                Text(
+                                    text = member.username.take(1).uppercase(),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (member.isHost) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = member.username + if (isMe) " (${AppLocaleManager.localized("You", "Kamu")})" else "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isMe) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (member.isHost) AppLocaleManager.localized("Room Host", "Tuan Rumah")
+                                else AppLocaleManager.localized("Listener", "Pendengar"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (member.isHost) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (member.isHost) {
+                            Icon(
+                                painter = painterResource(R.drawable.crown),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        } else if (canManage) {
+                            Text(
+                                text = AppLocaleManager.localized("Manage", "Atur"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }

@@ -86,6 +86,8 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -1456,6 +1458,7 @@ private fun GradientPresetRow(
 @Composable
 private fun EditorStep(vm: PosterViewModel) {
     val context = LocalContext.current
+    val playerConnection = LocalPlayerConnection.current
     val scope = rememberCoroutineScope()
     val layer = rememberGraphicsLayer()
     var message by remember { mutableStateOf<String?>(null) }
@@ -1468,10 +1471,12 @@ private fun EditorStep(vm: PosterViewModel) {
     val isVideoMode = vm.isVideoMode
     val isAnimatedMode = isFotoLive || isVideoMode
 
-    var livePhotoTimeSec by remember { mutableStateOf<Float?>(null) }
+    // Pure GPU-layer animation clock (never read directly at root of EditorStep so Play stays at 60fps!)
+    val previewTimeState = remember { mutableStateOf<Float?>(null) }
     var targetFrameSeq by remember { mutableIntStateOf(0) }
     val recordedFrameSeq = remember { java.util.concurrent.atomic.AtomicInteger(0) }
     var isPreviewingLivePhoto by remember { mutableStateOf(false) }
+    var startedPreviewAudio by remember { mutableStateOf(false) }
     var isExportingLivePhoto by remember { mutableStateOf(false) }
     var liveExportProgress by remember { mutableFloatStateOf(0f) }
     var exportStageText by remember { mutableStateOf<String?>(null) }
@@ -1480,6 +1485,64 @@ private fun EditorStep(vm: PosterViewModel) {
     var previewJob by remember { mutableStateOf<Job?>(null) }
     var scrubPosSec by remember { mutableFloatStateOf(0f) }
     var editorDrawerExpanded by remember { mutableStateOf(true) }
+
+    val activePreviewSong = vm.videoAudioSong ?: vm.cards.firstOrNull()?.song
+    val clipStartMs = (vm.videoAudioStartSec.coerceAtLeast(0f) * 1000f).toLong()
+    val clipDurationSec = vm.videoDurationSec.coerceIn(3, 300).toFloat()
+    val clipEndMs = clipStartMs + (clipDurationSec * 1000f).toLong()
+
+    fun ensurePreviewAudioAt(offsetSec: Float, autoPlay: Boolean): Boolean {
+        val conn = playerConnection ?: return false
+        val song = activePreviewSong ?: return false
+        if (!isVideoMode || vm.videoAudioSource != VideoAudioSource.SONG) return false
+        val player = conn.player
+        val targetMs = (clipStartMs + (offsetSec.coerceAtLeast(0f) * 1000f).toLong())
+            .coerceIn(clipStartMs, (clipEndMs - 200L).coerceAtLeast(clipStartMs))
+        if (player.volume == 0f) {
+            runCatching { conn.setMuted(false) }
+        }
+        if (player.currentMediaItem?.mediaId != song.id) {
+            val meta = MediaMetadata(
+                id = song.id,
+                title = song.title,
+                artists = listOf(MediaMetadata.Artist(id = null, name = song.artist)),
+                duration = song.durationSec.coerceAtLeast(1),
+                thumbnailUrl = song.thumbnailUrl,
+            )
+            conn.playQueue(
+                ListQueue(
+                    title = song.title,
+                    items = listOf(meta.toMediaItem()),
+                    startIndex = 0,
+                    position = targetMs,
+                )
+            )
+        } else if (kotlin.math.abs(player.currentPosition - targetMs) > 350L) {
+            player.seekTo(targetMs)
+        }
+        if (autoPlay) {
+            player.play()
+            startedPreviewAudio = true
+        }
+        return true
+    }
+
+    fun pausePreviewAudio() {
+        if (startedPreviewAudio) {
+            runCatching { playerConnection?.player?.pause() }
+            startedPreviewAudio = false
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            previewJob?.cancel()
+            previewJob = null
+            if (startedPreviewAudio) {
+                runCatching { playerConnection?.player?.pause() }
+            }
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val bmp = pending
@@ -1521,7 +1584,8 @@ private fun EditorStep(vm: PosterViewModel) {
     fun stopPreview() {
         previewJob?.cancel()
         previewJob = null
-        livePhotoTimeSec = null
+        pausePreviewAudio()
+        previewTimeState.value = null
         isPreviewingLivePhoto = false
     }
 
@@ -1533,19 +1597,75 @@ private fun EditorStep(vm: PosterViewModel) {
         previewJob = scope.launch {
             isPreviewingLivePhoto = true
             try {
+                val loopDurSec = vm.videoDurationSec.coerceIn(3, 300).toFloat()
                 val initialOffsetSec = if (isVideoMode) {
-                    scrubPosSec.coerceIn(0f, vm.videoDurationSec.coerceIn(3, 300).toFloat() - 0.1f)
+                    val raw = scrubPosSec.coerceIn(0f, loopDurSec)
+                    if (raw >= loopDurSec - 0.15f) 0f else raw
                 } else 0f
-                livePhotoTimeSec = initialOffsetSec
+
+                val hasAudio = isVideoMode && ensurePreviewAudioAt(initialOffsetSec, autoPlay = true)
+                val targetSongId = activePreviewSong?.id
+                previewTimeState.value = initialOffsetSec
+                scrubPosSec = initialOffsetSec
+
                 val startNs = withFrameNanos { it }
+                var lastScrubUiNs = startNs
+                var lastLoopAnchorSec = initialOffsetSec
+                var lastLoopStartNs = startNs
+
                 if (isVideoMode) {
-                    val loopDurSec = vm.videoDurationSec.coerceIn(3, 300).toFloat()
                     while (true) {
                         val nowNs = withFrameNanos { it }
-                        val elapsedSec = ((nowNs - startNs).coerceAtLeast(0L).toDouble() / 1_000_000_000.0).toFloat()
-                        val cur = (initialOffsetSec + elapsedSec) % loopDurSec
-                        livePhotoTimeSec = cur
-                        scrubPosSec = cur
+                        val player = playerConnection?.player
+                        val syncedWithAudio = hasAudio &&
+                            player != null &&
+                            targetSongId != null &&
+                            player.currentMediaItem?.mediaId == targetSongId &&
+                            player.playbackState == Player.STATE_READY
+
+                        val isBufferingTarget = hasAudio &&
+                            player != null &&
+                            targetSongId != null &&
+                            player.currentMediaItem?.mediaId == targetSongId &&
+                            player.playbackState == Player.STATE_BUFFERING
+
+                        val cur: Float = if (syncedWithAudio && player != null) {
+                            val posMs = player.currentPosition
+                            if (posMs >= clipEndMs || player.playbackState == Player.STATE_ENDED) {
+                                player.seekTo(clipStartMs)
+                                player.play()
+                                lastLoopAnchorSec = 0f
+                                lastLoopStartNs = nowNs
+                                0f
+                            } else {
+                                val syncedSec = ((posMs - clipStartMs).coerceAtLeast(0L).toFloat() / 1000f)
+                                    .coerceIn(0f, loopDurSec)
+                                lastLoopAnchorSec = syncedSec
+                                lastLoopStartNs = nowNs
+                                syncedSec
+                            }
+                        } else if (isBufferingTarget) {
+                            lastLoopStartNs = nowNs
+                            lastLoopAnchorSec
+                        } else if (hasAudio && player != null && player.playbackState == Player.STATE_ENDED) {
+                            player.seekTo(clipStartMs)
+                            player.play()
+                            lastLoopAnchorSec = 0f
+                            lastLoopStartNs = nowNs
+                            0f
+                        } else {
+                            val elapsedSec = ((nowNs - lastLoopStartNs).coerceAtLeast(0L).toDouble() / 1_000_000_000.0).toFloat()
+                            (lastLoopAnchorSec + elapsedSec) % loopDurSec
+                        }
+
+                        // Write to previewTimeState only -> pure GPU layer update, ZERO EditorStep recomposition!
+                        previewTimeState.value = cur
+
+                        // Throttle slider/timestamp UI text updates to ~8 Hz
+                        if (nowNs - lastScrubUiNs >= 125_000_000L) {
+                            scrubPosSec = cur
+                            lastScrubUiNs = nowNs
+                        }
                     }
                 } else {
                     val durationNs = PosterLivePhotoSpec.DURATION_MS * 1_000_000L
@@ -1554,11 +1674,15 @@ private fun EditorStep(vm: PosterViewModel) {
                         val elapsedNs = (nowNs - startNs).coerceAtLeast(0L)
                         if (elapsedNs >= durationNs) break
                         val sec = (elapsedNs.toDouble() / 1_000_000_000.0).toFloat()
-                        livePhotoTimeSec = if (sec >= PosterLivePhotoSpec.SETTLED_STATIC_SEC) null else sec
-                        scrubPosSec = sec.coerceIn(0f, PosterLivePhotoSpec.DURATION_SEC)
+                        previewTimeState.value = if (sec >= PosterLivePhotoSpec.SETTLED_STATIC_SEC) null else sec
+                        if (nowNs - lastScrubUiNs >= 125_000_000L) {
+                            scrubPosSec = sec.coerceIn(0f, PosterLivePhotoSpec.DURATION_SEC)
+                            lastScrubUiNs = nowNs
+                        }
                     }
                 }
             } finally {
+                pausePreviewAudio()
                 isPreviewingLivePhoto = false
             }
         }
@@ -1572,6 +1696,12 @@ private fun EditorStep(vm: PosterViewModel) {
     LaunchedEffect(vm.outputFormat, vm.mode) {
         stopPreview()
         scrubPosSec = 0f
+    }
+
+    LaunchedEffect(vm.videoAudioSource) {
+        if (vm.videoAudioSource == VideoAudioSource.MUTE) {
+            pausePreviewAudio()
+        }
     }
 
     // Jika user memilih elemen untuk digeser/edit saat pratinjau Video sedang berjalan, jeda pratinjau agar mudah diatur
@@ -1943,9 +2073,10 @@ private fun EditorStep(vm: PosterViewModel) {
                 Box(contentAlignment = Alignment.Center) {
                     PosterEditorSurface(
                         vm = vm,
-                        captureLayer = layer,
+                        captureLayer = if (vm.mode == PosterMode.PHOTO3D) null else layer,
                         modifier = Modifier.width(posterW),
-                        livePhotoTimeSec = livePhotoTimeSec,
+                        previewTimeState = if (isAnimatedMode) previewTimeState else null,
+                        isPlayingPreview = isPreviewingLivePhoto,
                         animDurationSec = if (isVideoMode) vm.videoDurationSec.toFloat() else PosterLivePhotoSpec.DURATION_SEC,
                         loopContinuous = isVideoMode,
                         frameSeq = targetFrameSeq,
@@ -2089,7 +2220,7 @@ private fun EditorStep(vm: PosterViewModel) {
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(
-                                    Icons.Rounded.MusicNote,
+                                    if (vm.videoAudioSource == VideoAudioSource.SONG) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(13.dp),
@@ -2186,7 +2317,17 @@ private fun EditorStep(vm: PosterViewModel) {
                                     onValueChange = { pos ->
                                         if (isPreviewingLivePhoto) stopPreview()
                                         scrubPosSec = pos
-                                        livePhotoTimeSec = pos
+                                        previewTimeState.value = pos
+                                    },
+                                    onValueChangeFinished = {
+                                        if (isVideoMode && vm.videoAudioSource == VideoAudioSource.SONG) {
+                                            val targetMs = (clipStartMs + (scrubPosSec.coerceAtLeast(0f) * 1000f).toLong())
+                                                .coerceIn(clipStartMs, (clipEndMs - 200L).coerceAtLeast(clipStartMs))
+                                            val player = playerConnection?.player
+                                            if (player != null && activePreviewSong != null && player.currentMediaItem?.mediaId == activePreviewSong.id) {
+                                                player.seekTo(targetMs)
+                                            }
+                                        }
                                     },
                                     valueRange = 0f..totalTimelineSec,
                                     colors = SliderDefaults.colors(
