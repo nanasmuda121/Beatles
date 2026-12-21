@@ -1251,9 +1251,9 @@ class ListenTogetherManager @Inject constructor(
     /**
      * Connect to the Listen Together server
      */
-    fun connect() {
+    fun connect(customUrl: String? = null) {
         Timber.tag(TAG).d("Connecting to server")
-        client.connect()
+        client.connect(customUrl)
     }
 
     /**

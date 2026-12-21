@@ -411,6 +411,7 @@ class ListenTogetherClient @Inject constructor(
         .build()
 
     @Volatile var customServerUrl: String? = null
+    @Volatile private var activeConnectionUrl: String? = null
 
     private fun getServerUrl(): String {
         return customServerUrl ?: context.dataStore.get(ListenTogetherServerUrlKey, DEFAULT_SERVER_URL)
@@ -452,14 +453,26 @@ class ListenTogetherClient @Inject constructor(
         if (customUrl != null) {
             customServerUrl = customUrl
         }
-        if (_connectionState.value == ConnectionState.CONNECTED || 
-            _connectionState.value == ConnectionState.CONNECTING) {
-            log(LogLevel.WARNING, "Already connected or connecting")
-            return
+        val targetUrl = getServerUrl()
+        if (_connectionState.value == ConnectionState.CONNECTED ||
+            _connectionState.value == ConnectionState.CONNECTING
+        ) {
+            if (activeConnectionUrl == targetUrl) {
+                log(LogLevel.WARNING, "Already connected or connecting")
+                return
+            }
+            log(LogLevel.INFO, "Switching Listen Together server", "$activeConnectionUrl -> $targetUrl")
+            pingJob?.cancel()
+            pingJob = null
+            val previousSocket = webSocket
+            webSocket = null
+            activeConnectionUrl = null
+            previousSocket?.close(1000, "Switching server")
+            _connectionState.value = ConnectionState.DISCONNECTED
         }
 
         _connectionState.value = ConnectionState.CONNECTING
-        val targetUrl = getServerUrl()
+        activeConnectionUrl = targetUrl
         log(LogLevel.INFO, "Connecting to server", targetUrl)
 
         val request = Request.Builder()
@@ -468,6 +481,7 @@ class ListenTogetherClient @Inject constructor(
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (this@ListenTogetherClient.webSocket !== webSocket) return
                 log(LogLevel.INFO, "Connected to server")
                 _connectionState.value = ConnectionState.CONNECTED
                 reconnectAttempts = 0
@@ -484,26 +498,29 @@ class ListenTogetherClient @Inject constructor(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                // Handle text messages (JSON - DEPRECATED)
+                if (this@ListenTogetherClient.webSocket !== webSocket) return
                 handleMessage(text.toByteArray())
             }
             
             override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
-                // Handle binary messages (Protobuf)
+                if (this@ListenTogetherClient.webSocket !== webSocket) return
                 handleMessage(bytes.toByteArray())
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                if (this@ListenTogetherClient.webSocket !== webSocket) return
                 log(LogLevel.INFO, "Server closing connection", "Code: $code, Reason: $reason")
                 webSocket.close(1000, null)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (this@ListenTogetherClient.webSocket !== webSocket) return
                 log(LogLevel.INFO, "Connection closed", "Code: $code, Reason: $reason")
                 handleDisconnect()
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (this@ListenTogetherClient.webSocket !== webSocket) return
                 log(LogLevel.ERROR, "Connection failure", t.message)
                 handleConnectionFailure(t)
             }
@@ -536,6 +553,7 @@ class ListenTogetherClient @Inject constructor(
         pingJob = null
         webSocket?.close(1000, "User disconnected")
         webSocket = null
+        activeConnectionUrl = null
         _connectionState.value = ConnectionState.DISCONNECTED
         
         // Clear session and state on explicit disconnect

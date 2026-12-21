@@ -119,6 +119,25 @@ fun ListenTogetherSettings(
     val servers = remember { ListenTogetherServers.servers }
     var serverUrl by rememberPreference(ListenTogetherServerUrlKey, ListenTogetherServers.defaultServerUrl)
     var username by rememberPreference(ListenTogetherUsernameKey, "")
+    val cloudViewModel: com.nanzbeatles.nanas.cloud.BeatlesCloudViewModel = hiltViewModel()
+    val cloudSession by cloudViewModel.repo.sessionState.collectAsState()
+    val cloudUser = cloudSession.user
+    val cloudIdentity = remember(cloudUser?.displayName, cloudUser?.username) {
+        cloudUser?.let { u ->
+            val disp = u.displayName.trim()
+            val uname = u.username.trim()
+            when {
+                disp.isBlank() -> uname.take(32)
+                uname.isBlank() || disp.equals(uname, ignoreCase = true) -> disp.take(32)
+                else -> "$disp (@$uname)".take(32)
+            }
+        }?.takeIf { it.isNotBlank() }
+    }
+    LaunchedEffect(cloudIdentity) {
+        if (!cloudIdentity.isNullOrBlank() && username != cloudIdentity) {
+            username = cloudIdentity
+        }
+    }
     var autoApproval by rememberPreference(ListenTogetherAutoApprovalKey, false)
     var syncHostVolume by rememberPreference(ListenTogetherSyncVolumeKey, true)
     
@@ -279,17 +298,17 @@ fun ListenTogetherSettings(
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = {
-                        val finalUsername = joinUsername.trim()
-                        if (finalUsername.isNotBlank() && roomCodeInput.length == 8) {
+                        val finalUsername = (cloudIdentity ?: joinUsername).trim()
+                        if (finalUsername.isNotBlank() && roomCodeInput.trim().length >= 4) {
                             username = finalUsername
-                            viewModel.joinRoom(roomCodeInput, finalUsername)
+                            viewModel.joinRoom(roomCodeInput.trim().uppercase(), finalUsername)
                             showJoinRoomDialog = false
                             roomCodeInput = ""
                         } else {
                             Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
                         }
                     },
-                    enabled = joinUsername.trim().isNotBlank() && roomCodeInput.length == 8
+                    enabled = (cloudIdentity ?: joinUsername).trim().isNotBlank() && roomCodeInput.trim().length >= 4
                 ) {
                     Text(stringResource(R.string.join))
                 }

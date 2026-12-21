@@ -76,7 +76,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import coil3.compose.AsyncImage
+import com.nanzbeatles.nanas.cloud.BeatlesCloudViewModel
+import com.nanzbeatles.nanas.cloud.CloudUser
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -135,8 +140,22 @@ fun ListenTogetherScreen(
     var savedUsername by rememberPreference(ListenTogetherUsernameKey, "")
     var serverUrl by rememberPreference(ListenTogetherServerUrlKey, ListenTogetherServers.defaultServerUrl)
     val isOnlineMode = remember(serverUrl) { ListenTogetherServers.isOnlineUrl(serverUrl) }
+    val cloudViewModel: BeatlesCloudViewModel = hiltViewModel()
+    val cloudSession by cloudViewModel.repo.sessionState.collectAsState()
+    val cloudUser = cloudSession.user
+    val cloudRoomIdentity = remember(cloudUser?.displayName, cloudUser?.username) {
+        cloudUser?.let { u ->
+            val disp = u.displayName.trim()
+            val uname = u.username.trim()
+            when {
+                disp.isBlank() -> uname.take(32)
+                uname.isBlank() || disp.equals(uname, ignoreCase = true) -> disp.take(32)
+                else -> "$disp (@$uname)".take(32)
+            }
+        }?.takeIf { it.isNotBlank() }
+    }
     var roomCodeInput by rememberSaveable { mutableStateOf("") }
-    var usernameInput by rememberSaveable { mutableStateOf(savedUsername) }
+    var usernameInput by rememberSaveable { mutableStateOf(cloudRoomIdentity ?: savedUsername) }
 
     var isCreatingRoom by rememberSaveable { mutableStateOf(false) }
     var isJoiningRoom by rememberSaveable { mutableStateOf(false) }
@@ -149,8 +168,13 @@ fun ListenTogetherScreen(
     val invalidRoomCodeText = stringResource(R.string.invalid_room_code)
     val joinRequestDeniedText = stringResource(R.string.join_request_denied)
 
-    LaunchedEffect(savedUsername) {
-        if (usernameInput.isBlank() && savedUsername.isNotBlank()) {
+    LaunchedEffect(cloudRoomIdentity, savedUsername) {
+        if (!cloudRoomIdentity.isNullOrBlank()) {
+            usernameInput = cloudRoomIdentity
+            if (savedUsername != cloudRoomIdentity) {
+                savedUsername = cloudRoomIdentity
+            }
+        } else if (usernameInput.isBlank() && savedUsername.isNotBlank()) {
             usernameInput = savedUsername
         }
     }
@@ -293,6 +317,7 @@ fun ListenTogetherScreen(
                             .background(onlineBg)
                             .clickable {
                                 serverUrl = ListenTogetherServers.onlineServerUrl
+                                listenTogetherManager.connect(ListenTogetherServers.onlineServerUrl)
                             }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
@@ -311,6 +336,7 @@ fun ListenTogetherScreen(
                             .background(lanBg)
                             .clickable {
                                 serverUrl = ListenTogetherServers.LAN_SERVER_URL
+                                listenTogetherManager.disconnect()
                             }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
@@ -332,7 +358,12 @@ fun ListenTogetherScreen(
                 connectionState = connectionState,
                 isInRoom = isInRoom,
                 isOnlineMode = isOnlineMode,
-                onConnect = { listenTogetherManager.connect() },
+                onConnect = {
+                    listenTogetherManager.connect(
+                        if (isOnlineMode) ListenTogetherServers.onlineServerUrl
+                        else ListenTogetherServers.LAN_SERVER_URL
+                    )
+                },
                 onDisconnect = { listenTogetherManager.disconnect() },
                 onReconnect = { listenTogetherManager.forceReconnect() }
             )
@@ -343,8 +374,8 @@ fun ListenTogetherScreen(
                 DiscoveredRoomsCard(
                     rooms = discoveredLanRooms,
                     onJoinRoom = { room ->
-                        val username = usernameInput.takeIf { it.isNotBlank() } ?: savedUsername
-                        val finalUsername = username.trim().ifBlank { "Guest" }
+                        val finalUsername = (cloudRoomIdentity ?: usernameInput.takeIf { it.isNotBlank() } ?: savedUsername)
+                            .trim().ifBlank { "Guest" }
                         savedUsername = finalUsername
                         Toast.makeText(
                             context,
@@ -367,6 +398,7 @@ fun ListenTogetherScreen(
                     RoomStatusCard(
                         roomCode = room.roomCode,
                         isHost = isHost,
+                        isOnlineMode = isOnlineMode,
                         context = context
                     )
                 }
@@ -379,6 +411,7 @@ fun ListenTogetherScreen(
                         users = connectedUsers,
                         isHost = isHost,
                         currentUserId = currentUserIdValue,
+                        currentCloudUser = cloudUser,
                         onUserClick = { clickedUserId, username ->
                             if (isHost && clickedUserId != currentUserIdValue) {
                                 selectedUserForMenu = clickedUserId
@@ -495,12 +528,14 @@ fun ListenTogetherScreen(
                     roomCodeInput = roomCodeInput,
                     onRoomCodeChange = { roomCodeInput = it },
                     savedUsername = savedUsername,
+                    cloudUser = cloudUser,
+                    isOnlineMode = isOnlineMode,
+                    onOpenCloudAccount = { navController.navigate("cloud_account") },
                     isJoiningRoom = isJoiningRoom,
                     joinErrorMessage = joinErrorMessage,
                     waitingForApprovalText = waitingForApprovalText,
                     onCreateRoom = {
-                        val username = usernameInput.takeIf { it.isNotBlank() } ?: savedUsername
-                        val finalUsername = username.trim()
+                        val finalUsername = (cloudRoomIdentity ?: usernameInput.takeIf { it.isNotBlank() } ?: savedUsername).trim()
                         if (finalUsername.isNotBlank()) {
                             savedUsername = finalUsername
                             Toast.makeText(context, R.string.creating_room, Toast.LENGTH_SHORT).show()
@@ -513,8 +548,7 @@ fun ListenTogetherScreen(
                         }
                     },
                     onJoinRoom = {
-                        val username = usernameInput.takeIf { it.isNotBlank() } ?: savedUsername
-                        val finalUsername = username.trim()
+                        val finalUsername = (cloudRoomIdentity ?: usernameInput.takeIf { it.isNotBlank() } ?: savedUsername).trim()
                         if (finalUsername.isNotBlank()) {
                             savedUsername = finalUsername
                             Toast.makeText(
@@ -697,10 +731,17 @@ private fun ConnectionStatusCard(
 
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                    "Your IP: $localIp (Port: ${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})",
-                    "IP Anda: $localIp (Port: ${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})"
-                ),
+                text = if (isOnlineMode) {
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Global online room • Works across Wi-Fi & mobile data",
+                        "Ruang online global • Bisa beda Wi-Fi atau paket data"
+                    )
+                } else {
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Your IP: $localIp (Port: ${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})",
+                        "IP Anda: $localIp (Port: ${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})"
+                    )
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center
@@ -773,6 +814,7 @@ private fun ConnectionStatusCard(
 private fun RoomStatusCard(
     roomCode: String,
     isHost: Boolean,
+    isOnlineMode: Boolean,
     context: Context
 ) {
     Card(
@@ -789,7 +831,11 @@ private fun RoomStatusCard(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = stringResource(R.string.room_code),
+                text = if (isOnlineMode) {
+                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized("ONLINE ROOM CODE", "KODE RUANG ONLINE")
+                } else {
+                    stringResource(R.string.room_code)
+                },
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -818,18 +864,32 @@ private fun RoomStatusCard(
                 val localIp = remember { com.nanzbeatles.nanas.listentogether.LanRoomDiscovery.getLocalIpAddress() }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Host LAN: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT}",
+                    text = if (isOnlineMode) {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Online Global • Friends can join from anywhere",
+                            "Online Global • Teman bisa gabung dari mana saja"
+                        )
+                    } else {
+                        "Host LAN: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT}"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                val inviteLink = remember(roomCode, localIp) {
-                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                        "Beatles LAN - Room Code: $roomCode (Host: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})",
-                        "Beatles LAN - Kode Ruang: $roomCode (Host: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})"
-                    )
+                val inviteLink = remember(roomCode, localIp, isOnlineMode) {
+                    if (isOnlineMode) {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Beatles Music Online Listen Together — Room Code: $roomCode",
+                            "Dengarkan Bersama Online di Beatles Music — Kode Ruang: $roomCode"
+                        )
+                    } else {
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Beatles LAN - Room Code: $roomCode (Host: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})",
+                            "Beatles LAN - Kode Ruang: $roomCode (Host: $localIp:${com.nanzbeatles.nanas.listentogether.LanListenTogetherServer.DEFAULT_PORT})"
+                        )
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -890,6 +950,7 @@ private fun ConnectedUsersSection(
     users: List<UserInfo>,
     isHost: Boolean,
     currentUserId: String,
+    currentCloudUser: CloudUser? = null,
     onUserClick: (String, String) -> Unit
 ) {
     Card(
@@ -920,6 +981,7 @@ private fun ConnectedUsersSection(
                     UserAvatar(
                         user = user,
                         isCurrentUser = user.userId == currentUserId,
+                        avatarUrl = if (user.userId == currentUserId) currentCloudUser?.avatarUrl else null,
                         isClickable = isHost && user.userId != currentUserId,
                         onClick = { onUserClick(user.userId, user.username) }
                     )
@@ -933,13 +995,14 @@ private fun ConnectedUsersSection(
 private fun UserAvatar(
     user: UserInfo,
     isCurrentUser: Boolean,
+    avatarUrl: String? = null,
     isClickable: Boolean,
     onClick: () -> Unit
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(72.dp)
+            .width(92.dp)
             .clickable(enabled = isClickable, onClick = onClick)
     ) {
         Box(
@@ -958,16 +1021,27 @@ private fun UserAvatar(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    Text(
-                        text = user.username.take(1).uppercase(),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = when {
-                            user.isHost -> MaterialTheme.colorScheme.onPrimary
-                            isCurrentUser -> MaterialTheme.colorScheme.onSecondary
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
+                    if (!avatarUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = avatarUrl,
+                            contentDescription = user.username,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape),
+                        )
+                    } else {
+                        Text(
+                            text = user.username.take(1).uppercase(),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                user.isHost -> MaterialTheme.colorScheme.onPrimary
+                                isCurrentUser -> MaterialTheme.colorScheme.onSecondary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                 }
             }
 
@@ -1004,7 +1078,7 @@ private fun UserAvatar(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (isCurrentUser) FontWeight.Bold else FontWeight.Medium,
             color = if (user.isHost) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
@@ -1185,6 +1259,9 @@ private fun JoinCreateRoomSection(
     roomCodeInput: String,
     onRoomCodeChange: (String) -> Unit,
     savedUsername: String,
+    cloudUser: CloudUser?,
+    isOnlineMode: Boolean,
+    onOpenCloudAccount: () -> Unit,
     isJoiningRoom: Boolean,
     joinErrorMessage: String?,
     waitingForApprovalText: String,
@@ -1207,45 +1284,147 @@ private fun JoinCreateRoomSection(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Username input
-            OutlinedTextField(
-                value = usernameInput,
-                onValueChange = onUsernameChange,
-                label = { Text(stringResource(R.string.username)) },
-                placeholder = { Text(stringResource(R.string.enter_username)) },
-                leadingIcon = {
-                    Icon(
-                        painterResource(R.drawable.person),
-                        null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                },
-                trailingIcon = {
-                    if (usernameInput.isNotBlank()) {
-                        IconButton(onClick = { onUsernameChange("") }) {
-                            Icon(painterResource(R.drawable.close), null)
+            // Identity synced from Beatles Cloud if logged in, otherwise manual username input
+            if (cloudUser != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (cloudUser.avatarUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = cloudUser.avatarUrl,
+                                    contentDescription = cloudUser.displayName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                )
+                            } else {
+                                Text(
+                                    text = cloudUser.displayName.ifBlank { cloudUser.username }.take(1).uppercase(),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = cloudUser.displayName.ifBlank { cloudUser.username },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "@${cloudUser.username} • ${cloudUser.uidLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        ) {
+                            Text(
+                                text = "Cloud",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
                         }
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { if (it.isFocused) onFieldFocused() }
-            )
+                }
+            } else {
+                OutlinedTextField(
+                    value = usernameInput,
+                    onValueChange = onUsernameChange,
+                    label = { Text(stringResource(R.string.username)) },
+                    placeholder = { Text(stringResource(R.string.enter_username)) },
+                    leadingIcon = {
+                        Icon(
+                            painterResource(R.drawable.person),
+                            null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    trailingIcon = {
+                        if (usernameInput.isNotBlank()) {
+                            IconButton(onClick = { onUsernameChange("") }) {
+                                Icon(painterResource(R.drawable.close), null)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) onFieldFocused() }
+                )
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Sign in to Beatles Cloud to sync your name & avatar automatically",
+                        "Masuk akun Beatles Cloud agar nama & username sinkron otomatis"
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenCloudAccount() }
+                        .padding(horizontal = 4.dp),
+                )
+            }
 
-            // Room code / host IP input
+            // Room code input (Online 6-char room code vs LAN host IP/code)
             OutlinedTextField(
                 value = roomCodeInput,
-                onValueChange = { if (it.length <= 28) onRoomCodeChange(it) },
-                label = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Room Code / Host IP", "Kode Ruang / IP Host")) },
-                placeholder = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Code or Host IP (e.g., 192.168.1.15)", "Kode atau IP Host (cth: 192.168.1.15)")) },
+                onValueChange = { input ->
+                    val cleaned = if (isOnlineMode) {
+                        input.uppercase().filter { it.isLetterOrDigit() }.take(8)
+                    } else {
+                        input.take(28)
+                    }
+                    onRoomCodeChange(cleaned)
+                },
+                label = {
+                    Text(
+                        if (isOnlineMode) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Online Room Code", "Kode Ruang Online")
+                        } else {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Room Code / Host IP", "Kode Ruang / IP Host")
+                        }
+                    )
+                },
+                placeholder = {
+                    Text(
+                        if (isOnlineMode) {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Enter 6-character code (e.g., ABC123)", "Masukkan kode 6 huruf (cth: ABC123)")
+                        } else {
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Code or Host IP (e.g., 192.168.1.15)", "Kode atau IP Host (cth: 192.168.1.15)")
+                        }
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         painterResource(R.drawable.group),
