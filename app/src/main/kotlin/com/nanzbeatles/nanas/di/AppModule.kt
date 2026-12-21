@@ -141,7 +141,9 @@ object AppModule {
     fun provideListenTogetherManager(
         @ApplicationContext context: Context,
         client: ListenTogetherClient,
-    ): ListenTogetherManager = ListenTogetherManager(client, context)
+        eqProfileRepository: com.nanzbeatles.nanas.eq.data.EQProfileRepository,
+        equalizerService: com.nanzbeatles.nanas.eq.EqualizerService,
+    ): ListenTogetherManager = ListenTogetherManager(client, eqProfileRepository, equalizerService, context)
 
     @Singleton
     @Provides

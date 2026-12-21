@@ -919,7 +919,6 @@ class ListenTogetherManager @Inject constructor(
         if (audioStyleObserverJob?.isActive != true) {
             audioStyleObserverJob = scope.launch {
                 playerConnection?.audioStyleMode
-                    ?.distinctUntilChanged()
                     ?.collectLatest { mode ->
                         if (!isHost || !isInRoom || isApplyingRemoteEffects) return@collectLatest
                         val styleName = mode.name
