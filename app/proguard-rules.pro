@@ -82,6 +82,7 @@
 
 # Keep JNI native bindings (must never be repackaged or renamed)
 -keep class com.nanzbeatles.nanas.recognition.VibraSignature { *; }
+-keep class com.nanzbeatles.nanas.utils.ApiConfig { *; }
 
 # Keep runtime Class.forName reflection targets
 -keep class com.nanzbeatles.nanas.TvMainActivity { *; }

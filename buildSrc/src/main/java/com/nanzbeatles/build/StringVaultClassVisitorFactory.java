@@ -73,7 +73,8 @@ public abstract class StringVaultClassVisitorFactory
     @Override
     public boolean isInstrumentable(ClassData classData) {
         String name = classData.getClassName();
-        if (name.equals("com.nanzbeatles.nanas.utils.StrVault")) {
+        if (name.equals("com.nanzbeatles.nanas.utils.StrVault")
+                || name.equals("com.nanzbeatles.nanas.utils.ApiConfig")) {
             return false;
         }
         if (name.endsWith(".BuildConfig") || name.endsWith(".R") || name.contains(".R$")) {
