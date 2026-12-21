@@ -34,6 +34,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -979,6 +981,12 @@ private fun PlayerContentSettingsContent(
                 title = { Text(stringResource(R.string.content)) },
                 description = { Text(stringResource(R.string.settings_content_desc)) },
                 onClick = { navController.navigate("settings/content") }
+            ),
+            Material3SettingsItem(
+                icon = androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Rounded.AutoAwesome),
+                title = { Text("Pintasan Ai (BeatlesAi)") },
+                description = { Text("Asisten offline untuk tanya fitur, playlist, volume & bass") },
+                onClick = { navController.navigate("beatles_ai") }
             ),
             Material3SettingsItem(
                 icon = painterResource(R.drawable.translate),

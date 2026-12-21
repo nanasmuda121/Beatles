@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -1425,6 +1426,21 @@ class MainActivity : ComponentActivity() {
                                                     expanded = showHomeOverflowMenu,
                                                     onDismissRequest = { showHomeOverflowMenu = false }
                                                 ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Pintasan Ai (BeatlesAi)") },
+                                                        leadingIcon = {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.AutoAwesome,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.tertiary
+                                                            )
+                                                        },
+                                                        onClick = {
+                                                            showHomeOverflowMenu = false
+                                                            navController.navigate("beatles_ai")
+                                                        }
+                                                    )
+                                                    HorizontalDivider()
                                                     DropdownMenuItem(
                                                         text = { Text("Chat Publik Beatles") },
                                                         leadingIcon = {

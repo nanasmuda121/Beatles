@@ -30,6 +30,7 @@ import com.nanzbeatles.nanas.ui.screens.artist.ArtistAlbumsScreen
 import com.nanzbeatles.nanas.ui.screens.artist.ArtistItemsScreen
 import com.nanzbeatles.nanas.ui.screens.artist.ArtistScreen
 import com.nanzbeatles.nanas.ui.screens.artist.ArtistSongsScreen
+import com.nanzbeatles.nanas.ai.BeatlesAiScreen
 import com.nanzbeatles.nanas.ui.screens.community.CloudAccountScreen
 import com.nanzbeatles.nanas.ui.screens.community.CloudGlobalChatScreen
 import com.nanzbeatles.nanas.ui.screens.community.CloudLeaderboardScreen
@@ -138,6 +139,10 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable("listen_together") {
         ListenTogetherScreen(navController)
+    }
+
+    composable("beatles_ai") {
+        BeatlesAiScreen(navController)
     }
 
     composable("cloud_account") {
