@@ -1031,8 +1031,11 @@ private fun PlayerDetailsAndControlsSheet(
                     icon = Icons.Rounded.VideoSettings,
                     title = AppLocaleManager.localized("Video Quality", "Kualitas Video"),
                 ) {
+                    val uniqueStreams = remember(model.streams) {
+                        model.streams.distinctBy { "${it.id}_${it.quality}" }
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(model.streams, key = { "${it.id}_${it.quality}" }) { s ->
+                        items(uniqueStreams, key = { "${it.id}_${it.quality}" }) { s ->
                             val active = s.url == model.selectedStream?.url
                             val label = if (s.sizeFormatted.isNotBlank()) "${s.quality} (${s.sizeFormatted})" else s.quality
                             ChoicePill(
@@ -1051,6 +1054,9 @@ private fun PlayerDetailsAndControlsSheet(
                 icon = Icons.Rounded.Subtitles,
                 title = AppLocaleManager.localized("Subtitles", "Subtitle"),
             ) {
+                val uniqueSubs = remember(model.subtitles) {
+                    model.subtitles.distinctBy { "${it.id}_${it.languageCode}" }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item(key = "sub_off") {
                         ChoicePill(
@@ -1059,7 +1065,7 @@ private fun PlayerDetailsAndControlsSheet(
                             onClick = { actions.onSelectSubtitle(null) },
                         )
                     }
-                    items(model.subtitles, key = { "${it.id}_${it.languageCode}" }) { sub ->
+                    items(uniqueSubs, key = { "${it.id}_${it.languageCode}" }) { sub ->
                         val active = model.selectedSubtitle?.srtUrl == sub.srtUrl
                         ChoicePill(
                             label = sub.languageName,

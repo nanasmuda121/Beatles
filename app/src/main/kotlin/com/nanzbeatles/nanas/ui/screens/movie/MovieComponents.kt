@@ -459,15 +459,18 @@ fun ContinueWatchingRail(
             .padding(top = 18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val uniqueItems = remember(items) {
+            items.distinctBy { "${it.detailPath}_${it.season}_${it.episode}" }
+        }
         MovieSectionHeader(
             title = AppLocaleManager.localized("Continue Watching", "Lanjutkan Menonton"),
-            countText = "${items.size}",
+            countText = "${uniqueItems.size}",
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(items, key = { "${it.detailPath}_${it.season}_${it.episode}" }) { item ->
+            items(uniqueItems, key = { "${it.detailPath}_${it.season}_${it.episode}" }) { item ->
                 ContinueWatchingCard(
                     item = item,
                     onClick = { onResumeClick(item) },
@@ -628,15 +631,18 @@ fun MovieCategorySection(
             .padding(top = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val uniqueMovies = remember(category.items) {
+            category.items.distinctBy { "${it.detailPath}_${it.subjectId}" }
+        }
         MovieSectionHeader(
             title = category.title,
-            countText = "${category.items.size}",
+            countText = "${uniqueMovies.size}",
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
-            items(category.items, key = { "${category.title}_${it.detailPath}_${it.subjectId}" }) { movie ->
+            items(uniqueMovies, key = { "${category.title}_${it.detailPath}_${it.subjectId}" }) { movie ->
                 MoviePosterCard(
                     item = movie,
                     inWatchlist = movie.detailPath in watchlistPaths,

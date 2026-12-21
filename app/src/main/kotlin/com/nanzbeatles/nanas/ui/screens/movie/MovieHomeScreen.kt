@@ -304,7 +304,8 @@ fun MovieHomeScreen(
                         }
                     }
 
-                    items(filteredCategories, key = { it.title }) { category ->
+                    val indexedCategories = filteredCategories.mapIndexed { idx, cat -> idx to cat }
+                    items(indexedCategories, key = { "${it.first}_${it.second.title}" }) { (_, category) ->
                         MovieCategorySection(
                             category = category,
                             watchlistPaths = watchlistPaths,

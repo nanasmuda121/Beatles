@@ -180,6 +180,9 @@ fun MovieSearchScreen(
             }
 
             else -> {
+                val uniqueItems = remember(itemsToDisplay) {
+                    itemsToDisplay.distinctBy { "${it.subjectId}_${it.detailPath}" }
+                }
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 108.dp),
                     modifier = Modifier
@@ -194,7 +197,7 @@ fun MovieSearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    if (itemsToDisplay.isNotEmpty()) {
+                    if (uniqueItems.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "grid_heading") {
                             MovieSectionHeader(
                                 title = if (uiState.isShowingSuggestions) {
@@ -202,14 +205,14 @@ fun MovieSearchScreen(
                                 } else {
                                     AppLocaleManager.localized("Search Results", "Hasil Pencarian")
                                 },
-                                countText = "${itemsToDisplay.size}",
+                                countText = "${uniqueItems.size}",
                                 modifier = Modifier.padding(bottom = 4.dp),
                             )
                         }
                     }
 
                     items(
-                        items = itemsToDisplay,
+                        items = uniqueItems,
                         key = { "${it.subjectId}_${it.detailPath}" },
                     ) { item ->
                         MoviePosterCard(
