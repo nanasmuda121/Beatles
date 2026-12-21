@@ -26,6 +26,7 @@ object MessageTypes {
     const val TRANSFER_HOST = "transfer_host"
     const val PING = "ping"
     const val CHAT = "chat"
+    const val CHAT_HISTORY = "chat_history"
     const val REQUEST_SYNC = "request_sync"
     const val RECONNECT = "reconnect"
     const val SUGGEST_TRACK = "suggest_track"
@@ -119,20 +120,27 @@ data class RoomState(
     val position: Long, // milliseconds
     @SerialName("last_update") val lastUpdate: Long, // unix timestamp ms
     val volume: Float = 1f,
-    val queue: List<TrackInfo> = emptyList()
+    val queue: List<TrackInfo> = emptyList(),
+    @SerialName("room_name") val roomName: String = "",
+    @SerialName("max_users") val maxUsers: Int = 5,
+    @SerialName("has_password") val hasPassword: Boolean = false
 )
 
 // Request payloads
 
 @Serializable
 data class CreateRoomPayload(
-    val username: String
+    val username: String,
+    @SerialName("room_name") val roomName: String? = null,
+    @SerialName("max_users") val maxUsers: Int = 5,
+    val password: String? = null
 )
 
 @Serializable
 data class JoinRoomPayload(
     @SerialName("room_code") val roomCode: String,
-    val username: String
+    val username: String,
+    val password: String? = null
 )
 
 @Serializable
@@ -224,7 +232,10 @@ data class SuggestionRejectedPayload(
 data class RoomCreatedPayload(
     @SerialName("room_code") val roomCode: String,
     @SerialName("user_id") val userId: String,
-    @SerialName("session_token") val sessionToken: String
+    @SerialName("session_token") val sessionToken: String,
+    @SerialName("room_name") val roomName: String = "",
+    @SerialName("max_users") val maxUsers: Int = 5,
+    @SerialName("has_password") val hasPassword: Boolean = false
 )
 
 @Serializable
@@ -281,6 +292,24 @@ data class ChatMessagePayload(
     val username: String,
     val message: String,
     val timestamp: Long
+)
+
+@Serializable
+data class ChatHistoryPayload(
+    val messages: List<ChatMessagePayload> = emptyList()
+)
+
+@Serializable
+data class PublicRoomSummary(
+    val roomCode: String,
+    val roomName: String,
+    val hostName: String,
+    val userCount: Int,
+    val maxUsers: Int = 5,
+    val hasPassword: Boolean = false,
+    val currentTrackTitle: String = "",
+    val currentTrackArtist: String = "",
+    val createdAt: Long = 0L
 )
 
 @Serializable

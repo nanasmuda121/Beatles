@@ -98,8 +98,17 @@ enum class LogLevel {
  * Pending action to execute when connected
  */
 sealed class PendingAction {
-    data class CreateRoom(val username: String) : PendingAction()
-    data class JoinRoom(val roomCode: String, val username: String) : PendingAction()
+    data class CreateRoom(
+        val username: String,
+        val roomName: String? = null,
+        val maxUsers: Int = 5,
+        val password: String? = null,
+    ) : PendingAction()
+    data class JoinRoom(
+        val roomCode: String,
+        val username: String,
+        val password: String? = null,
+    ) : PendingAction()
 }
 
 /**
@@ -133,6 +142,7 @@ sealed class ListenTogetherEvent {
 
     // Error events
     data class ServerError(val code: String, val message: String) : ListenTogetherEvent()
+    data class ChatReceived(val message: ChatMessagePayload) : ListenTogetherEvent()
 }
 
 /**
@@ -204,6 +214,20 @@ class ListenTogetherClient @Inject constructor(
 
     private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
     val logs: StateFlow<List<LogEntry>> = _logs.asStateFlow()
+
+    // Ephemeral room chat messages (cleared automatically when room ends / leaves)
+    private val _chatMessages = MutableStateFlow<List<ChatMessagePayload>>(emptyList())
+    val chatMessages: StateFlow<List<ChatMessagePayload>> = _chatMessages.asStateFlow()
+
+    // Online server status (controlled from admin panel) & active global rooms list
+    private val _serverEnabled = MutableStateFlow<Boolean?>(null)
+    val serverEnabled: StateFlow<Boolean?> = _serverEnabled.asStateFlow()
+
+    private val _publicRooms = MutableStateFlow<List<PublicRoomSummary>>(emptyList())
+    val publicRooms: StateFlow<List<PublicRoomSummary>> = _publicRooms.asStateFlow()
+
+    private val _roomsLoading = MutableStateFlow(false)
+    val roomsLoading: StateFlow<Boolean> = _roomsLoading.asStateFlow()
 
     // Event flow
     private val _events = MutableSharedFlow<ListenTogetherEvent>()
@@ -534,11 +558,26 @@ class ListenTogetherClient @Inject constructor(
         when (action) {
             is PendingAction.CreateRoom -> {
                 log(LogLevel.INFO, "Executing pending create room", action.username)
-                sendMessage(MessageTypes.CREATE_ROOM, CreateRoomPayload(action.username))
+                sendMessage(
+                    MessageTypes.CREATE_ROOM,
+                    CreateRoomPayload(
+                        username = action.username,
+                        roomName = action.roomName,
+                        maxUsers = action.maxUsers.coerceIn(1, 5),
+                        password = action.password?.trim()?.takeIf { it.isNotEmpty() },
+                    ),
+                )
             }
             is PendingAction.JoinRoom -> {
                 log(LogLevel.INFO, "Executing pending join room", "${action.roomCode} as ${action.username}")
-                sendMessage(MessageTypes.JOIN_ROOM, JoinRoomPayload(action.roomCode.uppercase(), action.username))
+                sendMessage(
+                    MessageTypes.JOIN_ROOM,
+                    JoinRoomPayload(
+                        roomCode = action.roomCode.uppercase(),
+                        username = action.username,
+                        password = action.password?.trim()?.takeIf { it.isNotEmpty() },
+                    ),
+                )
             }
         }
     }
@@ -804,8 +843,12 @@ class ListenTogetherClient @Inject constructor(
                         isPlaying = false,
                         position = 0,
                         lastUpdate = System.currentTimeMillis(),
-                        volume = 1f
+                        volume = 1f,
+                        roomName = payload.roomName.ifBlank { "Ruang ${payload.roomCode}" },
+                        maxUsers = payload.maxUsers.coerceIn(1, 5),
+                        hasPassword = payload.hasPassword,
                     )
+                    _chatMessages.value = emptyList()
                     
                     // Save session to persistent storage
                     savePersistedSession()
@@ -865,6 +908,7 @@ class ListenTogetherClient @Inject constructor(
                     sessionStartTime = System.currentTimeMillis()
                     
                     _roomState.value = payload.state
+                    _chatMessages.value = emptyList()
                     
                     // Save session to persistent storage
                     savePersistedSession()
@@ -1058,12 +1102,46 @@ class ListenTogetherClient @Inject constructor(
                     // For guests, optionally notify via events
                 }
                 
+                MessageTypes.CHAT -> {
+                    val payload = codec.decodePayload(msgType, payloadBytes, codec.format) as? ChatMessagePayload ?: return
+                    _chatMessages.value = (_chatMessages.value + payload).takeLast(30)
+                    scope.launch { _events.emit(ListenTogetherEvent.ChatReceived(payload)) }
+                }
+
+                MessageTypes.CHAT_HISTORY -> {
+                    val payload = codec.decodePayload(msgType, payloadBytes, codec.format) as? ChatHistoryPayload ?: return
+                    _chatMessages.value = payload.messages.takeLast(30)
+                }
+
                 MessageTypes.ERROR -> {
                     val payload = codec.decodePayload(msgType, payloadBytes, codec.format) as? ErrorPayload ?: return
                     log(LogLevel.ERROR, "Server error", "${payload.code}: ${payload.message}")
                     
                     // Handle specific error cases
                     when (payload.code) {
+                        "MIDNIGHT_RESET", "SERVER_DISABLED", "ROOM_CLOSED", "ROOM_RESET" -> {
+                            clearPersistedSession()
+                            sessionToken = null
+                            storedRoomCode = null
+                            _roomState.value = null
+                            _role.value = RoomRole.NONE
+                            _userId.value = null
+                            _pendingJoinRequests.value = emptyList()
+                            _bufferingUsers.value = emptyList()
+                            _chatMessages.value = emptyList()
+                            if (payload.code == "SERVER_DISABLED") {
+                                _serverEnabled.value = false
+                                _publicRooms.value = emptyList()
+                            }
+                            scope.launch(Dispatchers.Main) {
+                                Toast.makeText(context, payload.message, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        "SLOWMODE", "LINK_FORBIDDEN", "ROOM_NOT_FOUND", "HOST_OFFLINE", "SERVER_BUSY" -> {
+                            scope.launch(Dispatchers.Main) {
+                                Toast.makeText(context, payload.message, Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         "session_not_found" -> {
                             // Session expired on server, try to rejoin the room
                             if (storedRoomCode != null && storedUsername != null && !wasHost) {
@@ -1176,28 +1254,43 @@ class ListenTogetherClient @Inject constructor(
      * Create a new listening room.
      * If not connected, will queue the action and connect first.
      */
-    fun createRoom(username: String, customUrl: String? = null) {
+    fun createRoom(
+        username: String,
+        customUrl: String? = null,
+        roomName: String? = null,
+        maxUsers: Int = 5,
+        password: String? = null,
+    ) {
         if (customUrl != null) {
             customServerUrl = customUrl
         }
+        val cleanName = roomName?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
+        val clampedMax = maxUsers.coerceIn(1, 5)
+        val cleanPassword = password?.trim()?.take(32)?.takeIf { it.isNotEmpty() }
+
         // Clear any existing session to ensure we create a new room instead of reconnecting
         clearPersistedSession()
         sessionToken = null
         storedRoomCode = null
         wasHost = false
+        _chatMessages.value = emptyList()
         
         storedUsername = username
         
-        if (_connectionState.value == ConnectionState.CONNECTED) {
-            sendMessage(MessageTypes.CREATE_ROOM, CreateRoomPayload(username))
+        if (_connectionState.value == ConnectionState.CONNECTED && activeConnectionUrl == getServerUrl()) {
+            sendMessage(
+                MessageTypes.CREATE_ROOM,
+                CreateRoomPayload(
+                    username = username,
+                    roomName = cleanName,
+                    maxUsers = clampedMax,
+                    password = cleanPassword,
+                ),
+            )
         } else {
             log(LogLevel.INFO, "Not connected, queueing create room action")
-            pendingAction = PendingAction.CreateRoom(username)
-            if (_connectionState.value == ConnectionState.DISCONNECTED || 
-                _connectionState.value == ConnectionState.ERROR) {
-                connect(customUrl)
-            }
-            // If CONNECTING or RECONNECTING, the action will be executed when connected
+            pendingAction = PendingAction.CreateRoom(username, cleanName, clampedMax, cleanPassword)
+            connect(customUrl)
         }
     }
 
@@ -1205,28 +1298,102 @@ class ListenTogetherClient @Inject constructor(
      * Join an existing room.
      * If not connected, will queue the action and connect first.
      */
-    fun joinRoom(roomCode: String, username: String, customUrl: String? = null) {
+    fun joinRoom(
+        roomCode: String,
+        username: String,
+        customUrl: String? = null,
+        password: String? = null,
+    ) {
         if (customUrl != null) {
             customServerUrl = customUrl
         }
+        val cleanPassword = password?.trim()?.take(32)?.takeIf { it.isNotEmpty() }
+
         // Clear any existing session to ensure we join the new room instead of reconnecting
         clearPersistedSession()
         sessionToken = null
         storedRoomCode = null
         wasHost = false
+        _chatMessages.value = emptyList()
 
         storedUsername = username
         
-        if (_connectionState.value == ConnectionState.CONNECTED) {
-            sendMessage(MessageTypes.JOIN_ROOM, JoinRoomPayload(roomCode.uppercase(), username))
+        if (_connectionState.value == ConnectionState.CONNECTED && activeConnectionUrl == getServerUrl()) {
+            sendMessage(
+                MessageTypes.JOIN_ROOM,
+                JoinRoomPayload(
+                    roomCode = roomCode.uppercase(),
+                    username = username,
+                    password = cleanPassword,
+                ),
+            )
         } else {
             log(LogLevel.INFO, "Not connected, queueing join room action")
-            pendingAction = PendingAction.JoinRoom(roomCode, username)
-            if (_connectionState.value == ConnectionState.DISCONNECTED || 
-                _connectionState.value == ConnectionState.ERROR) {
-                connect(customUrl)
+            pendingAction = PendingAction.JoinRoom(roomCode, username, cleanPassword)
+            connect(customUrl)
+        }
+    }
+
+    /**
+     * Send ephemeral chat message inside the active room.
+     */
+    fun sendChatMessage(message: String) {
+        val clean = message.trim().take(200)
+        if (!isInRoom || clean.isEmpty()) return
+        sendMessage(MessageTypes.CHAT, ChatPayload(clean))
+    }
+
+    /**
+     * Fetch global Online Listen Together enabled flag & active public room list without spilling any URL in UI.
+     */
+    fun refreshStatusAndRooms() {
+        if (_roomsLoading.value) return
+        _roomsLoading.value = true
+        scope.launch {
+            try {
+                val base = com.nanzbeatles.nanas.utils.SecurityGuard.cloudBaseUrl.trimEnd('/')
+                val req = Request.Builder()
+                    .url("$base/v1/together/rooms")
+                    .header("Accept", "application/json")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        return@use
+                    }
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isBlank()) return@use
+                    val obj = org.json.JSONObject(body)
+                    val enabled = obj.optBoolean("enabled", true)
+                    _serverEnabled.value = enabled
+                    val list = mutableListOf<PublicRoomSummary>()
+                    val arr = obj.optJSONArray("rooms")
+                    if (enabled && arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val item = arr.optJSONObject(i) ?: continue
+                            val code = item.optString("roomCode", "").trim()
+                            if (code.isBlank()) continue
+                            list.add(
+                                PublicRoomSummary(
+                                    roomCode = code,
+                                    roomName = item.optString("roomName", "Ruang $code"),
+                                    hostName = item.optString("hostName", "Host"),
+                                    userCount = item.optInt("userCount", 0),
+                                    maxUsers = item.optInt("maxUsers", 5).coerceIn(1, 5),
+                                    hasPassword = item.optBoolean("hasPassword", false),
+                                    currentTrackTitle = item.optString("currentTrackTitle", ""),
+                                    currentTrackArtist = item.optString("currentTrackArtist", ""),
+                                    createdAt = item.optLong("createdAt", 0L),
+                                ),
+                            )
+                        }
+                    }
+                    _publicRooms.value = list
+                }
+            } catch (e: Exception) {
+                log(LogLevel.WARNING, "Failed to refresh online room list", e.message)
+            } finally {
+                _roomsLoading.value = false
             }
-            // If CONNECTING or RECONNECTING, the action will be executed when connected
         }
     }
 
@@ -1246,6 +1413,7 @@ class ListenTogetherClient @Inject constructor(
         _userId.value = null
         _pendingJoinRequests.value = emptyList()
         _bufferingUsers.value = emptyList()
+        _chatMessages.value = emptyList()
         
         // Clear from persistent storage
         clearPersistedSession()

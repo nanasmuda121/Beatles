@@ -741,12 +741,20 @@ fun ListenTogetherSettings(
                     ),
                     IntegrationCardItem(
                         icon = painterResource(R.drawable.cloud),
-                        title = { Text(stringResource(R.string.listen_together_server_url)) },
+                        title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Server Mode", "Mode Server")) },
                         description = {
                             Text(
-                                selectedServer?.let { server ->
-                                    "${server.name} - ${server.location}"
-                                } ?: serverUrl,
+                                if (ListenTogetherServers.isOnlineUrl(serverUrl)) {
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "Online (Global) • Beatles Cloud",
+                                        "Online (Global) • Beatles Cloud",
+                                    )
+                                } else {
+                                    com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                        "LAN (Local Wi-Fi)",
+                                        "LAN (Wi-Fi Lokal)",
+                                    )
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -982,13 +990,6 @@ private fun ServerChooserDialog(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Text(
-                                text = server.url,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                         if (isSelected) {
                             Icon(
@@ -999,32 +1000,6 @@ private fun ServerChooserDialog(
                         }
                     }
                 }
-            }
-
-            HorizontalDivider()
-
-            Text(
-                text = stringResource(R.string.listen_together_custom_server),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            OutlinedTextField(
-                value = customUrl,
-                onValueChange = { customUrl = it },
-                label = { Text(stringResource(R.string.listen_together_server_url)) },
-                leadingIcon = {
-                    Icon(painterResource(R.drawable.link), contentDescription = null)
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = { onUseCustom(trimmedCustomUrl) },
-                enabled = trimmedCustomUrl.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(stringResource(R.string.listen_together_use_custom_server))
             }
         }
     }

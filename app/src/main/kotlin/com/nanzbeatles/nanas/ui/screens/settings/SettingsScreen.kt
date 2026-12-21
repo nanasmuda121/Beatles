@@ -148,6 +148,12 @@ fun SettingsScreen(
     val homeViewModel: HomeViewModel = hiltViewModel()
     val accountSettingsViewModel: AccountSettingsViewModel = hiltViewModel()
     val cloudViewModel: BeatlesCloudViewModel = hiltViewModel()
+    val listenTogetherManager = com.nanzbeatles.nanas.LocalListenTogetherManager.current
+    val togetherServerEnabledState = listenTogetherManager?.serverEnabled?.collectAsState()
+    val isTogetherLocked = togetherServerEnabledState?.value == false
+    LaunchedEffect(listenTogetherManager) {
+        listenTogetherManager?.refreshStatusAndRooms()
+    }
     val cloudSession by cloudViewModel.repo.sessionState.collectAsState()
     val accountName by homeViewModel.accountName.collectAsState()
     val accountImageUrl by homeViewModel.accountImageUrl.collectAsState()
@@ -758,10 +764,34 @@ private fun GeneralSettingsContent(
                 onClick = { navController.navigate("settings/integrations/lastfm") }
             ),
             Material3SettingsItem(
-                icon = painterResource(R.drawable.group),
+                icon = painterResource(if (isTogetherLocked) R.drawable.lock else R.drawable.group),
                 title = { Text(stringResource(R.string.listen_together)) },
-                description = { Text(stringResource(R.string.listen_together_description)) },
-                onClick = { navController.navigate("settings/integrations/listen_together") }
+                description = {
+                    Text(
+                        if (isTogetherLocked) {
+                            AppLocaleManager.localized(
+                                "Temporarily disabled by admin",
+                                "Dinonaktifkan sementara oleh admin",
+                            )
+                        } else {
+                            stringResource(R.string.listen_together_description)
+                        }
+                    )
+                },
+                trailingContent = if (isTogetherLocked) {
+                    {
+                        Icon(
+                            painter = painterResource(R.drawable.lock),
+                            contentDescription = "Terkunci",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                } else null,
+                enabled = !isTogetherLocked,
+                onClick = if (isTogetherLocked) null else {
+                    { navController.navigate("settings/integrations/listen_together") }
+                },
             ),
             Material3SettingsItem(
                 icon = painterResource(R.drawable.integration),

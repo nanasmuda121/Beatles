@@ -174,6 +174,11 @@ fun PlayerMenu(
     val listenTogetherRoleState = listenTogetherManager?.role?.collectAsState(initial = com.nanzbeatles.nanas.listentogether.RoomRole.NONE)
     val isListenTogetherGuest = listenTogetherRoleState?.value == com.nanzbeatles.nanas.listentogether.RoomRole.GUEST
     val pendingSuggestions by listenTogetherManager?.pendingSuggestions?.collectAsState(initial = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    val togetherServerEnabled by listenTogetherManager?.serverEnabled?.collectAsState(initial = null) ?: remember { mutableStateOf<Boolean?>(null) }
+    val isTogetherLocked = togetherServerEnabled == false
+    LaunchedEffect(listenTogetherManager) {
+        listenTogetherManager?.refreshStatusAndRooms()
+    }
 
     AddToPlaylistDialog(
         isVisible = showChoosePlaylistDialog,
@@ -765,15 +770,26 @@ fun PlayerMenu(
                     add(
                         Material3MenuItemData(
                             title = { Text(text = stringResource(R.string.listen_together)) },
+                            description = if (isTogetherLocked) {
+                                {
+                                    Text(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Disabled by admin",
+                                            "Dinonaktifkan sementara oleh admin",
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            } else null,
                             icon = {
-                                // Show a small badge when there are pending suggestions
+                                // Show lock icon if disabled by admin, otherwise badge for pending suggestions
                                 Box {
                                     Icon(
-                                        painter = painterResource(R.drawable.group),
+                                        painter = painterResource(if (isTogetherLocked) R.drawable.lock else R.drawable.group),
                                         contentDescription = null,
                                         modifier = Modifier.size(22.dp)
                                     )
-                                    if (pendingSuggestions.isNotEmpty()) {
+                                    if (!isTogetherLocked && pendingSuggestions.isNotEmpty()) {
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
                                             color = MaterialTheme.colorScheme.primary,
@@ -791,7 +807,18 @@ fun PlayerMenu(
                                     }
                                 }
                             },
-                            onClick = { showListenTogetherDialog = true }
+                            trailingContent = if (isTogetherLocked) {
+                                {
+                                    Icon(
+                                        painter = painterResource(R.drawable.lock),
+                                        contentDescription = "Terkunci",
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            } else null,
+                            onClick = if (isTogetherLocked) null else {
+                                { showListenTogetherDialog = true }
+                            },
                         )
                     )
                     if (isListenTogetherGuest) {

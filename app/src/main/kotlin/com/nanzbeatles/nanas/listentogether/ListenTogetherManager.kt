@@ -104,6 +104,13 @@ class ListenTogetherManager @Inject constructor(
     val events = client.events
     val blockedUsernames = client.blockedUsernames
     val pendingSuggestions = client.pendingSuggestions
+    val chatMessages = client.chatMessages
+    val serverEnabled = client.serverEnabled
+    val publicRooms = client.publicRooms
+    val roomsLoading = client.roomsLoading
+
+    fun refreshStatusAndRooms() = client.refreshStatusAndRooms()
+    fun sendChatMessage(message: String) = client.sendChatMessage(message)
 
     // Local Area Network (LAN) embedded server & discovery
     val lanRoomDiscovery = LanRoomDiscovery(context)
@@ -1268,13 +1275,25 @@ class ListenTogetherManager @Inject constructor(
     /**
      * Create a new listening room (Online Global Relay via Cloudflare DO, or Local Wi-Fi LAN).
      */
-    fun createRoom(username: String, onlineOverride: Boolean? = null) {
+    fun createRoom(
+        username: String,
+        onlineOverride: Boolean? = null,
+        roomName: String? = null,
+        maxUsers: Int = 5,
+        password: String? = null,
+    ) {
         val configuredUrl = context.dataStore.get(ListenTogetherServerUrlKey, ListenTogetherServers.defaultServerUrl)
         val useOnline = onlineOverride ?: ListenTogetherServers.isOnlineUrl(configuredUrl)
         stopLanServer()
         if (useOnline) {
             Timber.tag(TAG).d("Creating Online Listen Together room with username: $username")
-            client.createRoom(username, ListenTogetherServers.onlineServerUrl)
+            client.createRoom(
+                username = username,
+                customUrl = ListenTogetherServers.onlineServerUrl,
+                roomName = roomName,
+                maxUsers = maxUsers.coerceIn(1, 5),
+                password = password,
+            )
             return
         }
         Timber.tag(TAG).d("Creating LAN room with username: $username")
@@ -1292,7 +1311,13 @@ class ListenTogetherManager @Inject constructor(
     /**
      * Join an existing listening room (Online room code via Cloudflare DO, or LAN host IP/code).
      */
-    fun joinRoom(roomCode: String, username: String, hostAddress: String? = null, onlineOverride: Boolean? = null) {
+    fun joinRoom(
+        roomCode: String,
+        username: String,
+        hostAddress: String? = null,
+        onlineOverride: Boolean? = null,
+        password: String? = null,
+    ) {
         val configuredUrl = context.dataStore.get(ListenTogetherServerUrlKey, ListenTogetherServers.defaultServerUrl)
         val useOnline = if (hostAddress != null && !ListenTogetherServers.isOnlineUrl(hostAddress)) {
             false
@@ -1301,7 +1326,12 @@ class ListenTogetherManager @Inject constructor(
         }
         if (useOnline) {
             Timber.tag(TAG).d("Joining Online room $roomCode as $username")
-            client.joinRoom(roomCode.trim().uppercase(), username, ListenTogetherServers.onlineServerUrl)
+            client.joinRoom(
+                roomCode = roomCode.trim().uppercase(),
+                username = username,
+                customUrl = ListenTogetherServers.onlineServerUrl,
+                password = password,
+            )
             return
         }
         Timber.tag(TAG).d("Joining LAN room $roomCode as $username at host: $hostAddress")
