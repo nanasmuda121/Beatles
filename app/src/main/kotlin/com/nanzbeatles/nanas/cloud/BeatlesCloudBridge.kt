@@ -25,4 +25,7 @@ object BeatlesCloudBridge {
 
     @Volatile
     var onGameXpEarned: ((gameType: String, xp: Int) -> Unit)? = null
+
+    @Volatile
+    var onDeviceBanned: ((reason: String) -> Unit)? = null
 }

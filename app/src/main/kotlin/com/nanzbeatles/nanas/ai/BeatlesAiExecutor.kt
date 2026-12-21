@@ -301,6 +301,19 @@ object BeatlesAiExecutor {
             )
         }
 
+        if (low.contains("hilang") || low.contains("lost") || low.contains("disappear") || low.contains("csv") || low.contains("backup") || low.contains("restore")) {
+            return BeatlesAiExecutionResult(
+                reply = L(
+                    "Your **Beatles Cloud** playlists sync automatically whenever you log in. You can also import/export playlists via **CSV** or **Local Backup & Restore** (local backup stores playlists & Beatles account info only).",
+                    "Playlist **Beatles Cloud** otomatis tersinkron kembali setiap kali kamu login. Kamu juga bisa pakai **Backup & Restore Lokal** (khusus playlist & akun Beatles) atau impor file **CSV**."
+                ),
+                chips = listOf(
+                    BeatlesAiChip(L("Profile & Account", "Buka Profil & Akun"), BeatlesAiAction.Navigate("cloud_account")),
+                    BeatlesAiChip(L("Backup & Restore", "Backup & Restore"), BeatlesAiAction.Navigate("settings/backup_restore")),
+                )
+            )
+        }
+
         if (low.contains("publik") || low.contains("public") || low.contains("privat") || low.contains("sync") || low.contains("sinkron")) {
             return BeatlesAiExecutionResult(
                 reply = L(
@@ -668,7 +681,7 @@ object BeatlesAiExecutor {
 
     private fun handleLyrics(low: String, norm: String, cat: BeatlesAiCatalog): BeatlesAiExecutionResult {
         val matched = matchBestFeature(low, norm, cat, minScore = 7.0)
-        if (matched != null && matched.id in setOf("poster", "settings/content/romanization", "content_lyrics_providers", "settings/ai", "app_lyrics_style")) {
+        if (matched != null && matched.id in setOf("poster", "settings/content/romanization", "content_lyrics_providers", "settings/ai", "ai_translation_modes", "app_lyrics_style", "lyrics_smooth_scroll", "player_lyrics_share_image")) {
             return formatFeatureResult(matched, cat)
         }
         return if (low.contains("poster") || low.contains("video lirik") || low.contains("video lyric")) {
@@ -799,7 +812,15 @@ object BeatlesAiExecutor {
 
     private fun handleCommunity(low: String, norm: String, cat: BeatlesAiCatalog): BeatlesAiExecutionResult {
         val specific = matchBestFeature(low, norm, cat, minScore = 9.0)
-        if (specific != null && specific.id in setOf("cloud_chat", "cloud_leaderboard", "cloud_user_search", "cloud_reports", "listen_together", "settings/integrations/listen_together", "cloud_account")) {
+        if (specific != null && specific.id in setOf(
+                "cloud_chat", "cloud_leaderboard", "cloud_user_search", "cloud_reports",
+                "listen_together", "settings/integrations/listen_together", "cloud_account",
+                "cloud_device_lock", "cloud_login_gate", "cloud_cache_isolation", "cloud_banned_state",
+                "cloud_public_profile", "cloud_reset_password", "cloud_badges_roles",
+                "together_audio_fx", "together_buffer_lockstep", "together_song_requests",
+                "together_online_lock_behavior", "listen_together_settings_detail",
+            )
+        ) {
             return formatFeatureResult(specific, cat)
         }
         return when {
@@ -887,6 +908,9 @@ object BeatlesAiExecutor {
         "buka", "aktifkan", "nyalakan", "matikan", "setting", "pengaturan", "atur",
         "fitur", "beatles", "music", "dong", "ya", "nih", "sih", "bro", "bang",
         "kak", "min", "ada", "aja", "saja", "nya", "buat", "ganti", "ubah", "lihat",
+        "what", "where", "how", "is", "are", "the", "to", "in", "my", "for", "of",
+        "on", "can", "do", "does", "open", "show", "turn", "set", "enable", "disable",
+        "app", "settings", "feature", "please",
     )
 
     private fun matchBestFeature(
@@ -966,17 +990,22 @@ object BeatlesAiExecutor {
 
     private fun matchBestProblem(low: String, cat: BeatlesAiCatalog): BeatlesAiProblem? {
         val problemId = when {
-            low.contains("tidak ada suara") || low.contains("ga ada suara") || low.contains("tidak bunyi") || low.contains("bisu") -> "no_sound"
-            low.contains("kecil") -> "volume_low"
-            low.contains("bass") && (low.contains("pecah") || low.contains("kenc")) -> "bass_too_high"
-            low.contains("alarm") && (low.contains("tidak") || low.contains("ga") || low.contains("telat")) -> "alarm_late"
-            low.contains("password") || low.contains("lupa sandi") -> "reset_password"
-            low.contains("streak") && (low.contains("hilang") || low.contains("belum") || low.contains("ga masuk")) -> "streak_lost"
-            low.contains("film") && (low.contains("gagal") || low.contains("buffer") || low.contains("error")) -> "movie_error"
-            low.contains("gagal") && (low.contains("putar") || low.contains("mutar")) -> "playback_fails"
+            low.contains("cover") && low.contains("beda") || low.contains("judul") && low.contains("beda") || low.contains("mismatch") -> "together_mismatch"
+            low.contains("memuat") && (low.contains("teman") || low.contains("host")) || low.contains("lockstep") -> "together_not_synced"
+            low.contains("nyangkut") && low.contains("lirik") || low.contains("lyrics") && low.contains("stuck") -> "lyrics_stuck_scroll"
+            low.contains("poster") && (low.contains("suara") || low.contains("lag") || low.contains("sound")) -> "poster_no_sound_lag"
+            low.contains("diblokir") || low.contains("keban") || low.contains("banned") || low.contains("1 hp") || low.contains("perangkat lain") -> "account_device_locked"
+            low.contains("tidak ada suara") || low.contains("ga ada suara") || low.contains("tidak bunyi") || low.contains("bisu") || low.contains("no sound") -> "no_sound"
+            low.contains("kecil") || low.contains("quiet") -> "volume_low"
+            low.contains("bass") && (low.contains("pecah") || low.contains("kenc") || low.contains("distort")) -> "bass_too_high"
+            low.contains("alarm") && (low.contains("tidak") || low.contains("ga") || low.contains("telat") || low.contains("late")) -> "alarm_late"
+            low.contains("password") || low.contains("lupa sandi") || low.contains("forgot") -> "reset_password"
+            low.contains("streak") && (low.contains("hilang") || low.contains("belum") || low.contains("ga masuk") || low.contains("lost")) -> "streak_lost"
+            low.contains("film") && (low.contains("gagal") || low.contains("buffer") || low.contains("error")) || low.contains("movie") && low.contains("error") -> "movie_error"
+            low.contains("gagal") && (low.contains("putar") || low.contains("mutar")) || low.contains("playback fails") -> "playback_fails"
             low.contains("background") || low.contains("latar") || low.contains("berhenti sendiri") -> "stops_background"
-            low.contains("sinkron") && low.contains("lirik") -> "lyrics_offsync"
-            low.contains("lirik") -> "lyrics_missing"
+            low.contains("sinkron") && low.contains("lirik") || low.contains("offsync") -> "lyrics_offsync"
+            low.contains("lirik") || low.contains("lyrics missing") -> "lyrics_missing"
             low.contains("island") -> "island_missing"
             low.contains("widget") -> "widget_stale"
             low.contains("penuh") || low.contains("full") -> "storage_full"
@@ -985,7 +1014,7 @@ object BeatlesAiExecutor {
             low.contains("berat") || low.contains("lag") -> "slow_lag"
             low.contains("bluetooth") -> "bluetooth_issue"
             low.contains("crash") || low.contains("keluar sendiri") || low.contains("force close") -> "app_crash"
-            low.contains("login") || low.contains("akun") -> "login_cloud"
+            low.contains("login") || low.contains("akun") || low.contains("account") -> "login_cloud"
             else -> null
         }
         return problemId?.let { id -> cat.problems.firstOrNull { it.id == id } }
@@ -1006,8 +1035,21 @@ object BeatlesAiExecutor {
             "slow_lag", "playback_fails", "storage_full" -> {
                 chips.add(BeatlesAiChip(L("Storage & Cache", "Penyimpanan & Cache"), BeatlesAiAction.Navigate("settings/storage")))
             }
-            "login_cloud", "reset_password", "streak_lost" -> {
+            "login_cloud", "reset_password", "streak_lost", "account_device_locked" -> {
                 chips.add(BeatlesAiChip(L("Profile & Account", "Profil & Akun"), BeatlesAiAction.Navigate("cloud_account")))
+            }
+            "together_mismatch", "together_not_synced" -> {
+                chips.add(BeatlesAiChip(L("Listen Together", "Dengar Bersama"), BeatlesAiAction.Navigate("listen_together")))
+            }
+            "lyrics_stuck_scroll", "lyrics_offsync", "lyrics_missing" -> {
+                chips.add(BeatlesAiChip(L("Lyrics Appearance", "Tampilan Lirik"), BeatlesAiAction.Navigate("settings/appearance")))
+                chips.add(BeatlesAiChip(L("Lyrics Providers", "Penyedia Lirik"), BeatlesAiAction.Navigate("settings/content")))
+            }
+            "poster_no_sound_lag" -> {
+                chips.add(BeatlesAiChip(L("Open Poster", "Buka Poster"), BeatlesAiAction.Navigate("poster")))
+            }
+            "offline_scan" -> {
+                chips.add(BeatlesAiChip(L("Open Library", "Buka Library"), BeatlesAiAction.Navigate("library")))
             }
             "alarm_late" -> chips.add(BeatlesAiChip(L("Open Alarm", "Buka Alarm"), BeatlesAiAction.Navigate("settings/alarm")))
             "movie_error" -> chips.add(BeatlesAiChip(L("Movie Library", "Library Film"), BeatlesAiAction.Navigate("movie_library")))

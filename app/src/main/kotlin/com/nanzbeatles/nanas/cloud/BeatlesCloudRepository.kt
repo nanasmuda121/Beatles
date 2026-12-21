@@ -117,6 +117,9 @@ class BeatlesCloudRepository @Inject constructor(
     private val _mediaUploadState = MutableStateFlow(CloudMediaUploadState())
     val mediaUploadState: StateFlow<CloudMediaUploadState> = _mediaUploadState.asStateFlow()
 
+    private val _deviceBanMessage = MutableStateFlow<String?>(null)
+    val deviceBanMessage: StateFlow<String?> = _deviceBanMessage.asStateFlow()
+
     @Volatile
     private var tokenCache: String? = null
 
@@ -323,6 +326,21 @@ class BeatlesCloudRepository @Inject constructor(
                 scope.launch { claimGameXp(gameType, xp) }
             }
         }
+        BeatlesCloudBridge.onDeviceBanned = { msg ->
+            _deviceBanMessage.value = msg
+            scope.launch { clearSessionLocally(wipeAccountData = false) }
+        }
+    }
+
+    suspend fun checkDeviceBanStatus(): Boolean {
+        val res = requestJson("GET", "/v1/together/status", null, null)
+        return when (res) {
+            is CloudApiResult.Success -> {
+                _deviceBanMessage.value = null
+                false
+            }
+            is CloudApiResult.Error -> _deviceBanMessage.value != null
+        }
     }
 
     private fun currentWibDateString(): String =
@@ -338,6 +356,7 @@ class BeatlesCloudRepository @Inject constructor(
             if (savedToken.isBlank()) {
                 BeatlesCloudBridge.isCloudLoggedIn = false
                 _sessionState.value = CloudSessionState(isLoggedIn = false)
+                checkDeviceBanStatus()
                 return@launch
             }
 
@@ -1629,7 +1648,23 @@ class BeatlesCloudRepository @Inject constructor(
                     val errMsg = obj.optString("error", "").ifBlank {
                         obj.optString("message", "Permintaan gagal (${resp.code})")
                     }
+                    val isDevOrAcctBan = resp.code == 403 && (
+                        obj.optBoolean("deviceBanned", false) ||
+                            obj.optBoolean("banned", false) ||
+                            errMsg.contains("akun dan perangkat", ignoreCase = true) ||
+                            errMsg.contains("seluruh fitur beatles cloud", ignoreCase = true) ||
+                            (errMsg.contains("perangkat ini", ignoreCase = true) && errMsg.contains("diblokir", ignoreCase = true))
+                    )
+                    if (isDevOrAcctBan) {
+                        _deviceBanMessage.value = errMsg
+                        if (!tokenCache.isNullOrBlank()) {
+                            scope.launch { clearSessionLocally(wipeAccountData = false) }
+                        }
+                    }
                     return@withContext CloudApiResult.Error(errMsg, resp.code)
+                }
+                if (path == "/v1/together/status" || path == "/v1/me" || path == "/v1/auth/login" || path == "/v1/auth/register") {
+                    _deviceBanMessage.value = null
                 }
                 CloudApiResult.Success(obj)
             }

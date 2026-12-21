@@ -192,6 +192,7 @@ fun ListenTogetherScreen(
     val isOnlineMode = remember(serverUrl) { ListenTogetherServers.isOnlineUrl(serverUrl) }
     val cloudViewModel: BeatlesCloudViewModel = hiltViewModel()
     val cloudSession by cloudViewModel.repo.sessionState.collectAsState()
+    val deviceBanMessage by cloudViewModel.repo.deviceBanMessage.collectAsState()
     val cloudUser = cloudSession.user
     val cloudToken by rememberPreference(BeatlesCloudTokenKey, "")
     val prefProfileName by rememberPreference(ProfileLocalNameV2Key, "")
@@ -344,7 +345,7 @@ fun ListenTogetherScreen(
                             Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
                         }
                     },
-                    enabled = finalHostName.isNotBlank() && !isOnlineLocked,
+                    enabled = finalHostName.isNotBlank() && !isOnlineLocked && deviceBanMessage == null,
                 ) {
                     Text(stringResource(R.string.create_room))
                 }
@@ -847,8 +848,8 @@ fun ListenTogetherScreen(
             }
         }
 
-        // 2. Synced Cloud Identity Bar (hidden on Online tab when locked or awaiting Cloud login)
-        if (!isInRoom && (!isOnlineMode || (isCloudAuthenticated && !isOnlineLocked))) {
+        // 2. Synced Cloud Identity Bar (hidden on Online tab when locked, banned, or awaiting Cloud login)
+        if (!isInRoom && (!isOnlineMode || (isCloudAuthenticated && !isOnlineLocked && deviceBanMessage == null))) {
             item {
                 if (isCloudAuthenticated && (effectiveDisplayName.isNotBlank() || effectiveHandle.isNotBlank())) {
                     Surface(
@@ -959,8 +960,73 @@ fun ListenTogetherScreen(
             }
         }
 
-        // 3. Online Lock State OR Online Login Gate OR Compact Status + Primary Action Buttons
-        if (isOnlineMode && isOnlineLocked && !isInRoom) {
+        // 3. Online Ban Gate OR Online Lock State OR Online Login Gate OR Compact Status + Primary Action Buttons
+        if (isOnlineMode && deviceBanMessage != null && !isInRoom) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.lock),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                        Text(
+                            text = AppLocaleManager.localized(
+                                "Account & Device Blocked",
+                                "Akun & Perangkat Diblokir"
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = deviceBanMessage.orEmpty() + "\n" + AppLocaleManager.localized(
+                                "Offline (LAN) mode remains available.",
+                                "Mode Offline (LAN) tetap bisa digunakan."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.92f),
+                            textAlign = TextAlign.Center,
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    cloudViewModel.repo.checkDeviceBanStatus()
+                                    listenTogetherManager.refreshStatusAndRooms()
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(painterResource(R.drawable.refresh), contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(AppLocaleManager.localized("Check Status", "Cek Status"))
+                        }
+                    }
+                }
+            }
+        } else if (isOnlineMode && isOnlineLocked && !isInRoom) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -1560,7 +1626,7 @@ fun ListenTogetherScreen(
                     }
                 }
             }
-        } else if (isOnlineMode && !isOnlineLocked && isCloudAuthenticated) {
+        } else if (isOnlineMode && !isOnlineLocked && isCloudAuthenticated && deviceBanMessage == null) {
             item {
                 PublicRoomsSection(
                     rooms = publicRooms,

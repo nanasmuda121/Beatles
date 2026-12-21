@@ -426,6 +426,7 @@ fun CloudAccountScreen(
     val scope = rememberCoroutineScope()
     val repo = cloudViewModel.repo
     val session by repo.sessionState.collectAsState()
+    val deviceBanMessage by repo.deviceBanMessage.collectAsState()
     val mediaState by repo.mediaUploadState.collectAsState()
     val playlistPrivacy by repo.playlistPrivacyState.collectAsState()
     val database = LocalDatabase.current
@@ -563,6 +564,14 @@ fun CloudAccountScreen(
             )
         }
     ) { padding ->
+        if (deviceBanMessage != null) {
+            CloudBannedState(
+                message = deviceBanMessage!!,
+                onCheckAgain = { scope.launch { repo.checkDeviceBanStatus() } },
+                modifier = Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -1253,6 +1262,76 @@ fun CloudAccountScreen(
 // 2. LEADERBOARD (TOP EXP & TOP STREAK)
 // =========================================================================
 @Composable
+internal fun CloudBannedState(
+    message: String,
+    onCheckAgain: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.lock),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                Text(
+                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                        "Account & Device Blocked",
+                        "Akun & Perangkat Diblokir",
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.92f),
+                    textAlign = TextAlign.Center,
+                )
+                FilledTonalButton(
+                    onClick = onCheckAgain,
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text(
+                        com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Check Status", "Cek Status"),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun CloudLoginRequiredState(
     navController: NavController,
     title: String,
@@ -1327,7 +1406,9 @@ fun CloudLeaderboardScreen(
     cloudViewModel: BeatlesCloudViewModel = hiltViewModel(),
 ) {
     val repo = cloudViewModel.repo
+    val scope = rememberCoroutineScope()
     val session by repo.sessionState.collectAsState()
+    val deviceBanMessage by repo.deviceBanMessage.collectAsState()
     val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
     var tab by rememberSaveable { mutableIntStateOf(0) } // 0 EXP, 1 Streak
     var items by remember { mutableStateOf<List<CloudLeaderboardEntry>>(emptyList()) }
@@ -1360,6 +1441,14 @@ fun CloudLeaderboardScreen(
             )
         }
     ) { padding ->
+        if (deviceBanMessage != null) {
+            CloudBannedState(
+                message = deviceBanMessage!!,
+                onCheckAgain = { scope.launch { repo.checkDeviceBanStatus() } },
+                modifier = Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
         if (!session.isLoggedIn || session.user == null) {
             CloudLoginRequiredState(
                 navController = navController,
@@ -1466,7 +1555,9 @@ fun CloudUserSearchScreen(
     cloudViewModel: BeatlesCloudViewModel = hiltViewModel(),
 ) {
     val repo = cloudViewModel.repo
+    val scope = rememberCoroutineScope()
     val session by repo.sessionState.collectAsState()
+    val deviceBanMessage by repo.deviceBanMessage.collectAsState()
     val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<CloudUser>>(emptyList()) }
@@ -1498,6 +1589,14 @@ fun CloudUserSearchScreen(
             )
         }
     ) { padding ->
+        if (deviceBanMessage != null) {
+            CloudBannedState(
+                message = deviceBanMessage!!,
+                onCheckAgain = { scope.launch { repo.checkDeviceBanStatus() } },
+                modifier = Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
         if (!session.isLoggedIn || session.user == null) {
             CloudLoginRequiredState(
                 navController = navController,
@@ -1577,6 +1676,7 @@ fun CloudPublicProfileScreen(
     val scope = rememberCoroutineScope()
     val repo = cloudViewModel.repo
     val session by repo.sessionState.collectAsState()
+    val deviceBanMessage by repo.deviceBanMessage.collectAsState()
     val playerConnection = LocalPlayerConnection.current
     val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
 
@@ -1666,6 +1766,14 @@ fun CloudPublicProfileScreen(
             )
         }
     ) { padding ->
+        if (deviceBanMessage != null) {
+            CloudBannedState(
+                message = deviceBanMessage!!,
+                onCheckAgain = { scope.launch { repo.checkDeviceBanStatus() } },
+                modifier = Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
         if (!session.isLoggedIn || session.user == null) {
             CloudLoginRequiredState(
                 navController = navController,
@@ -1850,6 +1958,7 @@ fun CloudGlobalChatScreen(
     val playerConnection = LocalPlayerConnection.current
     val mediaMetadata by playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
     val session by repo.sessionState.collectAsState()
+    val deviceBanMessage by repo.deviceBanMessage.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
     val playerBottomPx = LocalPlayerAwareWindowInsets.current.getBottom(density)
@@ -2015,6 +2124,14 @@ fun CloudGlobalChatScreen(
             )
         },
     ) { padding ->
+        if (deviceBanMessage != null) {
+            CloudBannedState(
+                message = deviceBanMessage!!,
+                onCheckAgain = { scope.launch { repo.checkDeviceBanStatus() } },
+                modifier = Modifier.padding(top = padding.calculateTopPadding(), bottom = bottomClearance),
+            )
+            return@Scaffold
+        }
         if (!session.isLoggedIn || session.user == null) {
             CloudLoginRequiredState(
                 navController = navController,
@@ -3073,6 +3190,7 @@ fun CloudReportsScreen(
     val scope = rememberCoroutineScope()
     val repo = cloudViewModel.repo
     val session by repo.sessionState.collectAsState()
+    val deviceBanMessage by repo.deviceBanMessage.collectAsState()
     val bottomPad = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding() + AppBarHeight
 
     var category by rememberSaveable { mutableStateOf("bug") }
@@ -3103,6 +3221,14 @@ fun CloudReportsScreen(
             )
         }
     ) { padding ->
+        if (deviceBanMessage != null) {
+            CloudBannedState(
+                message = deviceBanMessage!!,
+                onCheckAgain = { scope.launch { repo.checkDeviceBanStatus() } },
+                modifier = Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, bottomPad + 24.dp),

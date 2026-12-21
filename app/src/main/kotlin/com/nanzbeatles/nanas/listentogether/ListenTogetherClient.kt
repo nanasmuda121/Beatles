@@ -552,6 +552,18 @@ class ListenTogetherClient @Inject constructor(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (this@ListenTogetherClient.webSocket !== webSocket) return
+                if (response?.code == 403 && ListenTogetherServers.isOnlineUrl(activeConnectionUrl ?: "")) {
+                    val bodyText = runCatching { response.body?.string().orEmpty() }.getOrDefault("")
+                    if (bodyText.contains("diblokir", ignoreCase = true) || bodyText.contains("deviceBanned", ignoreCase = true)) {
+                        val msg = runCatching {
+                            org.json.JSONObject(bodyText).optString("error", "")
+                        }.getOrNull()?.takeIf { it.isNotBlank() }
+                            ?: "Perangkat dan akun ini diblokir dari seluruh fitur Beatles Cloud."
+                        com.nanzbeatles.nanas.cloud.BeatlesCloudBridge.onDeviceBanned?.invoke(msg)
+                        _connectionState.value = ConnectionState.ERROR
+                        return
+                    }
+                }
                 log(LogLevel.ERROR, "Connection failure", t.message)
                 handleConnectionFailure(t)
             }
@@ -1383,15 +1395,36 @@ class ListenTogetherClient @Inject constructor(
         scope.launch {
             try {
                 val base = com.nanzbeatles.nanas.utils.SecurityGuard.cloudBaseUrl.trimEnd('/')
-                val req = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url("$base/v1/together/rooms")
                     .header("Accept", "application/json")
-                    .build()
-                client.newCall(req).execute().use { resp ->
+                val devHash = runCatching {
+                    com.nanzbeatles.nanas.cloud.BeatlesCloudRepository.deviceFingerprintHash(context)
+                }.getOrNull()
+                if (!devHash.isNullOrBlank()) {
+                    reqBuilder.header("X-Device-Id", devHash)
+                }
+                client.newCall(reqBuilder.build()).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (resp.code == 403) {
+                        val obj = runCatching { org.json.JSONObject(body) }.getOrNull()
+                        val errMsg = obj?.optString("error", "").orEmpty()
+                        val isBan = obj?.optBoolean("deviceBanned", false) == true ||
+                            obj?.optBoolean("banned", false) == true ||
+                            body.contains("diblokir", ignoreCase = true)
+                        if (isBan) {
+                            _publicRooms.value = emptyList()
+                            _serverEnabled.value = false
+                            val finalMsg = errMsg.ifBlank {
+                                "Perangkat dan akun ini diblokir dari seluruh fitur Beatles Cloud."
+                            }
+                            com.nanzbeatles.nanas.cloud.BeatlesCloudBridge.onDeviceBanned?.invoke(finalMsg)
+                        }
+                        return@use
+                    }
                     if (!resp.isSuccessful) {
                         return@use
                     }
-                    val body = resp.body?.string().orEmpty()
                     if (body.isBlank()) return@use
                     val obj = org.json.JSONObject(body)
                     val enabled = obj.optBoolean("enabled", true)
