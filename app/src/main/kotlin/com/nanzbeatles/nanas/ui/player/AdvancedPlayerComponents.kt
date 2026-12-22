@@ -72,6 +72,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -94,6 +95,8 @@ import com.nanzbeatles.nanas.ui.theme.styled.EffectIntensity
 import com.nanzbeatles.nanas.ui.theme.styled.EffectSpeed
 import com.nanzbeatles.nanas.ui.theme.styled.ThemeBackdropLayer
 import com.nanzbeatles.nanas.ui.theme.styled.ThemeEffectCanvas
+import com.nanzbeatles.nanas.ui.utils.resolveArtworkUrl
+import com.nanzbeatles.nanas.ui.utils.toHighQualityThumbnail
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 import com.nanzbeatles.nanas.utils.makeTimeString
 import kotlinx.coroutines.delay
@@ -251,6 +254,17 @@ fun AdvancedPlayerLandscapeStage(
     onToggleShuffle: () -> Unit,
 ) {
     val context = LocalContext.current
+    val activeTheme = LocalActiveStyledTheme.current
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val themePalette = remember(activeTheme, isDarkSurface) { activeTheme.resolvePalette(isDarkSurface) }
+    val fgColor = if (isDarkSurface) Color.White else (themePalette.preferredTextHex?.let(::Color) ?: MaterialTheme.colorScheme.onSurface)
+    val fgMuted = fgColor.copy(alpha = if (isDarkSurface) 0.72f else 0.68f)
+    val chipBg = fgColor.copy(alpha = if (isDarkSurface) 0.14f else 0.10f)
+    val chipBgActive = fgColor.copy(alpha = if (isDarkSurface) 0.26f else 0.18f)
+    val chipBorder = fgColor.copy(alpha = if (isDarkSurface) 0.22f else 0.18f)
+    val playBtnBg = if (isDarkSurface) Color.White else fgColor
+    val playBtnTint = if (isDarkSurface) Color(0xFF0B0E16) else Color.White
+    val activeAccent = if (isDarkSurface) MaterialTheme.colorScheme.primary else themePalette.primaryColor
     val queueWindows by playerConnection.queueWindows.collectAsState()
     val currentWindowIndex by playerConnection.currentWindowIndex.collectAsState()
     var rightTab by remember { mutableStateOf("lyrics") } // "lyrics" | "queue"
@@ -275,7 +289,7 @@ fun AdvancedPlayerLandscapeStage(
             if (config.showClock && clockStr.isNotBlank()) {
                 Text(
                     text = clockStr,
-                    color = Color.White.copy(alpha = 0.88f),
+                    color = fgColor.copy(alpha = 0.88f),
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Light,
                     letterSpacing = 1.sp,
@@ -291,7 +305,7 @@ fun AdvancedPlayerLandscapeStage(
                 contentAlignment = Alignment.Center,
             ) {
                 AdvancedCard3D(
-                    thumbnailUrl = mediaMetadata?.thumbnailUrl,
+                    thumbnailUrl = resolveArtworkUrl(mediaMetadata?.thumbnailUrl?.toHighQualityThumbnail(), mediaMetadata?.id),
                     title = mediaMetadata?.title.orEmpty(),
                     config = config,
                     isPlaying = isPlaying,
@@ -310,7 +324,7 @@ fun AdvancedPlayerLandscapeStage(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = mediaMetadata?.title.orEmpty().ifBlank { AppLocaleManager.localized("Not Playing", "Tidak Ada Lagu") },
-                        color = Color.White,
+                        color = fgColor,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
@@ -318,7 +332,7 @@ fun AdvancedPlayerLandscapeStage(
                     )
                     Text(
                         text = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = fgMuted,
                         fontSize = 12.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -331,7 +345,7 @@ fun AdvancedPlayerLandscapeStage(
                     Icon(
                         painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
                         contentDescription = null,
-                        tint = if (isLiked) Color(0xFFFB7185) else Color.White.copy(alpha = 0.85f),
+                        tint = if (isLiked) Color(0xFFFB7185) else fgColor.copy(alpha = 0.85f),
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -342,7 +356,7 @@ fun AdvancedPlayerLandscapeStage(
                     Icon(
                         painter = painterResource(R.drawable.more_vert),
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = fgColor.copy(alpha = 0.85f),
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -368,12 +382,12 @@ fun AdvancedPlayerLandscapeStage(
                 ) {
                     Text(
                         text = makeTimeString(shownPos),
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = fgMuted,
                         fontSize = 10.5.sp,
                     )
                     Text(
                         text = makeTimeString(durationMs),
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = fgMuted,
                         fontSize = 10.5.sp,
                     )
                 }
@@ -390,7 +404,7 @@ fun AdvancedPlayerLandscapeStage(
                         Icon(
                             painter = painterResource(R.drawable.shuffle),
                             contentDescription = null,
-                            tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.65f),
+                            tint = if (shuffleEnabled) activeAccent else fgColor.copy(alpha = 0.65f),
                             modifier = Modifier.size(19.dp),
                         )
                     }
@@ -398,7 +412,7 @@ fun AdvancedPlayerLandscapeStage(
                         Icon(
                             painter = painterResource(R.drawable.skip_previous),
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = fgColor,
                             modifier = Modifier.size(28.dp),
                         )
                     }
@@ -408,13 +422,13 @@ fun AdvancedPlayerLandscapeStage(
                             .clip(CircleShape)
                             .clickable { playerConnection.togglePlayPause() },
                         shape = CircleShape,
-                        color = Color.White,
+                        color = playBtnBg,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
                                 contentDescription = null,
-                                tint = Color(0xFF0B0E16),
+                                tint = playBtnTint,
                                 modifier = Modifier.size(28.dp),
                             )
                         }
@@ -423,7 +437,7 @@ fun AdvancedPlayerLandscapeStage(
                         Icon(
                             painter = painterResource(R.drawable.skip_next),
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = fgColor,
                             modifier = Modifier.size(28.dp),
                         )
                     }
@@ -431,7 +445,7 @@ fun AdvancedPlayerLandscapeStage(
                         Icon(
                             painter = painterResource(if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat),
                             contentDescription = null,
-                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.65f),
+                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) activeAccent else fgColor.copy(alpha = 0.65f),
                             modifier = Modifier.size(19.dp),
                         )
                     }
@@ -453,14 +467,15 @@ fun AdvancedPlayerLandscapeStage(
             ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color.White.copy(alpha = if (rightTab == "lyrics") 0.24f else 0.08f),
+                    color = if (rightTab == "lyrics") chipBgActive else chipBg,
+                    border = if (rightTab == "lyrics") BorderStroke(1.dp, chipBorder) else null,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { rightTab = "lyrics" },
                 ) {
                     Text(
                         text = AppLocaleManager.localized("Lyrics", "Lirik"),
-                        color = Color.White,
+                        color = fgColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
@@ -469,14 +484,15 @@ fun AdvancedPlayerLandscapeStage(
                 if (config.showQueueButton) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = Color.White.copy(alpha = if (rightTab == "queue") 0.24f else 0.08f),
+                        color = if (rightTab == "queue") chipBgActive else chipBg,
+                        border = if (rightTab == "queue") BorderStroke(1.dp, chipBorder) else null,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .clickable { rightTab = "queue" },
                     ) {
                         Text(
                             text = AppLocaleManager.localized("Queue (${queueWindows.size})", "Antrian (${queueWindows.size})"),
-                            color = Color.White,
+                            color = fgColor,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
@@ -486,39 +502,63 @@ fun AdvancedPlayerLandscapeStage(
                 Spacer(Modifier.weight(1f))
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color.White.copy(alpha = 0.14f),
+                    color = chipBgActive,
+                    border = BorderStroke(1.dp, chipBorder),
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { onExitLandscape() },
                 ) {
-                    Text(
-                        text = AppLocaleManager.localized("Portrait", "Portrait"),
-                        color = Color.White,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                    )
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.fullscreen),
+                            contentDescription = null,
+                            tint = fgColor,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = AppLocaleManager.localized("Portrait", "Portrait"),
+                            color = fgColor,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color.White.copy(alpha = 0.12f),
+                    color = chipBg,
+                    border = BorderStroke(1.dp, chipBorder),
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { onOpenEditor() },
                 ) {
-                    Text(
-                        text = AppLocaleManager.localized("Edit", "Edit"),
-                        color = Color.White,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                    )
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.edit),
+                            contentDescription = null,
+                            tint = fgColor,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = AppLocaleManager.localized("Edit", "Edit"),
+                            color = fgColor,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
                 IconButton(onClick = onCollapse, modifier = Modifier.size(34.dp)) {
                     Icon(
                         painter = painterResource(R.drawable.expand_more),
-                        contentDescription = null,
-                        tint = Color.White,
+                        contentDescription = AppLocaleManager.localized("Return to Portrait", "Kembali ke Portrait"),
+                        tint = fgColor,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -547,7 +587,8 @@ fun AdvancedPlayerLandscapeStage(
                                 val isCur = idx == currentWindowIndex
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = if (isCur) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f),
+                                    color = if (isCur) chipBgActive else chipBg,
+                                    border = if (isCur) BorderStroke(1.dp, chipBorder) else null,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
@@ -562,7 +603,7 @@ fun AdvancedPlayerLandscapeStage(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         AsyncImage(
-                                            model = itemMeta?.thumbnailUrl,
+                                            model = resolveArtworkUrl(itemMeta?.thumbnailUrl, itemMeta?.id),
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
@@ -572,7 +613,7 @@ fun AdvancedPlayerLandscapeStage(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = itemMeta?.title ?: window.mediaItem.mediaId,
-                                                color = Color.White,
+                                                color = fgColor,
                                                 fontSize = 13.sp,
                                                 fontWeight = if (isCur) FontWeight.ExtraBold else FontWeight.SemiBold,
                                                 maxLines = 1,
@@ -580,7 +621,7 @@ fun AdvancedPlayerLandscapeStage(
                                             )
                                             Text(
                                                 text = itemMeta?.artists?.joinToString(", ") { it.name }.orEmpty(),
-                                                color = Color.White.copy(alpha = 0.65f),
+                                                color = fgMuted,
                                                 fontSize = 11.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
@@ -590,7 +631,7 @@ fun AdvancedPlayerLandscapeStage(
                                             Icon(
                                                 painter = painterResource(R.drawable.play),
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
+                                                tint = activeAccent,
                                                 modifier = Modifier.size(16.dp),
                                             )
                                         }
