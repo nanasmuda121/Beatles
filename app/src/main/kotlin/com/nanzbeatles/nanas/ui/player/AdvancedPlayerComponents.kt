@@ -26,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -117,10 +118,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Interactive 3D album artwork card inspired by Poster Mode:
+ * Interactive 3D album / glass player card inspired by Poster Mode & card-reff.jpg:
  * - User-configurable 3D tilt (X / Y / Z)
- * - Soft side-to-side glass shine sweep (NO blinding flash over the image)
+ * - Soft side-to-side diagonal glass reflection (NO blinding flash over the image)
  * - Optional gentle floating elliptical wave motion
+ * - When [config.glassCardStyle] is true, renders the frosted translucent Beatles glass card
+ *   (brand badge, artwork, title/artist/heart, mini progress, prev/play/next, volume bar; NO 3-dot!)
  */
 @Composable
 fun AdvancedCard3D(
@@ -129,14 +132,24 @@ fun AdvancedCard3D(
     config: AdvancedPlayerConfig,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
+    artist: String = "",
+    isLiked: Boolean = false,
+    positionMs: Long = 0L,
+    durationMs: Long = 0L,
+    volumeFraction: Float = 0.8f,
+    isPreview: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
+    onPrev: (() -> Unit)? = null,
+    onPlayPause: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current.density
     val infinite = rememberInfiniteTransition(label = "advCard3d")
 
-    val shineDur = (3800f / config.shineSpeed.coerceIn(0.3f, 2.5f)).toInt().coerceAtLeast(1200)
+    val shineDur = (4200f / config.shineSpeed.coerceIn(0.3f, 2.5f)).toInt().coerceAtLeast(1300)
     val shinePhase by infinite.animateFloat(
-        initialValue = -0.45f,
-        targetValue = 1.45f,
+        initialValue = -0.55f,
+        targetValue = 1.55f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = shineDur, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
@@ -157,83 +170,407 @@ fun AdvancedCard3D(
 
     val activeWave = config.waveEnabled && isPlaying
     val amp = config.waveAmplitude.coerceIn(0.2f, 2.0f)
-    val waveDy = if (activeWave) sin(waveRad) * 9f * amp else 0f
-    val waveDx = if (activeWave) cos(waveRad * 0.5f) * 3.5f * amp else 0f
-    val waveRotX = if (activeWave) cos(waveRad) * 3.0f * amp else 0f
-    val waveRotY = if (activeWave) sin(waveRad) * 3.6f * amp else 0f
-    val shape = RoundedCornerShape(config.cornerRadiusDp.dp)
+    val waveDy = if (activeWave) sin(waveRad) * 8f * amp else 0f
+    val waveDx = if (activeWave) cos(waveRad * 0.5f) * 3f * amp else 0f
+    val waveRotX = if (activeWave) cos(waveRad) * 2.8f * amp else 0f
+    val waveRotY = if (activeWave) sin(waveRad) * 3.4f * amp else 0f
+    val radiusDp = config.cornerRadiusDp.dp
+    val shape = RoundedCornerShape(radiusDp)
+    val glassBorderBrush = Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = 0.62f),
+            Color.White.copy(alpha = 0.16f),
+            Color.White.copy(alpha = 0.36f),
+        )
+    )
 
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                rotationX = config.tiltX + waveRotX
-                rotationY = config.tiltY + waveRotY
-                rotationZ = config.tiltZ
-                translationX = waveDx * density
-                translationY = waveDy * density
-                scaleX = config.cardScale
-                scaleY = config.cardScale
-                cameraDistance = 11f * density
-                shadowElevation = 24f
-                this.shape = shape
-                clip = true
-            }
-            .background(Color(0xFF141824), shape)
-            .border(
-                width = 1.dp,
-                color = Color.White.copy(alpha = 0.22f),
-                shape = shape,
-            )
-            .drawWithContent {
-                drawContent()
-                if (config.sideShineEnabled) {
-                    // Horizontal side-to-side glass shine strip (NO bright white image flash)
-                    val cx = shinePhase * size.width
-                    val halfW = size.width * 0.24f
+    val cardBaseMod = modifier
+        .graphicsLayer {
+            rotationX = config.tiltX + waveRotX
+            rotationY = config.tiltY + waveRotY
+            rotationZ = config.tiltZ
+            translationX = waveDx * density
+            translationY = waveDy * density
+            scaleX = config.cardScale
+            scaleY = config.cardScale
+            cameraDistance = 12f * density
+            shadowElevation = if (isPreview) 10f else 28f
+            this.shape = shape
+            clip = true
+        }
+
+    if (config.glassCardStyle) {
+        Box(
+            modifier = cardBaseMod
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            Color(0xFF1E222E).copy(alpha = 0.54f),
+                            Color.White.copy(alpha = 0.14f),
+                        )
+                    ),
+                    shape,
+                )
+                .border(width = if (isPreview) 1.dp else 1.5.dp, brush = glassBorderBrush, shape = shape)
+                .drawWithContent {
+                    drawContent()
+                    // Static subtle top-left frosted gloss facet (matches card-reff.jpg)
                     drawRect(
                         brush = Brush.linearGradient(
                             colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.35f to Color.White.copy(alpha = 0.05f),
-                                0.50f to Color.White.copy(alpha = 0.16f),
-                                0.65f to Color.White.copy(alpha = 0.05f),
+                                0.0f to Color.White.copy(alpha = 0.14f),
+                                0.38f to Color.White.copy(alpha = 0.04f),
+                                0.40f to Color.Transparent,
                                 1.0f to Color.Transparent,
                             ),
-                            start = Offset(cx - halfW, size.height * 0.2f),
-                            end = Offset(cx + halfW, size.height * 0.8f),
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width * 0.9f, size.height),
                         ),
                     )
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (!thumbnailUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = thumbnailUrl,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                Color(0xFF0E1320),
-                            )
+                    if (config.sideShineEnabled) {
+                        val cx = shinePhase * size.width
+                        val halfW = size.width * 0.26f
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.36f to Color.White.copy(alpha = 0.05f),
+                                    0.50f to Color.White.copy(alpha = 0.18f),
+                                    0.64f to Color.White.copy(alpha = 0.05f),
+                                    1.0f to Color.Transparent,
+                                ),
+                                start = Offset(cx - halfW, size.height * 0.1f),
+                                end = Offset(cx + halfW, size.height * 0.9f),
+                            ),
                         )
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.music_note),
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(56.dp),
+                    }
+                },
+        ) {
+            if (isPreview) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color.White.copy(alpha = 0.85f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("B", color = Color(0xFF141824), fontSize = 6.sp, fontWeight = FontWeight.Black)
+                        }
+                        Text("Beatles", color = Color.White, fontSize = 6.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), Color(0xFF141824))
+                                )
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.music_note),
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.75f)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color.White.copy(alpha = 0.72f))
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color.White.copy(alpha = 0.3f))
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(0.7f),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Icon(painterResource(R.drawable.skip_previous), null, tint = Color.White, modifier = Modifier.size(8.dp))
+                        Icon(painterResource(R.drawable.pause), null, tint = Color.White, modifier = Modifier.size(8.dp))
+                        Icon(painterResource(R.drawable.skip_next), null, tint = Color.White, modifier = Modifier.size(8.dp))
+                    }
+                }
+            } else {
+                val safeDur = durationMs.coerceAtLeast(1L)
+                val progressFrac = (positionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+                val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    // Card Brand Header (matches card-reff.jpg, NO 3-dot icon!)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(17.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color.White.copy(alpha = 0.22f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.52f), RoundedCornerShape(5.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "B",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                        }
+                        Text(
+                            text = "Beatles",
+                            color = Color.White.copy(alpha = 0.94f),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.3.sp,
+                        )
+                    }
+
+                    // Album Art Square
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape((config.cornerRadiusDp * 0.58f).coerceIn(8f, 18f).dp))
+                            .background(Color(0xFF141824)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = thumbnailUrl,
+                                contentDescription = title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.music_note),
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(44.dp),
+                            )
+                        }
+                    }
+
+                    // Title + Artist + Heart
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title.ifBlank { AppLocaleManager.localized("Not Playing", "Tidak Ada Lagu") },
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (artist.isNotBlank()) {
+                                Text(
+                                    text = artist,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Icon(
+                            painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
+                            contentDescription = null,
+                            tint = if (isLiked) Color(0xFFFF4D67) else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable(enabled = onToggleLike != null) { onToggleLike?.invoke() },
+                        )
+                    }
+
+                    // Mini Progress Bar + Elapsed / Remaining (matches card-reff.jpg)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(Color.White.copy(alpha = 0.25f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(progressFrac)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(Color.White),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = makeTimeString(positionMs),
+                                color = Color.White.copy(alpha = 0.74f),
+                                fontSize = 8.sp,
+                            )
+                            Text(
+                                text = if (durationMs > 0L) "-${makeTimeString(remainingMs)}" else "-0:00",
+                                color = Color.White.copy(alpha = 0.74f),
+                                fontSize = 8.sp,
+                            )
+                        }
+                    }
+
+                    // Mini Prev / Play-Pause / Next
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.skip_previous),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable(enabled = onPrev != null) { onPrev?.invoke() },
+                        )
+                        Icon(
+                            painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clickable(enabled = onPlayPause != null) { onPlayPause?.invoke() },
+                        )
+                        Icon(
+                            painter = painterResource(R.drawable.skip_next),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable(enabled = onNext != null) { onNext?.invoke() },
+                        )
+                    }
+
+                    // Mini Volume Indicator
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.volume_down),
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.62f),
+                            modifier = Modifier.size(10.dp),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(2.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(Color.White.copy(alpha = 0.22f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(volumeFraction.coerceIn(0f, 1f))
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(Color.White.copy(alpha = 0.85f)),
+                            )
+                        }
+                        Icon(
+                            painter = painterResource(R.drawable.volume_up),
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.62f),
+                            modifier = Modifier.size(10.dp),
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        Box(
+            modifier = cardBaseMod
+                .background(Color(0xFF141824), shape)
+                .border(width = 1.dp, color = Color.White.copy(alpha = 0.22f), shape = shape)
+                .drawWithContent {
+                    drawContent()
+                    if (config.sideShineEnabled) {
+                        val cx = shinePhase * size.width
+                        val halfW = size.width * 0.24f
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colorStops = arrayOf(
+                                    0.0f to Color.Transparent,
+                                    0.35f to Color.White.copy(alpha = 0.05f),
+                                    0.50f to Color.White.copy(alpha = 0.16f),
+                                    0.65f to Color.White.copy(alpha = 0.05f),
+                                    1.0f to Color.Transparent,
+                                ),
+                                start = Offset(cx - halfW, size.height * 0.2f),
+                                end = Offset(cx + halfW, size.height * 0.8f),
+                            ),
+                        )
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                    Color(0xFF0E1320),
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.music_note),
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(if (isPreview) 22.dp else 56.dp),
+                    )
+                }
             }
         }
     }
@@ -719,29 +1056,39 @@ fun AdvancedPlayerLandscapeStage(
         }
     }
 
-    // CENTER COLUMN: Clean dramatic 3D Album Cover Card
+    // CENTER COLUMN: Clean dramatic 3D Glass Player Card (card-reff.jpg) or Artwork Card
     val coverSide: @Composable () -> Unit = {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 14.dp),
+                .padding(horizontal = 6.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val targetRatio = if (config.glassCardStyle) 0.74f else 1f
+            val cardH = minOf(maxHeight * 0.94f, maxWidth * 0.94f / targetRatio)
+            val cardW = cardH * targetRatio
             AdvancedCard3D(
                 thumbnailUrl = resolveArtworkUrl(mediaMetadata?.thumbnailUrl?.toHighQualityThumbnail(), mediaMetadata?.id),
                 title = mediaMetadata?.title.orEmpty(),
+                artist = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
                 config = config,
                 isPlaying = isPlaying,
-                modifier = Modifier
-                    .fillMaxWidth(0.88f)
-                    .aspectRatio(1f),
+                isLiked = isLiked,
+                positionMs = sliderPositionProvider() ?: positionMs,
+                durationMs = durationMs,
+                volumeFraction = effectiveDisplayVolume,
+                onToggleLike = { playerConnection.toggleLike() },
+                onPrev = { if (!isListenTogetherGuest && canSkipPrevious) playerConnection.seekToPrevious() },
+                onPlayPause = onPlayPauseClick,
+                onNext = { if (!isListenTogetherGuest && canSkipNext) playerConnection.seekToNext() },
+                modifier = Modifier.size(width = cardW, height = cardH),
             )
         }
     }
 
     // RIGHT COLUMN: Compact Lyrics/Queue + Portrait/Collapse header + Utility Dock UNDER Lyrics (NO 3-dot!)
     val lyricsSide: @Composable () -> Unit = {
-        val compactLyricSizeSp = (config.lyricFontSizeSp * 0.58f).coerceIn(11.5f, 14.5f)
+        val compactLyricSizeSp = (config.lyricFontSizeSp * 0.64f).coerceIn(12.5f, 15.5f)
         Column(
             modifier = Modifier
                 .fillMaxHeight()
@@ -1151,14 +1498,22 @@ fun AdvancedPlayerLandscapeStage(
         }
     }
 
+    val orderedSlots = remember(config.slotOrder) {
+        AdvancedPlayerConfig.normalizeSlotOrder(config.slotOrder)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.systemBars),
     ) {
-        Box(modifier = Modifier.weight(0.32f).fillMaxHeight()) { controlsSide() }
-        Box(modifier = Modifier.weight(0.32f).fillMaxHeight()) { coverSide() }
-        Box(modifier = Modifier.weight(0.36f).fillMaxHeight()) { lyricsSide() }
+        orderedSlots.forEach { slot ->
+            when (slot) {
+                "controls" -> Box(modifier = Modifier.weight(0.32f).fillMaxHeight()) { controlsSide() }
+                "cover" -> Box(modifier = Modifier.weight(0.32f).fillMaxHeight()) { coverSide() }
+                else -> Box(modifier = Modifier.weight(0.36f).fillMaxHeight()) { lyricsSide() }
+            }
+        }
     }
 }
 
@@ -1246,56 +1601,81 @@ fun AdvancedPlayerEditorDialog(
                             isMusicPlaying = true,
                         )
                     }
-                    val cardW = cfg.splitRatio.coerceIn(0.36f, 0.56f)
-                    val textW = (1f - cardW).coerceAtLeast(0.4f)
+                    val previewSlots = remember(cfg.slotOrder) {
+                        AdvancedPlayerConfig.normalizeSlotOrder(cfg.slotOrder)
+                    }
+                    val previewFg = if (isDark) Color.White else (activeTheme.resolvePalette(false).preferredTextHex?.let(::Color) ?: Color(0xFF24141E))
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(14.dp),
+                            .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        val previewCard: @Composable () -> Unit = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                AdvancedCard3D(
-                                    thumbnailUrl = null,
-                                    title = "Preview",
-                                    config = cfg,
-                                    isPlaying = true,
+                        previewSlots.forEach { slot ->
+                            when (slot) {
+                                "controls" -> Column(
                                     modifier = Modifier
-                                        .size(102.dp),
-                                )
+                                        .weight(0.32f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(previewFg.copy(alpha = 0.08f))
+                                        .padding(6.dp),
+                                    verticalArrangement = Arrangement.SpaceEvenly,
+                                ) {
+                                    Box(Modifier.fillMaxWidth(0.75f).height(6.dp).clip(RoundedCornerShape(4.dp)).background(previewFg.copy(alpha = 0.72f)))
+                                    Box(Modifier.fillMaxWidth(0.5f).height(4.dp).clip(RoundedCornerShape(4.dp)).background(previewFg.copy(alpha = 0.4f)))
+                                    Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(99.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                        Icon(painterResource(R.drawable.skip_previous), null, tint = previewFg, modifier = Modifier.size(11.dp))
+                                        Icon(painterResource(R.drawable.play), null, tint = previewFg, modifier = Modifier.size(13.dp))
+                                        Icon(painterResource(R.drawable.skip_next), null, tint = previewFg, modifier = Modifier.size(11.dp))
+                                    }
+                                }
+                                "cover" -> Box(
+                                    modifier = Modifier
+                                        .weight(0.32f)
+                                        .fillMaxHeight(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AdvancedCard3D(
+                                        thumbnailUrl = null,
+                                        title = "Preview",
+                                        config = cfg,
+                                        isPlaying = true,
+                                        isPreview = true,
+                                        modifier = if (cfg.glassCardStyle) Modifier.size(width = 86.dp, height = 114.dp) else Modifier.size(88.dp),
+                                    )
+                                }
+                                else -> Column(
+                                    modifier = Modifier
+                                        .weight(0.36f)
+                                        .fillMaxHeight()
+                                        .padding(horizontal = 4.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text(
+                                        text = AppLocaleManager.localized("Main lyric", "Lirik utama"),
+                                        color = previewFg,
+                                        fontSize = ((cfg.lyricFontSizeSp * 0.56f).coerceIn(10f, 13f)).sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = AppLocaleManager.localized("Translation", "Terjemahan"),
+                                        color = previewFg.copy(alpha = 0.55f),
+                                        fontSize = ((cfg.lyricFontSizeSp * 0.40f).coerceIn(8f, 10f)).sp,
+                                        maxLines = 1,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = AppLocaleManager.localized("Next line...", "Baris berikutnya..."),
+                                        color = previewFg.copy(alpha = 0.36f),
+                                        fontSize = ((cfg.lyricFontSizeSp * 0.52f).coerceIn(9f, 12f)).sp,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
-                        }
-                        val previewLyrics: @Composable () -> Unit = {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Text(
-                                    text = AppLocaleManager.localized("Synced lyric preview", "Pratinjau lirik sinkron"),
-                                    color = Color.White,
-                                    fontSize = (cfg.lyricFontSizeSp * 0.62f).sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = AppLocaleManager.localized("Theme effects shine through", "Efek tema menembus player"),
-                                    color = Color.White.copy(alpha = 0.5f),
-                                    fontSize = (cfg.lyricFontSizeSp * 0.52f).sp,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                        if (cfg.cardOnRight) {
-                            Box(Modifier.weight(textW)) { previewLyrics() }
-                            Box(Modifier.weight(cardW)) { previewCard() }
-                        } else {
-                            Box(Modifier.weight(cardW)) { previewCard() }
-                            Box(Modifier.weight(textW)) { previewLyrics() }
                         }
                     }
                 }
@@ -1311,6 +1691,122 @@ fun AdvancedPlayerEditorDialog(
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    // Interactive 3-Slot Puzzle Position Configurator
+                    var pickedSlotIdx by remember { mutableStateOf<Int?>(null) }
+                    val curSlots = AdvancedPlayerConfig.normalizeSlotOrder(cfg.slotOrder)
+                    Text(
+                        text = AppLocaleManager.localized(
+                            "Puzzle Layout (tap 2 blocks to swap position)",
+                            "Tata Letak Puzzle (ketuk 2 kotak untuk tukar posisi)"
+                        ),
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        curSlots.forEachIndexed { idx, slot ->
+                            val isPicked = pickedSlotIdx == idx
+                            val posLabel = when (idx) {
+                                0 -> AppLocaleManager.localized("Left", "Kiri")
+                                1 -> AppLocaleManager.localized("Center", "Tengah")
+                                else -> AppLocaleManager.localized("Right", "Kanan")
+                            }
+                            val slotLabel = when (slot) {
+                                "controls" -> AppLocaleManager.localized("Controls", "Kontrol")
+                                "cover" -> AppLocaleManager.localized("3D Cover", "Cover 3D")
+                                else -> AppLocaleManager.localized("Lyrics", "Lirik")
+                            }
+                            val slotIcon = when (slot) {
+                                "controls" -> R.drawable.graphic_eq
+                                "cover" -> R.drawable.music_note
+                                else -> R.drawable.queue_music
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f),
+                                border = BorderStroke(
+                                    width = if (isPicked) 1.5.dp else 1.dp,
+                                    color = if (isPicked) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.20f),
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        val prev = pickedSlotIdx
+                                        if (prev == null) {
+                                            pickedSlotIdx = idx
+                                        } else if (prev == idx) {
+                                            pickedSlotIdx = null
+                                        } else {
+                                            val swapped = curSlots.toMutableList()
+                                            val tmp = swapped[prev]
+                                            swapped[prev] = swapped[idx]
+                                            swapped[idx] = tmp
+                                            update(cfg.copy(slotOrder = swapped))
+                                            pickedSlotIdx = null
+                                        }
+                                    },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(posLabel, color = Color.White.copy(alpha = 0.55f), fontSize = 9.5.sp)
+                                    Icon(painterResource(slotIcon), null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Text(slotLabel, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (idx > 0) {
+                                            Text(
+                                                "◀",
+                                                color = Color.White.copy(alpha = 0.75f),
+                                                fontSize = 11.sp,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        val swapped = curSlots.toMutableList()
+                                                        val tmp = swapped[idx - 1]
+                                                        swapped[idx - 1] = swapped[idx]
+                                                        swapped[idx] = tmp
+                                                        update(cfg.copy(slotOrder = swapped))
+                                                        pickedSlotIdx = null
+                                                    }
+                                                    .padding(horizontal = 4.dp),
+                                            )
+                                        }
+                                        if (idx < 2) {
+                                            Text(
+                                                "▶",
+                                                color = Color.White.copy(alpha = 0.75f),
+                                                fontSize = 11.sp,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        val swapped = curSlots.toMutableList()
+                                                        val tmp = swapped[idx + 1]
+                                                        swapped[idx + 1] = swapped[idx]
+                                                        swapped[idx] = tmp
+                                                        update(cfg.copy(slotOrder = swapped))
+                                                        pickedSlotIdx = null
+                                                    }
+                                                    .padding(horizontal = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    EditorSwitchRow(
+                        label = AppLocaleManager.localized("3D Glass Beatles Card Frame", "Frame Card Kaca 3D Beatles"),
+                        checked = cfg.glassCardStyle,
+                        onToggle = { update(cfg.copy(glassCardStyle = it)) },
+                    )
+
                     Text(
                         text = AppLocaleManager.localized("Presets", "Preset"),
                         color = Color.White.copy(alpha = 0.72f),
@@ -1422,18 +1918,6 @@ fun AdvancedPlayerEditorDialog(
                         )
                     }
 
-                    EditorSwitchRow(
-                        label = AppLocaleManager.localized("Place 3D Card on Right", "Posisi Card 3D di Kanan"),
-                        checked = cfg.cardOnRight,
-                        onToggle = { update(cfg.copy(cardOnRight = it)) },
-                    )
-                    EditorSliderRow(
-                        label = AppLocaleManager.localized("Card Panel Width", "Lebar Panel Card"),
-                        valueLabel = "${(cfg.splitRatio * 100).toInt()}%",
-                        value = cfg.splitRatio,
-                        range = 0.36f..0.56f,
-                        onChange = { update(cfg.copy(splitRatio = it)) },
-                    )
                     EditorSliderRow(
                         label = AppLocaleManager.localized("Card Scale", "Skala Card 3D"),
                         valueLabel = "${(cfg.cardScale * 100).toInt()}%",

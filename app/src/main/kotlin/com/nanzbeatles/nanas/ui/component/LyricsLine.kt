@@ -280,16 +280,19 @@ internal fun LyricsLine(
                     )
                 }
 
+                val subFontSizeSp = (lyricsTextSize * 0.72f).coerceIn(9.0f, 17f)
+                val subLineHeightSp = (lyricsTextSize * 0.94f).coerceIn(11.5f, 22f)
                 if (romanizeLyrics && enabledLanguages.isNotEmpty()) {
                     subText?.let {
                         Text(
                             text = it,
                             fontFamily = lyricsFontFamily,
-                            fontSize = 18.sp,
+                            fontSize = subFontSizeSp.sp,
+                            lineHeight = subLineHeightSp.sp,
                             color = expressiveAccent.copy(alpha = if (isActiveLine) 0.65f else 0.35f),
                             textAlign = agentTextAlign,
                             fontWeight = FontWeight.Normal,
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier.padding(top = if (compactMode) 1.dp else 4.dp)
                         )
                     }
                 }
@@ -299,12 +302,12 @@ internal fun LyricsLine(
                     Text(
                         text = it,
                         fontFamily = lyricsFontFamily,
-                        fontSize = 18.sp,
-                        lineHeight = 24.sp,
+                        fontSize = subFontSizeSp.sp,
+                        lineHeight = subLineHeightSp.sp,
                         color = expressiveAccent.copy(alpha = if (isActiveLine) 0.56f else 0.30f),
                         textAlign = agentTextAlign,
                         fontWeight = FontWeight.Normal,
-                        modifier = Modifier.padding(top = 6.dp)
+                        modifier = Modifier.padding(top = if (compactMode) 2.dp else 5.dp)
                     )
                 }
             }

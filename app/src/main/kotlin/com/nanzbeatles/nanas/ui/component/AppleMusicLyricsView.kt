@@ -248,6 +248,19 @@ fun AppleMusicLyricsView(
         }
     }
 
+    val appLangTag = com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag
+    val effectiveTargetLang = if (
+        autoTranslateLyricsMismatch ||
+        translateLanguage.isBlank() ||
+        translateLanguage.equals("auto", ignoreCase = true) ||
+        translateLanguage.equals("id", ignoreCase = true) ||
+        translateLanguage.equals("en", ignoreCase = true)
+    ) {
+        appLangTag
+    } else {
+        translateLanguage
+    }
+
     LaunchedEffect(
         lines,
         autoTranslateLyrics,
@@ -256,7 +269,7 @@ fun AppleMusicLyricsView(
         openRouterBaseUrl,
         openRouterModel,
         translateMode,
-        translateLanguage,
+        effectiveTargetLang,
         translationProvider
     ) {
         LyricsTranslationHelper.resetStatus()
@@ -266,7 +279,7 @@ fun AppleMusicLyricsView(
                 LyricsTranslationHelper.resetStatus()
                 return@LaunchedEffect
             }
-            val targetLang = if (autoTranslateLyricsMismatch) java.util.Locale.getDefault().language else translateLanguage
+            val targetLang = effectiveTargetLang
             val hasCached = LyricsTranslationHelper.applyCachedTranslations(lines, translateMode, targetLang, translationProvider)
             if (!hasCached && autoTranslateLyrics) {
                 val needsTranslation = lines.any { it.translatedTextFlow.value == null && it.text.isNotBlank() }

@@ -591,13 +591,26 @@ fun OriginalLyrics(
         }
     }
     
+    val appLangTag = com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag
+    val effectiveTargetLang = if (
+        autoTranslateLyricsMismatch ||
+        translateLanguage.isBlank() ||
+        translateLanguage.equals("auto", ignoreCase = true) ||
+        translateLanguage.equals("id", ignoreCase = true) ||
+        translateLanguage.equals("en", ignoreCase = true)
+    ) {
+        appLangTag
+    } else {
+        translateLanguage
+    }
+
     // Listen for manual trigger
-    LaunchedEffect(showLyrics, lines.size, openRouterApiKey, translateLanguage, translateMode, translationProvider) {
+    LaunchedEffect(showLyrics, lines.size, openRouterApiKey, effectiveTargetLang, translateMode, translationProvider) {
         LyricsTranslationHelper.manualTrigger.collect {
             if (showLyrics && lines.isNotEmpty()) {
                 LyricsTranslationHelper.translateLyrics(
                     lyrics = lines,
-                    targetLanguage = translateLanguage,
+                    targetLanguage = effectiveTargetLang,
                     apiKey = openRouterApiKey,
                     baseUrl = openRouterBaseUrl,
                     model = openRouterModel,
@@ -610,7 +623,7 @@ fun OriginalLyrics(
         }
     }
 
-    LaunchedEffect(lines, autoTranslateLyrics, autoTranslateLyricsMismatch, openRouterApiKey, translateMode, translateLanguage, translationProvider) {
+    LaunchedEffect(lines, autoTranslateLyrics, autoTranslateLyricsMismatch, openRouterApiKey, translateMode, effectiveTargetLang, translationProvider) {
         LyricsTranslationHelper.resetStatus()
         if (lines.isNotEmpty()) {
             // Reset and clear translations if auto-translate is disabled
@@ -621,7 +634,7 @@ fun OriginalLyrics(
             }
             
             // First, try to apply cached translations
-            val targetLang = if (autoTranslateLyricsMismatch) java.util.Locale.getDefault().language else translateLanguage
+            val targetLang = effectiveTargetLang
             val hasCached = LyricsTranslationHelper.applyCachedTranslations(lines, translateMode, targetLang, translationProvider)
             
             // If no cache and auto-translate is enabled, translate (uses selected provider or custom AI key)
@@ -2012,10 +2025,13 @@ fun OriginalLyrics(
                                     romanizeChineseLyrics)) {
                             // Show romanized text if available
                             val romanizedText by item.romanizedTextFlow.collectAsState()
+                            val subFontSp = (lyricsTextSize * 0.72f).coerceIn(9.0f, 17f)
+                            val subLineHeightSp = (lyricsTextSize * 0.94f).coerceIn(11.5f, 22f)
                             romanizedText?.let { romanized ->
                                 Text(
                                     text = romanized,
-                                    fontSize = 18.sp,
+                                    fontSize = subFontSp.sp,
+                                    lineHeight = subLineHeightSp.sp,
                                     color = expressiveAccent.copy(alpha = 0.6f),
                                     textAlign = when (lyricsTextPosition) {
                                         LyricsPosition.LEFT -> TextAlign.Left
@@ -2031,10 +2047,13 @@ fun OriginalLyrics(
                         // Show translated text if available
                         if (autoTranslateLyrics || openRouterApiKey.isNotBlank()) {
                             val translatedText by item.translatedTextFlow.collectAsState()
+                            val subFontSp = (lyricsTextSize * 0.72f).coerceIn(9.0f, 17f)
+                            val subLineHeightSp = (lyricsTextSize * 0.94f).coerceIn(11.5f, 22f)
                             translatedText?.let { translated ->
                                 Text(
                                     text = translated,
-                                    fontSize = 16.sp,
+                                    fontSize = subFontSp.sp,
+                                    lineHeight = subLineHeightSp.sp,
                                     color = expressiveAccent.copy(alpha = 0.5f),
                                     textAlign = when (lyricsTextPosition) {
                                         LyricsPosition.LEFT -> TextAlign.Left
@@ -2042,7 +2061,7 @@ fun OriginalLyrics(
                                         LyricsPosition.RIGHT -> TextAlign.Right
                                     },
                                     fontWeight = FontWeight.Normal,
-                                    modifier = Modifier.padding(top = 4.dp)
+                                    modifier = Modifier.padding(top = 2.dp)
                                 )
                             }
                         }

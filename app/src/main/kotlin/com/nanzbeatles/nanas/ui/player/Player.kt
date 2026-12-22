@@ -570,11 +570,23 @@ fun BottomSheetPlayer(
         .collectAsState(initial = null)
 
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showLandscapeEqDialog by remember { mutableStateOf(false) }
 
     if (showSleepTimerDialog) {
         com.nanzbeatles.nanas.ui.component.SleepTimerDialog(
             onDismiss = { showSleepTimerDialog = false }
         )
+    }
+
+    if (showLandscapeEqDialog) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showLandscapeEqDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            com.nanzbeatles.nanas.ui.screens.equalizer.EqScreen(
+                onDismiss = { showLandscapeEqDialog = false },
+            )
+        }
     }
 
     var showHardwareIntegrationDialog by remember { mutableStateOf(false) }
@@ -2029,10 +2041,7 @@ fun BottomSheetPlayer(
                         onToggleDownload = { mediaMetadata?.let { toggleDownload(it) } },
                         onShowSleepTimer = { showSleepTimerDialog = true },
                         onOpenEqualizer = {
-                            isAdvancedLandscape = false
-                            hostActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            state.collapseSoft()
-                            navController.navigate("equalizer")
+                            showLandscapeEqDialog = true
                         },
                         onShareSong = { showShareSheet = true },
                         onShowSongInfo = {

@@ -135,10 +135,15 @@ fun SleepTimerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+        val isLandscape = maxWidth > maxHeight
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 440.dp)
+                .fillMaxWidth(if (isLandscape) 0.72f else 0.92f)
+                .widthIn(max = if (isLandscape) 660.dp else 440.dp)
                 .clip(RoundedCornerShape(28.dp))
                 .border(
                     width = 1.dp,
@@ -693,6 +698,7 @@ fun SleepTimerDialog(
                     }
                 }
             }
+        }
         }
     }
 }

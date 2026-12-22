@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 @Immutable
 data class AdvancedPlayerConfig(
-    val tiltX: Float = 5f,
+    val tiltX: Float = 6f,
     val tiltY: Float = -10f,
     val tiltZ: Float = 0f,
     val sideShineEnabled: Boolean = true,
@@ -23,13 +23,15 @@ data class AdvancedPlayerConfig(
     val cardOnRight: Boolean = false,
     val splitRatio: Float = 0.45f,
     val cardScale: Float = 1.0f,
-    val cornerRadiusDp: Float = 20f,
+    val cornerRadiusDp: Float = 22f,
     val lyricFontSizeSp: Float = 22f,
     val showClock: Boolean = false,
     val showProgress: Boolean = true,
     val showControls: Boolean = true,
     val showQueueButton: Boolean = true,
     val showEffectsOverlay: Boolean = true,
+    val slotOrder: List<String> = DEFAULT_SLOT_ORDER,
+    val glassCardStyle: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("tiltX", tiltX.toDouble())
@@ -50,15 +52,33 @@ data class AdvancedPlayerConfig(
         put("showControls", showControls)
         put("showQueueButton", showQueueButton)
         put("showEffectsOverlay", showEffectsOverlay)
+        put("slotOrder", normalizeSlotOrder(slotOrder).joinToString(","))
+        put("glassCardStyle", glassCardStyle)
     }
 
     fun encode(): String = toJson().toString()
 
     companion object {
+        val DEFAULT_SLOT_ORDER: List<String> = listOf("controls", "cover", "lyrics")
+        private val VALID_SLOTS = setOf("controls", "cover", "lyrics")
+
+        fun normalizeSlotOrder(raw: List<String>?): List<String> {
+            val picked = raw.orEmpty()
+                .map { it.trim().lowercase() }
+                .filter { it in VALID_SLOTS }
+                .distinct()
+                .toMutableList()
+            DEFAULT_SLOT_ORDER.forEach { slot ->
+                if (slot !in picked) picked.add(slot)
+            }
+            return picked.take(3)
+        }
+
         fun fromJson(obj: JSONObject?): AdvancedPlayerConfig {
             if (obj == null) return AdvancedPlayerConfig()
+            val rawOrder = obj.optString("slotOrder", "").takeIf { it.isNotBlank() }?.split(",")
             return AdvancedPlayerConfig(
-                tiltX = obj.optDouble("tiltX", 5.0).toFloat().coerceIn(-35f, 35f),
+                tiltX = obj.optDouble("tiltX", 6.0).toFloat().coerceIn(-35f, 35f),
                 tiltY = obj.optDouble("tiltY", -10.0).toFloat().coerceIn(-35f, 35f),
                 tiltZ = obj.optDouble("tiltZ", 0.0).toFloat().coerceIn(-20f, 20f),
                 sideShineEnabled = obj.optBoolean("sideShineEnabled", true),
@@ -69,13 +89,15 @@ data class AdvancedPlayerConfig(
                 cardOnRight = obj.optBoolean("cardOnRight", false),
                 splitRatio = obj.optDouble("splitRatio", 0.45).toFloat().coerceIn(0.36f, 0.56f),
                 cardScale = obj.optDouble("cardScale", 1.0).toFloat().coerceIn(0.72f, 1.18f),
-                cornerRadiusDp = obj.optDouble("cornerRadiusDp", 20.0).toFloat().coerceIn(4f, 38f),
+                cornerRadiusDp = obj.optDouble("cornerRadiusDp", 22.0).toFloat().coerceIn(4f, 38f),
                 lyricFontSizeSp = obj.optDouble("lyricFontSizeSp", 22.0).toFloat().coerceIn(15f, 30f),
                 showClock = obj.optBoolean("showClock", false),
                 showProgress = obj.optBoolean("showProgress", true),
                 showControls = obj.optBoolean("showControls", true),
                 showQueueButton = obj.optBoolean("showQueueButton", true),
                 showEffectsOverlay = obj.optBoolean("showEffectsOverlay", true),
+                slotOrder = normalizeSlotOrder(rawOrder),
+                glassCardStyle = obj.optBoolean("glassCardStyle", true),
             )
         }
 
@@ -98,44 +120,47 @@ object AdvancedPlayerPresetStore {
     val builtInPresets: List<AdvancedPlayerPreset> = listOf(
         AdvancedPlayerPreset(
             id = "builtin_split",
-            name = "Clean Split",
+            name = "Classic 3-Col",
             isBuiltIn = true,
             config = AdvancedPlayerConfig(
-                tiltX = 4f, tiltY = -8f, tiltZ = 0f,
+                tiltX = 6f, tiltY = -10f, tiltZ = 0f,
                 sideShineEnabled = true, waveEnabled = false,
-                cardOnRight = false, splitRatio = 0.45f,
+                slotOrder = listOf("controls", "cover", "lyrics"),
+                glassCardStyle = true,
             ),
         ),
         AdvancedPlayerPreset(
-            id = "builtin_tilt",
-            name = "3D Dramatic",
+            id = "builtin_center_ctrl",
+            name = "Center Controls",
             isBuiltIn = true,
             config = AdvancedPlayerConfig(
-                tiltX = 12f, tiltY = -18f, tiltZ = -3f,
-                sideShineEnabled = true, shineSpeed = 1.25f,
-                waveEnabled = true, waveSpeed = 0.9f, waveAmplitude = 0.9f,
-                cardScale = 0.96f,
+                tiltX = 5f, tiltY = 12f, tiltZ = -1f,
+                sideShineEnabled = true, waveEnabled = false,
+                slotOrder = listOf("cover", "controls", "lyrics"),
+                glassCardStyle = true,
             ),
         ),
         AdvancedPlayerPreset(
             id = "builtin_wave",
-            name = "Poster Wave",
+            name = "Mirrored Wave",
             isBuiltIn = true,
             config = AdvancedPlayerConfig(
                 tiltX = 6f, tiltY = 14f, tiltZ = 2f,
                 sideShineEnabled = true, shineSpeed = 1.0f,
                 waveEnabled = true, waveSpeed = 1.15f, waveAmplitude = 1.25f,
-                cardOnRight = true, splitRatio = 0.46f,
+                slotOrder = listOf("lyrics", "cover", "controls"),
+                glassCardStyle = true,
             ),
         ),
         AdvancedPlayerPreset(
             id = "builtin_minimal",
-            name = "Flat Lyrics",
+            name = "Cover First",
             isBuiltIn = true,
             config = AdvancedPlayerConfig(
                 tiltX = 0f, tiltY = 0f, tiltZ = 0f,
                 sideShineEnabled = false, waveEnabled = false,
-                lyricFontSizeSp = 25f, splitRatio = 0.42f, showClock = true,
+                slotOrder = listOf("cover", "lyrics", "controls"),
+                glassCardStyle = false, showClock = true,
             ),
         ),
     )

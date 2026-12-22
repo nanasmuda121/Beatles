@@ -16,10 +16,12 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,7 +100,8 @@ import kotlin.math.roundToInt
 @Composable
 fun EqScreen(
     viewModel: EQViewModel = hiltViewModel(),
-    playbackState: PlaybackState? = null
+    playbackState: PlaybackState? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -179,7 +183,8 @@ fun EqScreen(
                 }
             }
         },
-        onDeleteProfile = { if (!isLockedByHost) viewModel.deleteProfile(it) }
+        onDeleteProfile = { if (!isLockedByHost) viewModel.deleteProfile(it) },
+        onDismiss = onDismiss,
     )
 
     if (showSavePresetDialog) {
@@ -260,7 +265,8 @@ private fun EqScreenContent(
     onProfileSelected: (String?) -> Unit,
     onImportCustomEQ: () -> Unit,
     onOpenSystemEqualizer: () -> Unit,
-    onDeleteProfile: (String) -> Unit
+    onDeleteProfile: (String) -> Unit,
+    onDismiss: (() -> Unit)? = null,
 ) {
     val activePresetName = remember(state.selectedPresetId, state.profiles, state.isEnabled, state.bassBoostPercent, AppLocaleManager.currentLanguageTag) {
         if (!state.isEnabled) {
@@ -277,15 +283,31 @@ private fun EqScreenContent(
         }
     }
 
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+    val isLandscape = maxWidth > maxHeight
+    val customProfiles = state.profiles.filter { it.isCustom }
+
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(if (isLandscape) 22.dp else 28.dp),
         color = Color.Transparent,
         tonalElevation = 0.dp,
         modifier = Modifier
-            .fillMaxWidth(0.95f)
-            .heightIn(max = 700.dp)
-            .padding(vertical = 12.dp)
-            .frostedGlassSurface(shape = RoundedCornerShape(28.dp), isHighlighted = true)
+            .then(
+                if (isLandscape) {
+                    Modifier
+                        .fillMaxWidth(0.96f)
+                        .fillMaxHeight(0.92f)
+                } else {
+                    Modifier
+                        .fillMaxWidth(0.95f)
+                        .heightIn(max = 700.dp)
+                        .padding(vertical = 12.dp)
+                }
+            )
+            .frostedGlassSurface(shape = RoundedCornerShape(if (isLandscape) 22.dp else 28.dp), isHighlighted = true)
             .testTag("equalizer_dialog_surface")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -293,14 +315,19 @@ private fun EqScreenContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
+                    .padding(
+                        start = if (isLandscape) 16.dp else 20.dp,
+                        end = if (isLandscape) 10.dp else 12.dp,
+                        top = if (isLandscape) 10.dp else 16.dp,
+                        bottom = if (isLandscape) 4.dp else 8.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.equalizer_header),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = if (isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -352,6 +379,14 @@ private fun EqScreenContent(
                         enabled = !isLockedByHost,
                         modifier = Modifier.testTag("eq_master_switch")
                     )
+                    if (onDismiss != null) {
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                painter = painterResource(R.drawable.close),
+                                contentDescription = AppLocaleManager.localized("Close", "Tutup"),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -386,6 +421,94 @@ private fun EqScreenContent(
                 }
             }
 
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.56f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        PresetModesRow(
+                            presets = state.presets,
+                            selectedPresetId = state.selectedPresetId,
+                            isEnabled = state.isEnabled,
+                            interactive = !isLockedByHost,
+                            onPresetSelected = onPresetSelected
+                        )
+                        EqFrequencyResponseCurve(
+                            bandGains = state.bandGains,
+                            bassBoostPercent = state.bassBoostPercent,
+                            isEnabled = state.isEnabled,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(86.dp)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                        TenBandGraphicSliders(
+                            bandGains = state.bandGains,
+                            isEnabled = state.isEnabled,
+                            interactive = !isLockedByHost,
+                            onBandGainChanged = onBandGainChanged,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(0.44f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        BassBoostControlSection(
+                            bassBoostPercent = state.bassBoostPercent,
+                            isEnabled = state.isEnabled,
+                            interactive = !isLockedByHost,
+                            onBassBoostChanged = onBassBoostChanged
+                        )
+                        PreampAndActionsSection(
+                            preampDb = state.preampDb,
+                            isEnabled = state.isEnabled,
+                            interactive = !isLockedByHost,
+                            onPreampChanged = onPreampChanged,
+                            onResetFlat = onResetFlat,
+                            onSaveCustomPreset = onSaveCustomPreset
+                        )
+                        if (customProfiles.isNotEmpty()) {
+                            HorizontalDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Text(
+                                text = AppLocaleManager.localized(
+                                    "Saved & AutoEQ Profiles (${customProfiles.size})",
+                                    "Profil Tersimpan & AutoEQ (${customProfiles.size})"
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                            )
+                            customProfiles.forEach { profile ->
+                                EQProfileItem(
+                                    profile = profile,
+                                    isSelected = state.isEnabled && state.selectedPresetId == profile.id,
+                                    interactive = !isLockedByHost,
+                                    onSelected = { onProfileSelected(profile.id) },
+                                    onDelete = { onDeleteProfile(profile.id) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            } else {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(bottom = 18.dp)
@@ -450,7 +573,6 @@ private fun EqScreenContent(
                 }
 
                 // 6. Saved & Imported Custom EQ Profiles
-                val customProfiles = state.profiles.filter { it.isCustom }
                 if (customProfiles.isNotEmpty()) {
                     item {
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -477,7 +599,9 @@ private fun EqScreenContent(
                     }
                 }
             }
+            }
         }
+    }
     }
 }
 
