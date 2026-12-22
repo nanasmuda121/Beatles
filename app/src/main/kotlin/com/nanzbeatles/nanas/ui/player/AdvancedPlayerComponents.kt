@@ -245,6 +245,7 @@ fun AdvancedPlayerLandscapeStage(
     onCollapse: () -> Unit,
     onOpenMenu: () -> Unit,
     onOpenEditor: () -> Unit,
+    onExitLandscape: () -> Unit = {},
     shuffleEnabled: Boolean,
     repeatMode: Int,
     onToggleShuffle: () -> Unit,
@@ -483,6 +484,21 @@ fun AdvancedPlayerLandscapeStage(
                     }
                 }
                 Spacer(Modifier.weight(1f))
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.White.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onExitLandscape() },
+                ) {
+                    Text(
+                        text = AppLocaleManager.localized("Portrait", "Portrait"),
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    )
+                }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = Color.White.copy(alpha = 0.12f),

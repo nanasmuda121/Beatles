@@ -255,6 +255,14 @@ fun BottomSheetPlayer(
     var showAdvancedEditor by remember { mutableStateOf(false) }
     val activeStyledTheme = com.nanzbeatles.nanas.ui.theme.LocalActiveStyledTheme.current
     val isLandscapeOrientation = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    LaunchedEffect(state.isExpanded, advancedPlayerEnabled) {
+        if (!state.isExpanded || !advancedPlayerEnabled) {
+            val act = context as? android.app.Activity
+            if (act != null && act.requestedOrientation != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+                act.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
     val playerBackground by rememberEnumPreference(
         key = PlayerBackgroundStyleKey,
         defaultValue = PlayerBackgroundStyle.BLUR
@@ -2169,11 +2177,19 @@ fun BottomSheetPlayer(
                                     else playerConnection.player.seekTo(targetMs)
                                     positionState.longValue = targetMs
                                 },
-                                onCollapse = { state.collapseSoft() },
+                                onCollapse = {
+                                    (context as? android.app.Activity)?.requestedOrientation =
+                                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                    state.collapseSoft()
+                                },
                                 onOpenMenu = {
                                     mediaMetadata?.let { openPlayerMoreMenu(it) }
                                 },
                                 onOpenEditor = { showAdvancedEditor = true },
+                                onExitLandscape = {
+                                    (context as? android.app.Activity)?.requestedOrientation =
+                                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                },
                                 shuffleEnabled = shuffleModeEnabled,
                                 repeatMode = repeatMode,
                                 onToggleShuffle = {
@@ -2305,7 +2321,33 @@ fun BottomSheetPlayer(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.width(38.dp))
+                                if (advancedPlayerEnabled) {
+                                    val topBtnShape = if (isEditorial) RoundedCornerShape(8.dp) else CircleShape
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(topBtnShape)
+                                            .background(TextBackgroundColor.copy(alpha = 0.14f))
+                                            .clickable {
+                                                (context as? android.app.Activity)?.requestedOrientation =
+                                                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.fullscreen),
+                                            contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                "Landscape Mode",
+                                                "Mode Landscape"
+                                            ),
+                                            tint = TextBackgroundColor,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                } else {
+                                    Spacer(modifier = Modifier.width(38.dp))
+                                }
 
                                 // Center: "SEDANG DIPUTAR" + Artist (Cover tab) or Song Title • Artist (Lyrics tab)
                                 Column(
