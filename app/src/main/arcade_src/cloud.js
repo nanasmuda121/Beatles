@@ -21,6 +21,9 @@
 
   function applyProfile(p, save = true) {
     if (!p || typeof p !== "object") return;
+    if (p.lang && window.ArcadeI18n) {
+      window.ArcadeI18n.setLang(p.lang, false);
+    }
     profile = {
       id: p.id || null,
       username: String(p.username || "tamu").slice(0, 24),

@@ -232,6 +232,19 @@ fun AppearanceSettings(
         com.nanzbeatles.nanas.constants.CanvasArtEnabledKey,
         defaultValue = true
     )
+    val (advancedPlayerEnabled, onAdvancedPlayerEnabledChange) = rememberPreference(
+        com.nanzbeatles.nanas.constants.AdvancedPlayerEnabledKey,
+        defaultValue = false
+    )
+    val (advancedConfigJson, onAdvancedConfigJsonChange) = rememberPreference(
+        com.nanzbeatles.nanas.constants.AdvancedPlayerConfigJsonKey,
+        defaultValue = ""
+    )
+    val (advancedPresetsJson, onAdvancedPresetsJsonChange) = rememberPreference(
+        com.nanzbeatles.nanas.constants.AdvancedPlayerPresetsJsonKey,
+        defaultValue = ""
+    )
+    var showAdvancedEditorDialog by rememberSaveable { mutableStateOf(false) }
     val (playerBackground, onPlayerBackgroundChange) =
         rememberEnumPreference(
             PlayerBackgroundStyleKey,
@@ -648,6 +661,20 @@ fun AppearanceSettings(
                     PlayerButtonsStyle.TERTIARY -> stringResource(R.string.tertiary_color_style)
                 }
             }
+        )
+    }
+
+    if (showAdvancedEditorDialog) {
+        com.nanzbeatles.nanas.ui.player.AdvancedPlayerEditorDialog(
+            initialConfig = com.nanzbeatles.nanas.ui.player.AdvancedPlayerConfig.decode(advancedConfigJson),
+            customPresets = com.nanzbeatles.nanas.ui.player.AdvancedPlayerPresetStore.decodeCustomPresets(advancedPresetsJson),
+            onConfigChange = { next -> onAdvancedConfigJsonChange(next.encode()) },
+            onCustomPresetsChange = { next ->
+                onAdvancedPresetsJsonChange(
+                    com.nanzbeatles.nanas.ui.player.AdvancedPlayerPresetStore.encodeCustomPresets(next)
+                )
+            },
+            onDismiss = { showAdvancedEditorDialog = false },
         )
     }
 
@@ -1638,6 +1665,47 @@ fun AppearanceSettings(
                         )
                     },
                     onClick = { onCanvasArtEnabledChange(!canvasArtEnabled) }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.palette),
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Advanced Player", "Advanced Player")) },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Apply active theme colors & effects inside player with 3D card landscape split (replaces CanvasArt in landscape)",
+                                "Tembuskan warna & efek tema aplikasi ke dalam player dengan card 3D mode landscape (menggantikan CanvasArt di landscape)"
+                            )
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = advancedPlayerEnabled,
+                            onCheckedChange = onAdvancedPlayerEnabledChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (advancedPlayerEnabled) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onAdvancedPlayerEnabledChange(!advancedPlayerEnabled) }
+                ),
+                Material3SettingsItem(
+                    icon = painterResource(R.drawable.edit),
+                    title = { Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Edit Landscape Player", "Edit Landscape Player")) },
+                    description = {
+                        Text(
+                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "Customize 3D card tilt, side shine, wave motion, split layout & saved presets",
+                                "Atur kemiringan card 3D, shine samping, gelombang, tata letak & simpan preset"
+                            )
+                        )
+                    },
+                    onClick = { showAdvancedEditorDialog = true }
                 ),
                 Material3SettingsItem(
                     icon = painterResource(R.drawable.hide_image),

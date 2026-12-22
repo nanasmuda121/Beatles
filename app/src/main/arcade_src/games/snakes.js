@@ -112,15 +112,22 @@
     setTimeout(() => layer.remove(), 3200);
   }
 
+  const T = (id, en) => (window.ArcadeI18n ? ArcadeI18n.t(id, en) : id);
+
   window.ArcadeGames.snakes = {
     id: "snakes",
     name: "Ular Tangga",
+    getName: () => T("Ular Tangga", "Snakes & Ladders"),
     icon: "🐍",
     color: "#16a34a",
     minPlayers: 2,
     maxPlayers: 4,
     supportsSolo: true,
     desc: "Pion standee 3D dengan foto profil Cloud di kepala, tangga kayu 3D, ular bergambar + lidah, animasi lompat & konfeti!",
+    getDesc: () => T(
+      "Pion standee 3D dengan foto profil Cloud di kepala, tangga kayu 3D, ular bergambar + lidah, animasi lompat & konfeti!",
+      "3D standee pawns with Cloud avatar heads, wooden ladders, illustrated snakes, hop/slide animations & confetti!"
+    ),
     mount(ctx) {
       const nPlayers = ctx.players.length;
       let state = { pos: Array(nPlayers).fill(1), turn: 0, dice: 6, winner: null, note: "Ketuk dadu untuk melompat ke 100!" };
@@ -192,10 +199,11 @@
         diceSlot.appendChild(dEl);
         turnLbl.textContent = ctx.players[state.turn].displayName;
         turnLbl.style.color = COLORS[state.turn];
+        rollBtn.textContent = T("🎲 Lempar Dadu", "🎲 Roll Dice");
         rollBtn.disabled = busy || !isMyTurn() || state.winner !== null;
         ctx.updateScores(state.pos.slice(), state.winner !== null ? -1 : state.turn);
-        ctx.setStatus(state.winner !== null ? state.note : `Giliran ${ctx.players[state.turn].displayName} • ${state.note}`);
-        ctx.setSideInfo(`<div style="margin-bottom:8px;">🪜 <b>Tangga:</b> ${Object.entries(LADDERS).map(([a,b])=>`${a}→${b}`).join(", ")}</div><div>🐍 <b>Ular:</b> ${Object.entries(SNAKES).map(([a,b])=>`${a}→${b}`).join(", ")}</div>`);
+        ctx.setStatus(state.winner !== null ? state.note : `${T("Giliran", "Turn:")} ${ctx.players[state.turn].displayName} • ${state.note}`);
+        ctx.setSideInfo(`<div style="margin-bottom:8px;">🪜 <b>${T("Tangga", "Ladders")}:</b> ${Object.entries(LADDERS).map(([a,b])=>`${a}→${b}`).join(", ")}</div><div>🐍 <b>${T("Ular", "Snakes")}:</b> ${Object.entries(SNAKES).map(([a,b])=>`${a}→${b}`).join(", ")}</div>`);
       }
 
       function triggerRoll() {

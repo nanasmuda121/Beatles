@@ -58,8 +58,9 @@
 
     create(gameId, maxUsers, me) {
       this.destroy();
+      const T = (id, en) => (window.ArcadeI18n ? ArcadeI18n.t(id, en) : id);
       if (typeof Peer === "undefined") {
-        this.handlers.onError("PeerJS tidak tersedia.");
+        this.handlers.onError(T("PeerJS tidak tersedia.", "PeerJS is unavailable."));
         return;
       }
       this.isHost = true;
@@ -102,13 +103,14 @@
 
     join(code, me) {
       this.destroy();
+      const T = (id, en) => (window.ArcadeI18n ? ArcadeI18n.t(id, en) : id);
       if (typeof Peer === "undefined") {
-        this.handlers.onError("PeerJS tidak tersedia.");
+        this.handlers.onError(T("PeerJS tidak tersedia.", "PeerJS is unavailable."));
         return;
       }
       const cleanCode = code.trim().toUpperCase();
       if (!cleanCode) {
-        this.handlers.onError("Masukkan kode room terlebih dahulu.");
+        this.handlers.onError(T("Masukkan kode room terlebih dahulu.", "Enter a room code first."));
         return;
       }
       this.isHost = false;

@@ -28,15 +28,22 @@
     return a;
   }
 
+  const T = (id, en) => (window.ArcadeI18n ? ArcadeI18n.t(id, en) : id);
+
   window.ArcadeGames.music_match = {
     id: "music_match",
     name: "Music Match",
+    getName: () => "Music Match",
     icon: "🎵",
     color: "#ec4899",
     minPlayers: 2,
     maxPlayers: 4,
     supportsSolo: true,
     desc: "Sama persis seperti Music Match di aplikasi Beatles: balik & pasangkan dua kartu lagu yang sama! Bisa Solo murni atau 2–4P.",
+    getDesc: () => T(
+      "Sama persis seperti Music Match di aplikasi Beatles: balik & pasangkan dua kartu lagu yang sama! Bisa Solo murni atau 2–4P.",
+      "Just like Beatles Music Match: flip & pair matching song cards! Play pure Solo or 2–4P."
+    ),
     mount(ctx) {
       const nPlayers = ctx.players.length;
       const isPureSolo = nPlayers === 1;
@@ -60,8 +67,8 @@
 
       ctx.boardHost.innerHTML = "";
       const sizeRow = document.createElement("div"); sizeRow.className = "row";
-      const btn6 = document.createElement("button"); btn6.className = "btn sm primary"; btn6.textContent = "6 Pasang (3×4 App)";
-      const btn8 = document.createElement("button"); btn8.className = "btn sm"; btn8.textContent = "8 Pasang (4×4)";
+      const btn6 = document.createElement("button"); btn6.className = "btn sm primary"; btn6.textContent = T("6 Pasang (3×4 App)", "6 Pairs (3×4 App)");
+      const btn8 = document.createElement("button"); btn8.className = "btn sm"; btn8.textContent = T("8 Pasang (4×4)", "8 Pairs (4×4)");
       sizeRow.append(btn6, btn8);
 
       const statsRow = document.createElement("div"); statsRow.className = "mm-top-stats";
@@ -173,9 +180,9 @@
       function render() {
         grid.className = "mm-grid " + (state.pairCount === 6 ? "cols-3" : "cols-4");
         statsRow.innerHTML = `
-          <div class="mm-stat-pill"><small>Pasangan</small><strong>${state.matchedPairs} / ${state.pairCount}</strong></div>
-          <div class="mm-stat-pill"><small>Langkah</small><strong>${state.moves}</strong></div>
-          <div class="mm-stat-pill"><small>${isPureSolo ? "Rekor" : "Giliran"}</small><strong>${isPureSolo ? bestScore : ctx.escapeHtml(ctx.players[state.turn].displayName.slice(0, 8))}</strong></div>
+          <div class="mm-stat-pill"><small>${T("Pasangan", "Pairs")}</small><strong>${state.matchedPairs} / ${state.pairCount}</strong></div>
+          <div class="mm-stat-pill"><small>${T("Langkah", "Moves")}</small><strong>${state.moves}</strong></div>
+          <div class="mm-stat-pill"><small>${isPureSolo ? T("Rekor", "Best") : T("Giliran", "Turn")}</small><strong>${isPureSolo ? bestScore : ctx.escapeHtml(ctx.players[state.turn].displayName.slice(0, 8))}</strong></div>
         `;
         grid.innerHTML = "";
         state.cards.forEach((c) => {

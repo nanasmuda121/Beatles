@@ -234,6 +234,27 @@ fun BottomSheetPlayer(
         com.nanzbeatles.nanas.constants.CanvasArtEnabledKey,
         defaultValue = true
     )
+    val advancedPlayerEnabled by rememberPreference(
+        com.nanzbeatles.nanas.constants.AdvancedPlayerEnabledKey,
+        defaultValue = false
+    )
+    val (advancedConfigJson, onAdvancedConfigJsonChange) = rememberPreference(
+        com.nanzbeatles.nanas.constants.AdvancedPlayerConfigJsonKey,
+        defaultValue = ""
+    )
+    val (advancedPresetsJson, onAdvancedPresetsJsonChange) = rememberPreference(
+        com.nanzbeatles.nanas.constants.AdvancedPlayerPresetsJsonKey,
+        defaultValue = ""
+    )
+    val advancedConfig = remember(advancedConfigJson) {
+        AdvancedPlayerConfig.decode(advancedConfigJson)
+    }
+    val advancedCustomPresets = remember(advancedPresetsJson) {
+        AdvancedPlayerPresetStore.decodeCustomPresets(advancedPresetsJson)
+    }
+    var showAdvancedEditor by remember { mutableStateOf(false) }
+    val activeStyledTheme = com.nanzbeatles.nanas.ui.theme.LocalActiveStyledTheme.current
+    val isLandscapeOrientation = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val playerBackground by rememberEnumPreference(
         key = PlayerBackgroundStyleKey,
         defaultValue = PlayerBackgroundStyle.BLUR
@@ -548,6 +569,18 @@ fun BottomSheetPlayer(
 
     var showHardwareIntegrationDialog by remember { mutableStateOf(false) }
 
+    if (showAdvancedEditor) {
+        AdvancedPlayerEditorDialog(
+            initialConfig = advancedConfig,
+            customPresets = advancedCustomPresets,
+            onConfigChange = { next -> onAdvancedConfigJsonChange(next.encode()) },
+            onCustomPresetsChange = { nextList ->
+                onAdvancedPresetsJsonChange(AdvancedPlayerPresetStore.encodeCustomPresets(nextList))
+            },
+            onDismiss = { showAdvancedEditor = false },
+        )
+    }
+
     if (showHardwareIntegrationDialog) {
         com.nanzbeatles.nanas.ui.component.HardwareIntegrationDialog(
             onDismiss = { showHardwareIntegrationDialog = false },
@@ -816,7 +849,30 @@ fun BottomSheetPlayer(
                     .fillMaxSize()
                     .background(bottomSheetBackgroundColor)
             ) {
-                when (effectivePlayerBackground) {
+                if (advancedPlayerEnabled) {
+                    // Advanced Player: let the active app theme (Sakura, Star Rail, etc.) & its particles shine right through!
+                    com.nanzbeatles.nanas.ui.theme.styled.ThemeBackdropLayer(
+                        theme = activeStyledTheme,
+                        isDark = useDarkTheme,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (advancedConfig.showEffectsOverlay && activeStyledTheme.supportsEffect()) {
+                        val isThemeRunning by remember(state) {
+                            derivedStateOf { state.progress > 0.05f }
+                        }
+                        com.nanzbeatles.nanas.ui.theme.styled.ThemeEffectCanvas(
+                            theme = activeStyledTheme,
+                            isDark = useDarkTheme,
+                            intensity = com.nanzbeatles.nanas.ui.theme.styled.EffectIntensity.MEDIUM,
+                            speed = com.nanzbeatles.nanas.ui.theme.styled.EffectSpeed.NORMAL,
+                            isMusicPlaying = effectiveIsPlaying,
+                            isRunning = isThemeRunning,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(backgroundAlpha),
+                        )
+                    }
+                } else when (effectivePlayerBackground) {
                     PlayerBackgroundStyle.BLUR -> {
                         val resolvedBlurThumb = remember(mediaMetadata?.thumbnailUrl, mediaMetadata?.id) {
                             resolveArtworkUrl(mediaMetadata?.thumbnailUrl, mediaMetadata?.id)
@@ -953,12 +1009,15 @@ fun BottomSheetPlayer(
                     else -> Unit
                 }
 
-                // CanvasArt full-bleed looping visual backdrop (cleared immediately on track change / 404)
+                // CanvasArt full-bleed looping visual backdrop (cleared immediately on track change / 404).
+                // In Advanced Player Landscape mode, CanvasArt is disabled so the active app theme fills the background 100%.
                 val activeCanvas = canvasArtResult
                 val isBackdropVisible by remember(state) {
                     derivedStateOf { state.progress > 0.08f }
                 }
-                if (canvasArtEnabled && !videoModeEnabled && activeCanvas != null) {
+                val allowCanvasArt = canvasArtEnabled && !videoModeEnabled && activeCanvas != null &&
+                    !(advancedPlayerEnabled && isLandscapeOrientation)
+                if (allowCanvasArt) {
                     androidx.compose.runtime.key(canvasSongId, activeCanvas.url) {
                         com.nanzbeatles.nanas.canvas.CanvasArtBackdrop(
                             canvasArt = activeCanvas,
@@ -2093,6 +2152,35 @@ fun BottomSheetPlayer(
                 // MODE 1 & 2: NORMAL FULL PLAYER (Cover Mode & Borderless Inline Lyrics Mode)
                 when (LocalConfiguration.current.orientation) {
                     Configuration.ORIENTATION_LANDSCAPE -> {
+                        if (advancedPlayerEnabled) {
+                            val currentSliderPosition by rememberUpdatedState(sliderPosition)
+                            val sliderPositionProvider = remember { { currentSliderPosition } }
+                            AdvancedPlayerLandscapeStage(
+                                mediaMetadata = mediaMetadata,
+                                playerConnection = playerConnection,
+                                config = advancedConfig,
+                                isPlaying = effectiveIsPlaying,
+                                isLiked = currentSong?.song?.liked == true,
+                                positionMs = positionState.longValue,
+                                durationMs = durationState.longValue,
+                                sliderPositionProvider = sliderPositionProvider,
+                                onSeek = { targetMs ->
+                                    if (castHandler?.isCasting?.value == true) castHandler.seekTo(targetMs)
+                                    else playerConnection.player.seekTo(targetMs)
+                                    positionState.longValue = targetMs
+                                },
+                                onCollapse = { state.collapseSoft() },
+                                onOpenMenu = {
+                                    mediaMetadata?.let { openPlayerMoreMenu(it) }
+                                },
+                                onOpenEditor = { showAdvancedEditor = true },
+                                shuffleEnabled = shuffleModeEnabled,
+                                repeatMode = repeatMode,
+                                onToggleShuffle = {
+                                    playerConnection.player.shuffleModeEnabled = !shuffleModeEnabled
+                                },
+                            )
+                        } else {
                         val density = LocalDensity.current
                         val verticalPadding = max(
                             WindowInsets.systemBars.getTop(density),
@@ -2163,6 +2251,7 @@ fun BottomSheetPlayer(
 
                                 Spacer(Modifier.weight(1f))
                             }
+                        }
                         }
                     }
 

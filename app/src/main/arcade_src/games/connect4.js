@@ -49,15 +49,22 @@
     setTimeout(() => layer.remove(), 3000);
   }
 
+  const T = (id, en) => (window.ArcadeI18n ? ArcadeI18n.t(id, en) : id);
+
   window.ArcadeGames.connect4 = {
     id: "connect4",
     name: "Empat Sekaris",
+    getName: () => T("Empat Sekaris", "Connect-4"),
     icon: "🟡",
     color: "#eab308",
     minPlayers: 2,
     maxPlayers: 2,
     supportsSolo: true,
     desc: "Connect-4 7×6 dengan preview koin di atas kolom, gravitasi pantulan realistis, garis kemenangan & konfeti!",
+    getDesc: () => T(
+      "Connect-4 7×6 dengan preview koin di atas kolom, gravitasi pantulan realistis, garis kemenangan & konfeti!",
+      "7×6 Connect-4 with hovering coin preview, bouncy gravity drop, win line & confetti!"
+    ),
     mount(ctx) {
       let state = { board: Array.from({ length: ROWS }, () => Array(COLS).fill(-1)), turn: 0, winner: null, winCells: [], last: null };
       let hoverCol = 3, destroyed = false, aiTimer = null, busy = false;
@@ -189,10 +196,10 @@
         drawWinLine();
 
         ctx.updateScores([state.winner === 0 ? 1 : 0, state.winner === 1 ? 1 : 0], state.winner !== null ? -1 : state.turn);
-        if (state.winner === -1) ctx.setStatus("🤝 Seri — papan penuh!");
-        else if (state.winner !== null) ctx.setStatus(`🏆 ${ctx.players[state.winner].displayName} MENANG Empat Sekaris!`);
-        else ctx.setStatus(`Giliran ${ctx.players[state.turn].displayName} (${state.turn === 0 ? "Kuning" : "Merah"})`);
-        ctx.setSideInfo(`Arahkan atau ketuk kolom untuk menjatuhkan koin. Susun <b>4 sejajar</b> (datar/tegak/diagonal) untuk menang!`);
+        if (state.winner === -1) ctx.setStatus(`🤝 ${T("Seri — papan penuh!", "Draw — board full!")}`);
+        else if (state.winner !== null) ctx.setStatus(`🏆 ${ctx.players[state.winner].displayName} ${T("MENANG Empat Sekaris!", "WINS Connect-4!")}`);
+        else ctx.setStatus(`${T("Giliran", "Turn:")} ${ctx.players[state.turn].displayName} (${state.turn === 0 ? T("Kuning", "Yellow") : T("Merah", "Red")})`);
+        ctx.setSideInfo(T(`Arahkan atau ketuk kolom untuk menjatuhkan koin. Susun <b>4 sejajar</b> (datar/tegak/diagonal) untuk menang!`, `Hover or tap any column to drop a coin. Align <b>4 in a row</b> to win!`));
       }
 
       function onColClick(c) {

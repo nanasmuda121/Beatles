@@ -32,15 +32,22 @@
   }
   const groupOf = (id) => (id >= 1 && id <= 7 ? "solid" : id >= 9 && id <= 15 ? "stripe" : id === 8 ? "8" : "cue");
 
+  const T = (id, en) => (window.ArcadeI18n ? ArcadeI18n.t(id, en) : id);
+
   window.ArcadeGames.pool = {
     id: "pool",
     name: "8-Ball Pool",
+    getName: () => "8-Ball Pool",
     icon: "🎱",
     color: "#10b981",
     minPlayers: 2,
     maxPlayers: 2,
     supportsSolo: true,
     desc: "Kontrol dari gagang stik (membelakangi bola): tarik stik ke belakang di meja atau slider samping untuk menembak!",
+    getDesc: () => T(
+      "Kontrol dari gagang stik (membelakangi bola): tarik stik ke belakang di meja atau slider samping untuk menembak!",
+      "Stick-handle aiming (opposite the cue ball): rotate the cue behind the white ball and pull the stick bar to shoot!"
+    ),
     mount(ctx) {
       let state = {
         balls: rackBalls(), turn: 0, groups: [null, null], ballInHand: false, winner: null,
@@ -66,21 +73,21 @@
       arena.append(canvas, stickBar);
 
       const controls = document.createElement("div"); controls.className = "pool-controls";
-      const pLbl = document.createElement("span"); pLbl.style.fontWeight = "800"; pLbl.textContent = "Tenaga: 0%";
-      const hint = document.createElement("span"); hint.style.color = "var(--muted)"; hint.textContent = "Putar gagang stik di belakang bola putih";
-      const fsBtn = document.createElement("button"); fsBtn.className = "btn sm cyan"; fsBtn.textContent = "⛶ Perbesar";
-      const shootBtn = document.createElement("button"); shootBtn.className = "btn sm green"; shootBtn.textContent = "🎱 Tembak (65%)";
+      const pLbl = document.createElement("span"); pLbl.style.fontWeight = "800"; pLbl.textContent = T("Tenaga: 0%", "Power: 0%");
+      const hint = document.createElement("span"); hint.style.color = "var(--muted)"; hint.textContent = T("Putar gagang stik di belakang bola putih", "Drag cue stick handle behind the white ball");
+      const fsBtn = document.createElement("button"); fsBtn.className = "btn sm cyan"; fsBtn.textContent = T("⛶ Perbesar", "⛶ Fullscreen");
+      const shootBtn = document.createElement("button"); shootBtn.className = "btn sm green"; shootBtn.textContent = T("🎱 Tembak (65%)", "🎱 Shoot (65%)");
       controls.append(pLbl, hint, fsBtn, shootBtn);
       wrap.append(arena, controls);
       ctx.boardHost.appendChild(wrap);
 
       const isHorizBar = () => window.innerWidth <= 720 && !wrap.classList.contains("fullscreen");
-      const syncStickLbl = () => { if (!pullingBar) stickLbl.textContent = isHorizBar() ? "TARIK STIK →" : "STIK"; };
+      const syncStickLbl = () => { if (!pullingBar) stickLbl.textContent = isHorizBar() ? T("TARIK STIK →", "PULL STICK →") : T("STIK", "CUE"); };
       syncStickLbl();
       window.addEventListener("resize", syncStickLbl);
       fsBtn.onclick = () => {
         const on = wrap.classList.toggle("fullscreen");
-        fsBtn.textContent = on ? "✕ Tutup Penuh" : "⛶ Perbesar";
+        fsBtn.textContent = on ? T("✕ Tutup Penuh", "✕ Exit Full") : T("⛶ Perbesar", "⛶ Fullscreen");
         syncStickLbl();
         if (on && screen.orientation && screen.orientation.lock) {
           screen.orientation.lock("landscape").catch(() => {});
@@ -324,12 +331,12 @@
         const s0 = state.groups[0] ? 7 - remainingFor(0) : state.balls.filter((b) => b.potted && b.id !== 0).length;
         const s1 = state.groups[1] ? 7 - remainingFor(1) : 0;
         ctx.updateScores([s0, s1], state.winner !== null ? -1 : state.turn);
-        const gl = (i) => state.groups[i] === "solid" ? "Solid 1–7" : state.groups[i] === "stripe" ? "Stripe 9–15" : "Terbuka";
-        ctx.setStatus(state.winner !== null ? state.note : `Giliran ${ctx.players[state.turn].displayName} (${gl(state.turn)}) • ${state.note}`);
+        const gl = (i) => state.groups[i] === "solid" ? "Solid 1–7" : state.groups[i] === "stripe" ? "Stripe 9–15" : T("Terbuka", "Open");
+        ctx.setStatus(state.winner !== null ? state.note : `${T("Giliran", "Turn:")} ${ctx.players[state.turn].displayName} (${gl(state.turn)}) • ${state.note}`);
         ctx.setSideInfo(`
           <div>${ctx.escapeHtml(ctx.players[0].displayName)}: <b>${gl(0)}</b></div>
           <div style="margin-bottom:8px;">${ctx.escapeHtml(ctx.players[1].displayName)}: <b>${gl(1)}</b></div>
-          <div style="color:var(--muted);"><b>Cara Main:</b> Pegang sisi <b>belakang bola putih</b> (gagang stik) lalu putar untuk membidik. Tarik <b>batang stik di sebelah kanan</b> lalu lepas untuk menembak!${state.ballInHand ? "<br><b style='color:#fde047;'>Ball-in-Hand:</b> Seret bola putih!" : ""}</div>
+          <div style="color:var(--muted);">${T("<b>Cara Main:</b> Pegang sisi <b>belakang bola putih</b> (gagang stik) lalu putar untuk membidik. Tarik <b>batang stik</b> lalu lepas untuk menembak!", "<b>How to Play:</b> Hold behind the <b>white cue ball</b> to aim. Pull the <b>cue bar</b> and release to shoot!")}${state.ballInHand ? T("<br><b style='color:#fde047;'>Ball-in-Hand:</b> Seret bola putih!", "<br><b style='color:#fde047;'>Ball-in-Hand:</b> Drag the cue ball!") : ""}</div>
         `);
         shootBtn.disabled = !isMyTurn();
       }

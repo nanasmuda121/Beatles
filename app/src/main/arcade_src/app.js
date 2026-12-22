@@ -2,6 +2,64 @@
   const GAME_ORDER = ["chess", "ludo", "pool", "snakes", "music_match", "connect4"];
   const PLAYER_COLORS = ["#ef4444", "#22c55e", "#eab308", "#3b82f6"];
   const BOT_NAMES = ["Bot Lennon", "Bot McCartney", "Bot Harrison", "Bot Starr"];
+  const T = (id, en) => (window.ArcadeI18n ? ArcadeI18n.t(id, en) : id);
+
+  const STATIC_TEXT = {
+    brandSub: ["2–4 Pemain • PeerJS P2P", "2–4 Players • PeerJS P2P"],
+    heroTitle: ["Beatles Arcade — 6 Game Pilihan", "Beatles Arcade — 6 Classic Games"],
+    heroDesc: [
+      "Mainkan Catur (gaya Chess.com), Ludo klasik, 8-Ball Pool (kontrol stik), Ular Tangga, Music Match, dan Empat Sekaris. Nama & foto profil tersinkron otomatis dari akun Cloud-mu!",
+      "Play Chess (Chess.com style), classic Ludo, 8-Ball Pool (stick controls), Snakes & Ladders, Music Match, and Connect-4. Your Cloud name & avatar sync automatically!",
+    ],
+    syncCloudBtn: ["☁️ Profil Cloud", "☁️ Cloud Profile"],
+    joinRoomBtn: ["🔗 Gabung Room P2P", "🔗 Join P2P Room"],
+    filterAll: ["Semua (6)", "All (6)"],
+    filterSingle: ["Single Player", "Single Player"],
+    filterMulti: ["Multiplayer (2–4P)", "Multiplayer (2–4P)"],
+    backLobby: ["← Lobby", "← Lobby"],
+    copyCode: ["📋 Salin Kode", "📋 Copy Code"],
+    restartBtn: ["↻ Ulang", "↻ Restart"],
+    sideInfoTitle: ["Info & Log Permainan", "Game Info & Log"],
+    chatTitle: ["Chat Room P2P", "P2P Room Chat"],
+    sendBtn: ["Kirim", "Send"],
+    cloudTitle: ["☁️ Profil Beatles Cloud", "☁️ Beatles Cloud Profile"],
+    cloudDesc: [
+      "Nama dan foto profil otomatis disinkronkan dari akun Beatles Cloud yang sedang login di aplikasi.",
+      "Your name and avatar are automatically synced from your logged-in Beatles Cloud account.",
+    ],
+    cloudRefreshBtn: ["↻ Sinkron Ulang Profil Cloud", "↻ Refresh Cloud Profile"],
+    guestLabel: ["Atau pakai nama tamu lokal (jika belum login)", "Or set a local guest name (when signed out)"],
+    saveBtn: ["Simpan", "Save"],
+  };
+
+  function applyStaticI18n() {
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const pair = STATIC_TEXT[el.dataset.i18n];
+      if (pair) el.textContent = T(pair[0], pair[1]);
+    });
+    const lt = $("btnLangToggle");
+    if (lt) lt.textContent = (window.ArcadeI18n && ArcadeI18n.isEn()) ? "EN" : "ID";
+    const chatInp = $("chatInput");
+    if (chatInp) chatInp.placeholder = T("Kirim pesan...", "Send message...");
+    const guestInp = $("guestNameInput");
+    if (guestInp) guestInp.placeholder = T("Nama tampilan...", "Display name...");
+    const lmSolo = $("launchModeSolo"); if (lmSolo) lmSolo.textContent = T("🤖 Single Player", "🤖 Single Player");
+    const lmLoc = $("launchModeLocal"); if (lmLoc) lmLoc.textContent = T("📱 Lokal (1 HP)", "📱 Local (1 Phone)");
+    const lmP2P = $("launchModeP2P"); if (lmP2P) lmP2P.textContent = T("🌐 Room P2P", "🌐 P2P Room");
+    const lStart = $("launchStartBtn"); if (lStart) lStart.textContent = T("▶ Mulai Sekarang", "▶ Start Now");
+    const rCreate = $("roomCreateBtn"); if (rCreate) rCreate.textContent = T("✨ Buat Room Baru", "✨ Create New Room");
+    const rJoin = $("roomJoinBtn"); if (rJoin) rJoin.textContent = T("Gabung", "Join");
+    const rCopy = $("roomCopyBtn"); if (rCopy) rCopy.textContent = T("📋 Salin Kode", "📋 Copy Code");
+    const rStart = $("roomStartGameBtn"); if (rStart) rStart.textContent = T("▶ Mulai Game", "▶ Start Game");
+    const rLeave = $("roomLeaveBtn"); if (rLeave) rLeave.textContent = T("Keluar", "Leave");
+    document.querySelectorAll("[data-diff]").forEach((b) => {
+      const d = b.dataset.diff;
+      b.textContent = d === "easy" ? T("Santai", "Easy") : d === "hard" ? T("Sulit", "Hard") : T("Menengah", "Medium");
+    });
+    const p = ArcadeCloud.getProfile();
+    renderTopProfile(p);
+    renderLobby();
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -68,31 +126,38 @@
       if (currentFilter === "multi") return g.maxPlayers >= 2;
       return true;
     });
-    $("filterSummary").textContent = `Menampilkan ${list.length} game • ${currentFilter === "all" ? "Semua mode" : currentFilter === "single" ? "Single Player" : "Multiplayer 2–4P"}`;
+    $("filterSummary").textContent = T(
+      `Menampilkan ${list.length} game • ${currentFilter === "all" ? "Semua mode" : currentFilter === "single" ? "Single Player" : "Multiplayer 2–4P"}`,
+      `Showing ${list.length} games • ${currentFilter === "all" ? "All modes" : currentFilter === "single" ? "Single Player" : "Multiplayer 2–4P"}`
+    );
     const grid = $("gameGrid");
     grid.innerHTML = "";
     list.forEach((g) => {
       const card = document.createElement("article");
       card.className = "game-card";
       card.style.setProperty("--gc", g.color);
-      const pLabel = g.minPlayers === g.maxPlayers ? `${g.maxPlayers} Pemain` : `${g.minPlayers}–${g.maxPlayers} Pemain`;
+      const pLabel = g.minPlayers === g.maxPlayers
+        ? T(`${g.maxPlayers} Pemain`, `${g.maxPlayers} Players`)
+        : T(`${g.minPlayers}–${g.maxPlayers} Pemain`, `${g.minPlayers}–${g.maxPlayers} Players`);
+      const gName = typeof g.getName === "function" ? g.getName() : g.name;
+      const gDesc = typeof g.getDesc === "function" ? g.getDesc() : g.desc;
       card.innerHTML = `
         <div class="game-card-top">
           <div class="game-icon">${g.icon}</div>
           <div style="min-width:0;">
-            <div class="game-title">${escapeHtml(g.name)}</div>
+            <div class="game-title">${escapeHtml(gName)}</div>
             <div class="game-badges">
-              <span class="badge solo">Single Player</span>
+              <span class="badge solo">${T("Single Player", "Single Player")}</span>
               <span class="badge multi">${pLabel}</span>
-              ${(g.id === "chess" || g.id === "ludo" || g.id === "pool") ? `<span class="badge hot">Populer</span>` : ""}
+              ${(g.id === "chess" || g.id === "ludo" || g.id === "pool") ? `<span class="badge hot">${T("Populer", "Popular")}</span>` : ""}
             </div>
           </div>
         </div>
-        <p class="game-desc">${escapeHtml(g.desc)}</p>
+        <p class="game-desc">${escapeHtml(gDesc)}</p>
         <div class="game-actions">
-          <button class="btn sm primary" data-act="solo">🤖 Solo vs Bot</button>
-          <button class="btn sm" data-act="local">📱 Lokal 1 HP</button>
-          <button class="btn sm cyan full" data-act="p2p">🌐 Room Online PeerJS (${pLabel})</button>
+          <button class="btn sm primary" data-act="solo">${T("🤖 Solo vs Bot", "🤖 Solo vs Bot")}</button>
+          <button class="btn sm" data-act="local">${T("📱 Lokal 1 HP", "📱 Local Pass")}</button>
+          <button class="btn sm cyan full" data-act="p2p">${T(`🌐 Room Online PeerJS (${pLabel})`, `🌐 Online PeerJS Room (${pLabel})`)}</button>
         </div>
       `;
       card.querySelector('[data-act="solo"]').onclick = () => openLaunch(g.id, "solo");
@@ -353,8 +418,12 @@
     inp.value = "";
   };
 
+  $("btnLangToggle").onclick = () => {
+    if (window.ArcadeI18n) ArcadeI18n.toggle();
+    applyStaticI18n();
+  };
+  if (window.ArcadeI18n) ArcadeI18n.onChange(() => applyStaticI18n());
   ArcadeCloud.onChange(renderTopProfile);
-  renderTopProfile(ArcadeCloud.getProfile());
+  applyStaticI18n();
   ArcadeCloud.refreshActiveProfile();
-  renderLobby();
 })();

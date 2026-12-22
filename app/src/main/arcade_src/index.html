@@ -14,10 +14,11 @@
       <div class="brand-mark">♪</div>
       <div>
         <div class="brand-title">Beatles Arcade</div>
-        <div class="brand-sub">2–4 Pemain • PeerJS P2P</div>
+        <div class="brand-sub" data-i18n="brandSub">2–4 Pemain • PeerJS P2P</div>
       </div>
     </div>
     <div class="topbar-actions">
+      <button class="icon-btn" id="btnLangToggle" title="ID / EN" style="font-size:11px;font-weight:900;">ID</button>
       <button class="icon-btn" id="btnMute" title="Suara On/Off">🔊</button>
       <button class="profile-pill" id="btnOpenCloud" title="Sinkron Profil Cloud">
         <span class="avatar" id="topAvatar">B</span>
@@ -33,8 +34,8 @@
   <main class="container" id="lobbyView">
     <section class="hero">
       <div>
-        <h1>Beatles Arcade — 6 Game Pilihan</h1>
-        <p>
+        <h1 data-i18n="heroTitle">Beatles Arcade — 6 Game Pilihan</h1>
+        <p data-i18n="heroDesc">
           Mainkan <strong>Catur (gaya Chess.com)</strong>, <strong>Ludo klasik</strong>,
           <strong>8-Ball Pool (kontrol stik)</strong>, <strong>Ular Tangga</strong>,
           <strong>Music Match</strong>, dan <strong>Empat Sekaris</strong>.
@@ -42,16 +43,16 @@
         </p>
       </div>
       <div class="hero-actions">
-        <button class="btn primary" id="heroCloudBtn">☁️ Sinkron Profil Cloud</button>
-        <button class="btn cyan" id="heroJoinBtn">🔗 Gabung Room P2P</button>
+        <button class="btn primary" id="heroCloudBtn" data-i18n="syncCloudBtn">☁️ Sinkron Profil Cloud</button>
+        <button class="btn cyan" id="heroJoinBtn" data-i18n="joinRoomBtn">🔗 Gabung Room P2P</button>
       </div>
     </section>
 
     <div class="filter-bar">
       <div class="filter-pills" role="tablist" aria-label="Filter Mode">
-        <button class="filter-pill active" data-filter="all">Semua (6)</button>
-        <button class="filter-pill" data-filter="single">Single Player</button>
-        <button class="filter-pill" data-filter="multi">Multiplayer (2–4P)</button>
+        <button class="filter-pill active" data-filter="all" data-i18n="filterAll">Semua (6)</button>
+        <button class="filter-pill" data-filter="single" data-i18n="filterSingle">Single Player</button>
+        <button class="filter-pill" data-filter="multi" data-i18n="filterMulti">Multiplayer (2–4P)</button>
       </div>
       <div class="player-count-note" id="filterSummary">Menampilkan 6 game siap main</div>
     </div>
@@ -63,13 +64,13 @@
   <section class="stage-wrap hidden" id="stageView">
     <div class="stage-header">
       <div class="stage-title-block">
-        <button class="btn sm" id="btnBackLobby">← Lobby</button>
+        <button class="btn sm" id="btnBackLobby" data-i18n="backLobby">← Lobby</button>
         <div class="stage-game-title" id="stageTitle">Game</div>
         <span class="stage-mode-tag" id="stageModeTag">Solo</span>
       </div>
       <div class="row">
-        <button class="btn sm cyan hidden" id="btnCopyRoom">📋 Salin Kode</button>
-        <button class="btn sm" id="btnRestartGame">↻ Ulang</button>
+        <button class="btn sm cyan hidden" id="btnCopyRoom" data-i18n="copyCode">📋 Salin Kode</button>
+        <button class="btn sm" id="btnRestartGame" data-i18n="restartBtn">↻ Ulang</button>
       </div>
     </div>
 
@@ -80,15 +81,15 @@
       <div class="board-card" id="boardHost"></div>
       <aside class="side-panel" id="sidePanel">
         <div>
-          <div class="field-label">Info &amp; Log Permainan</div>
+          <div class="field-label" data-i18n="sideInfoTitle">Info &amp; Log Permainan</div>
           <div id="sideInfo" style="font-size:12.5px;color:#cbd5e1;line-height:1.45;"></div>
         </div>
         <div id="chatSection" class="hidden">
-          <div class="field-label">Chat Room P2P</div>
+          <div class="field-label" data-i18n="chatTitle">Chat Room P2P</div>
           <div class="chat-box" id="chatBox"></div>
           <form class="chat-form" id="chatForm">
             <input type="text" id="chatInput" maxlength="120" placeholder="Kirim pesan..." />
-            <button type="submit" class="btn sm primary">Kirim</button>
+            <button type="submit" class="btn sm primary" data-i18n="sendBtn">Kirim</button>
           </form>
         </div>
       </aside>
@@ -99,19 +100,19 @@
   <div class="modal-backdrop hidden" id="cloudModal">
     <div class="modal">
       <div class="modal-head">
-        <h2>☁️ Profil Beatles Cloud</h2>
+        <h2 data-i18n="cloudTitle">☁️ Profil Beatles Cloud</h2>
         <button class="icon-btn" data-close="cloudModal">✕</button>
       </div>
-      <div style="font-size:12.5px;color:var(--muted);line-height:1.45;">
+      <div style="font-size:12.5px;color:var(--muted);line-height:1.45;" data-i18n="cloudDesc">
         Nama dan foto profil otomatis disinkronkan dari akun <strong>Beatles Cloud</strong> yang sedang login di aplikasi.
       </div>
       <div id="cloudNativeCard" class="cloud-item" style="cursor:default;"></div>
-      <button class="btn primary" id="cloudSearchBtn">↻ Sinkron Ulang Profil Cloud</button>
+      <button class="btn primary" id="cloudSearchBtn" data-i18n="cloudRefreshBtn">↻ Sinkron Ulang Profil Cloud</button>
       <div style="border-top:1px solid var(--border);padding-top:12px;">
-        <div class="field-label">Atau pakai nama tamu lokal (jika belum login)</div>
+        <div class="field-label" data-i18n="guestLabel">Atau pakai nama tamu lokal (jika belum login)</div>
         <div class="row">
           <input class="input" id="guestNameInput" maxlength="24" placeholder="Nama tampilan..." />
-          <button class="btn" id="guestSaveBtn">Simpan</button>
+          <button class="btn" id="guestSaveBtn" data-i18n="saveBtn">Simpan</button>
         </div>
       </div>
     </div>
@@ -201,6 +202,7 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="vendor/peerjs.min.js"></script>
+  <script src="i18n.js"></script>
   <script src="audio.js"></script>
   <script src="cloud.js"></script>
   <script src="net.js"></script>

@@ -196,15 +196,22 @@
     return best[Math.floor(Math.random() * best.length)];
   }
 
+  const T = (id, en) => (window.ArcadeI18n ? ArcadeI18n.t(id, en) : id);
+
   window.ArcadeGames.chess = {
     id: "chess",
     name: "Catur",
+    getName: () => T("Catur", "Chess"),
     icon: "♟️",
     color: "#769656",
     minPlayers: 2,
     maxPlayers: 2,
     supportsSolo: true,
     desc: "Tampilan klasik ala Chess.com: bidak vektor SVG, drag & drop, rokade, en passant, promosi pion & AI!",
+    getDesc: () => T(
+      "Tampilan klasik ala Chess.com: bidak vektor SVG, drag & drop, rokade, en passant, promosi pion & AI!",
+      "Classic Chess.com style: crisp SVG pieces, drag & drop, castling, en passant, promotion & AI!"
+    ),
     mount(ctx) {
       let state = {
         board: initialBoard(), turn: "w",
@@ -369,13 +376,13 @@
 
         renderBars();
         ctx.updateScores([state.winner === 0 ? 1 : 0, state.winner === 1 ? 1 : 0], state.winner !== null ? -1 : turnIdx);
-        if (state.winner === -1) ctx.setStatus(`🤝 ${state.reason}`);
-        else if (state.winner !== null) ctx.setStatus(`🏆 ${ctx.players[state.winner].displayName} MENANG — ${state.reason}`);
-        else ctx.setStatus(`${chk ? "⚠️ SKAK! " : ""}Giliran ${ctx.players[turnIdx].displayName} (${state.turn === "w" ? "Putih" : "Hitam"})`);
+        if (state.winner === -1) ctx.setStatus(`🤝 ${T("Seri (Stalemate)", "Draw (Stalemate)")}`);
+        else if (state.winner !== null) ctx.setStatus(`🏆 ${ctx.players[state.winner].displayName} ${T("MENANG — Skakmat!", "WINS — Checkmate!")}`);
+        else ctx.setStatus(`${chk ? T("⚠️ SKAK! ", "⚠️ CHECK! ") : ""}${T("Giliran", "Turn:")} ${ctx.players[turnIdx].displayName} (${state.turn === "w" ? T("Putih", "White") : T("Hitam", "Black")})`);
         ctx.setSideInfo(`
-          <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">Ketuk atau <b>seret (drag)</b> bidak untuk melangkah.</div>
-          <div class="field-label">Notasi Langkah (${state.history.length})</div>
-          <div class="chess-moves">${state.history.map((h, i) => (i % 2 === 0 ? `<span style="color:#94a3b8;">${Math.floor(i / 2) + 1}.</span> ` : "") + h).join("  ") || "Belum ada langkah."}</div>
+          <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">${T("Ketuk atau <b>seret (drag)</b> bidak untuk melangkah.", "Tap or <b>drag</b> a piece to move.")}</div>
+          <div class="field-label">${T("Notasi Langkah", "Move History")} (${state.history.length})</div>
+          <div class="chess-moves">${state.history.map((h, i) => (i % 2 === 0 ? `<span style="color:#94a3b8;">${Math.floor(i / 2) + 1}.</span> ` : "") + h).join("  ") || T("Belum ada langkah.", "No moves yet.")}</div>
         `);
       }
 

@@ -148,15 +148,23 @@
     return { x: 50 + (playerIdx % 2 === 0 ? -2.2 : 2.2), y: 50 + (playerIdx < 2 ? -2.2 : 2.2) };
   }
 
+  const T = (id, en) => (window.ArcadeI18n ? ArcadeI18n.t(id, en) : id);
+  const cName = (i) => T(COLOR_NAMES[i], ["Red", "Green", "Yellow", "Blue"][i]);
+
   window.ArcadeGames.ludo = {
     id: "ludo",
     name: "Ludo",
+    getName: () => "Ludo",
     icon: "🎲",
     color: "#e62e2d",
     minPlayers: 2,
     maxPlayers: 4,
     supportsSolo: true,
     desc: "Desain ala Ludo Play Store: papan 15×15 tajam, bidak pin 3D glossy, dadu pip 3D, bintang aman & avatar Cloud di base!",
+    getDesc: () => T(
+      "Desain ala Ludo Play Store: papan 15×15 tajam, bidak pin 3D glossy, dadu pip 3D, bintang aman & avatar Cloud di base!",
+      "Play Store Ludo style: sharp 15×15 board, glossy 3D pins, 3D pip dice, safe stars & Cloud avatar yards!"
+    ),
     mount(ctx) {
       const nPlayers = ctx.players.length;
       let state = {
@@ -395,19 +403,20 @@
         turnLabel.textContent = curPlayer.displayName;
         turnLabel.style.color = col;
         turnSub.textContent = isRolling
-          ? `Memutar dadu... (${COLOR_NAMES[state.turn]})`
+          ? T(`Memutar dadu... (${cName(state.turn)})`, `Rolling dice... (${cName(state.turn)})`)
           : state.winner !== null
-            ? `Selesai • ${COLOR_NAMES[state.turn]}`
-            : (curPlayer.isBot ? `Bot AI • ${COLOR_NAMES[state.turn]}` : (state.rolled ? `Pilih bidak (${COLOR_NAMES[state.turn]})` : `Giliran putar • ${COLOR_NAMES[state.turn]}`));
+            ? T(`Selesai • ${cName(state.turn)}`, `Finished • ${cName(state.turn)}`)
+            : (curPlayer.isBot ? `Bot AI • ${cName(state.turn)}` : (state.rolled ? T(`Pilih bidak (${cName(state.turn)})`, `Pick a pin (${cName(state.turn)})`) : T(`Giliran putar • ${cName(state.turn)}`, `Tap to roll • ${cName(state.turn)}`)));
 
         diceSlot.innerHTML = "";
         const dEl = makeDiceEl(state.dice || 6, triggerRoll);
         if (isRolling) dEl.classList.add("rolling");
         diceSlot.appendChild(dEl);
+        rollBtn.textContent = T("🎲 Putar", "🎲 Roll");
         rollBtn.disabled = !isMyTurn() || state.rolled;
         const scores = state.tokens.map((arr) => arr.filter((x) => x === 56).length);
         ctx.updateScores(scores, state.winner !== null ? -1 : state.turn);
-        ctx.setStatus(state.winner !== null ? state.note : `Giliran ${curPlayer.displayName} (${COLOR_NAMES[state.turn]}) • ${state.note}`);
+        ctx.setStatus(state.winner !== null ? state.note : `${T("Giliran", "Turn:")} ${curPlayer.displayName} (${cName(state.turn)}) • ${state.note}`);
         ctx.setSideInfo(ctx.players.map((p, i) => `
           <div style="display:flex;align-items:center;gap:7px;margin-bottom:6px;">
             <span style="width:12px;height:12px;border-radius:50%;background:${COLORS[i]};display:inline-block;"></span>

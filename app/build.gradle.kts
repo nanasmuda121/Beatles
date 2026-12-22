@@ -206,6 +206,7 @@ val arcadeSrcDir = file("src/main/arcade_src")
 val arcadeAssetNames = listOf(
     "index.html",
     "styles.css",
+    "i18n.js",
     "audio.js",
     "cloud.js",
     "net.js",

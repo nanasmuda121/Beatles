@@ -174,6 +174,8 @@ fun ArcadeScreen(
 
     fun buildProfileJson(): String {
         val obj = JSONObject()
+        val langCode = if (com.nanzbeatles.nanas.utils.AppLocaleManager.currentLanguageTag.startsWith("en", true)) "en" else "id"
+        obj.put("lang", langCode)
         if (cloudSession.isLoggedIn && cloudUser != null) {
             val dn = cloudUser.displayName.ifBlank { cloudUser.username }.ifBlank { "Pemain" }
             obj.put("id", cloudUser.id)
