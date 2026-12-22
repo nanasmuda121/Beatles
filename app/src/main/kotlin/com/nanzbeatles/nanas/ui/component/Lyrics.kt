@@ -211,7 +211,9 @@ fun Lyrics(
     sliderPositionProvider: () -> Long?,
     modifier: Modifier = Modifier,
     showLyrics: Boolean,
-    disableInteractiveFeatures: Boolean = false
+    disableInteractiveFeatures: Boolean = false,
+    textSizeOverrideSp: Float? = null,
+    lineSpacingOverride: Float? = null
 ) {
     val context = LocalContext.current
     val playerConnection = LocalPlayerConnection.current
@@ -232,6 +234,8 @@ fun Lyrics(
             modifier = modifier,
             showLyrics = showLyrics,
             disableInteractiveFeatures = disableInteractiveFeatures,
+            textSizeOverrideSp = textSizeOverrideSp,
+            lineSpacingOverride = lineSpacingOverride,
         )
     } else {
         OriginalLyrics(
@@ -239,6 +243,8 @@ fun Lyrics(
             modifier = modifier,
             showLyrics = showLyrics,
             disableInteractiveFeatures = disableInteractiveFeatures,
+            textSizeOverrideSp = textSizeOverrideSp,
+            lineSpacingOverride = lineSpacingOverride,
         )
     }
 }
@@ -250,7 +256,9 @@ fun OriginalLyrics(
     sliderPositionProvider: () -> Long?,
     modifier: Modifier = Modifier,
     showLyrics: Boolean,
-    disableInteractiveFeatures: Boolean = false
+    disableInteractiveFeatures: Boolean = false,
+    textSizeOverrideSp: Float? = null,
+    lineSpacingOverride: Float? = null
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val menuState = LocalMenuState.current
@@ -284,8 +292,9 @@ fun OriginalLyrics(
     val enhancedLyrics by rememberPreference(EnhancedLyricsKey, true)
     val lyricsAnimationStyle by rememberEnumPreference(LyricsAnimationStyleKey, LyricsAnimationStyle.NONE)
     val baseLyricsTextSize by rememberPreference(LyricsTextSizeKey, 26f)
-    val lyricsTextSize = baseLyricsTextSize
-    val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
+    val lyricsTextSize = textSizeOverrideSp ?: baseLyricsTextSize
+    val baseLyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
+    val lyricsLineSpacing = lineSpacingOverride ?: baseLyricsLineSpacing
     val instrumentalGapMs by rememberPreference(LyricsInstrumentalGapMsKey, 5000)
     val connectedLines by rememberPreference(LyricsConnectedLinesKey, true)
     val lyricsFont by rememberEnumPreference(LyricsFontKey, LyricsFont.SYSTEM_DEFAULT)

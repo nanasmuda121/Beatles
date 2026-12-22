@@ -164,6 +164,8 @@ fun EnhancedLyricsView(
     modifier: Modifier = Modifier,
     showLyrics: Boolean,
     disableInteractiveFeatures: Boolean = false,
+    textSizeOverrideSp: Float? = null,
+    lineSpacingOverride: Float? = null,
     lyricsViewModel: LyricsViewModel = hiltViewModel()
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
@@ -175,8 +177,13 @@ fun EnhancedLyricsView(
     val isGuest = listenTogetherManager?.isInRoom == true && !listenTogetherManager.isHost
 
     val lyricsTextPosition by rememberEnumPreference(LyricsTextPositionKey, LyricsPosition.LEFT)
-    val lyricsTextSize by rememberPreference(LyricsTextSizeKey, 26f)
-    val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.28f)
+    val baseLyricsTextSize by rememberPreference(LyricsTextSizeKey, 26f)
+    val lyricsTextSize = textSizeOverrideSp ?: baseLyricsTextSize
+    val baseLyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.28f)
+    val lyricsLineSpacing = lineSpacingOverride ?: baseLyricsLineSpacing
+    val compactLyrics = textSizeOverrideSp != null
+    val effectiveItemGapDp = if (compactLyrics) 4.dp else LYRICS_ITEM_GAP_DP
+    val effectiveHorizontalPadDp = if (compactLyrics) 8.dp else 24.dp
     val changeLyrics by rememberPreference(LyricsClickKey, true)
     val romanizeAsMain by rememberPreference(LyricsRomanizeAsMainKey, false)
     val romanizeCyrillicByLine by rememberPreference(LyricsRomanizeCyrillicByLineKey, false)
@@ -583,7 +590,7 @@ fun EnhancedLyricsView(
         val lineHeightPx = with(density) { LYRICS_ITEM_FALLBACK_HEIGHT_DP.toPx() }
         val indicatorHeightPx = with(density) { 72.dp.toPx() }
 
-        val positions = remember(itemHeights.toMap(), activeListIndex, mergedLyricsList) {
+        val positions = remember(itemHeights.toMap(), activeListIndex, mergedLyricsList, effectiveItemGapDp) {
             val map = mutableMapOf<Int, Float>()
             if (activeListIndex == -1 || mergedLyricsList.isEmpty()) return@remember map
 
@@ -593,7 +600,7 @@ fun EnhancedLyricsView(
                 val item = mergedLyricsList[i]
                 val height = itemHeights[i]?.toFloat() ?: (if (item is LyricsListItem.Indicator) indicatorHeightPx else lineHeightPx)
                 val noGap = (item as? LyricsListItem.Line)?.entry?.isBackground == true || item is LyricsListItem.Indicator
-                currentY -= (height + if (noGap) 0f else with(density) { LYRICS_ITEM_GAP_DP.toPx() })
+                currentY -= (height + if (noGap) 0f else with(density) { effectiveItemGapDp.toPx() })
                 map[i] = currentY
             }
             currentY = 0f
@@ -602,7 +609,7 @@ fun EnhancedLyricsView(
                 val nextItem = mergedLyricsList[i + 1]
                 val height = itemHeights[i]?.toFloat() ?: (if (currentItem is LyricsListItem.Indicator) indicatorHeightPx else lineHeightPx)
                 val nextNoGap = (nextItem as? LyricsListItem.Line)?.entry?.isBackground == true || nextItem is LyricsListItem.Indicator
-                currentY += (height + if (nextNoGap) 0f else with(density) { LYRICS_ITEM_GAP_DP.toPx() })
+                currentY += (height + if (nextNoGap) 0f else with(density) { effectiveItemGapDp.toPx() })
                 map[i + 1] = currentY
             }
             map
@@ -739,7 +746,7 @@ fun EnhancedLyricsView(
                                 LyricsPosition.CENTER -> Alignment.Center
                                 else -> Alignment.CenterEnd
                             },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = effectiveHorizontalPadDp, vertical = 4.dp)
                         ) { TextPlaceholder() }
                     }
                 }
@@ -848,7 +855,7 @@ fun EnhancedLyricsView(
                                             expressiveAccent,
                                             Modifier.fillMaxWidth()
                                                 .onSizeChanged { itemHeights[listIndex] = it.height }
-                                                .padding(horizontal = 24.dp)
+                                                .padding(horizontal = effectiveHorizontalPadDp)
                                                 .wrapContentWidth(Alignment.CenterHorizontally)
                                         )
                                     } else {
@@ -864,7 +871,7 @@ fun EnhancedLyricsView(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .onSizeChanged { itemHeights[listIndex] = it.height }
-                                                .padding(horizontal = 24.dp)
+                                                .padding(horizontal = effectiveHorizontalPadDp)
                                                 .wrapContentWidth(Alignment.CenterHorizontally),
                                             color = expressiveAccent,
                                             progress = if (isActive) rawProgress else if (currentPositionState > gapEnd) 1f else 0f,
@@ -897,6 +904,7 @@ fun EnhancedLyricsView(
                                         respectAgentPositioning = respectAgentPositioning, isAutoScrollEnabled = isAutoScrollEnabled,
                                         displayedCurrentLineIndex = deferredCurrentLineIndex, romanizeAsMain = romanizeAsMain,
                                         enabledLanguages = enabledLanguages, romanizeLyrics = currentSong?.romanizeLyrics == true,
+                                        compactMode = compactLyrics,
                                         onSizeChanged = { itemHeights[listIndex] = it },
                                         onClick = {
                                             if (isSelectionModeActive) {

@@ -2034,6 +2034,14 @@ fun BottomSheetPlayer(
                             state.collapseSoft()
                             navController.navigate("equalizer")
                         },
+                        onShareSong = { showShareSheet = true },
+                        onShowSongInfo = {
+                            mediaMetadata?.id?.let { id ->
+                                bottomSheetPageState.show {
+                                    ShowMediaInfo(id)
+                                }
+                            }
+                        },
                         onTitleClick = {
                             mediaMetadata?.album?.id?.let { albumId ->
                                 isAdvancedLandscape = false
@@ -2055,9 +2063,6 @@ fun BottomSheetPlayer(
                                 Toast.LENGTH_SHORT
                             ).show()
                         },
-                        onOpenMenu = {
-                            mediaMetadata?.let { openPlayerMoreMenu(it) }
-                        },
                         onExitLandscape = {
                             isAdvancedLandscape = false
                             hostActivity?.requestedOrientation =
@@ -2069,7 +2074,14 @@ fun BottomSheetPlayer(
                         switchingLyricsProviderName = switchingLyricsProviderName,
                         onOpenLyricsProviderDialog = { showLyricsProviderDialog = true },
                         onStepLyrics = { delta -> stepLyricsByLine(delta) },
-                        onOpenLyricsMenu = { openLyricsMenu() },
+                        onOpenOffsetDialog = {
+                            bottomSheetPageState.show {
+                                ShowOffsetDialog(
+                                    songProvider = { currentSong?.song }
+                                )
+                            }
+                        },
+                        onOpenLearnChords = { showLearnChordsDialog = true },
                         shuffleEnabled = shuffleModeEnabled,
                         repeatMode = repeatMode,
                         onToggleShuffle = {
@@ -3133,7 +3145,9 @@ private fun ProviderSwapIcon(
 fun InlineLyricsView(
     mediaMetadata: MediaMetadata?,
     showLyrics: Boolean,
-    sliderPositionProvider: () -> Long? = { null }
+    sliderPositionProvider: () -> Long? = { null },
+    textSizeOverrideSp: Float? = null,
+    lineSpacingOverride: Float? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
@@ -3268,6 +3282,8 @@ fun InlineLyricsView(
                             sliderPositionProvider = sliderPositionProvider,
                             modifier = Modifier.fillMaxSize(),
                             showLyrics = showLyrics,
+                            textSizeOverrideSp = textSizeOverrideSp,
+                            lineSpacingOverride = lineSpacingOverride,
                         )
                     }
                 }

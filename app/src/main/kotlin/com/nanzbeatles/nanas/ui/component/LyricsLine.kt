@@ -137,7 +137,8 @@ internal fun LyricsLine(
     onSizeChanged: (Int) -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compactMode: Boolean = false
 ) {
     val density = LocalDensity.current
     val lyricsFontFamily = com.nanzbeatles.nanas.ui.theme.LocalResolvedFonts.current.lyrics.fontFamily
@@ -152,10 +153,10 @@ internal fun LyricsLine(
         )
         .background(if (isSelected && isSelectionModeActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.3f) else Color.Transparent)
         .padding(
-            start = 24.dp,
-            end = 24.dp,
-            top = if (item.isBackground) 2.dp else 14.dp,
-            bottom = if (item.isBackground) 4.dp else 14.dp
+            start = if (compactMode) 8.dp else 24.dp,
+            end = if (compactMode) 8.dp else 24.dp,
+            top = if (item.isBackground) 1.dp else if (compactMode) 4.dp else 14.dp,
+            bottom = if (item.isBackground) 2.dp else if (compactMode) 4.dp else 14.dp
         )
 
     val agentAlignment = when {
