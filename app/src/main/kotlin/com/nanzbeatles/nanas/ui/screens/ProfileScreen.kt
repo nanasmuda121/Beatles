@@ -1888,6 +1888,11 @@ fun ProfileScreen(
     // =========================================================================
 
     if (showShareCanvasDialog) {
+        LaunchedEffect(cloudSession.isLoggedIn) {
+            if (cloudSession.isLoggedIn) {
+                cloudViewModel.repo.refreshMe()
+            }
+        }
         ProfileShareCanvasDialog(
             data = ProfileShareCanvasData(
                 displayName = displayName,

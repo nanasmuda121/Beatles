@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -1001,71 +1002,17 @@ class ListenTogetherClient @Inject constructor(
                     log(LogLevel.DEBUG, "Playback sync", "Action: ${payload.action}")
                     
                     // Update room state based on action
-                    when (payload.action) {
-                        PlaybackActions.PLAY -> {
-                            _roomState.value = _roomState.value?.copy(
-                                isPlaying = true,
-                                position = payload.position ?: _roomState.value!!.position
-                            )
-                        }
-                        PlaybackActions.PAUSE -> {
-                            _roomState.value = _roomState.value?.copy(
-                                isPlaying = false,
-                                position = payload.position ?: _roomState.value!!.position
-                            )
-                        }
-                        PlaybackActions.SEEK -> {
-                            _roomState.value = _roomState.value?.copy(
-                                position = payload.position ?: _roomState.value!!.position
-                            )
-                        }
-                        PlaybackActions.CHANGE_TRACK -> {
-                            _roomState.value = _roomState.value?.copy(
-                                currentTrack = payload.trackInfo,
-                                isPlaying = false,
-                                position = 0
-                            )
-                        }
-                        PlaybackActions.QUEUE_ADD -> {
-                            val ti = payload.trackInfo
-                            if (ti != null) {
-                                val currentQueue = _roomState.value?.queue ?: emptyList()
-                                _roomState.value = _roomState.value?.copy(
-                                    queue = if (payload.insertNext == true) listOf(ti) + currentQueue else currentQueue + ti
-                                )
-                            }
-                        }
-                        PlaybackActions.QUEUE_REMOVE -> {
-                            val id = payload.trackId
-                            if (!id.isNullOrEmpty()) {
-                                val currentQueue = _roomState.value?.queue ?: emptyList()
-                                _roomState.value = _roomState.value?.copy(
-                                    queue = currentQueue.filter { it.id != id }
-                                )
-                            }
-                        }
-                        PlaybackActions.QUEUE_CLEAR -> {
-                            _roomState.value = _roomState.value?.copy(queue = emptyList())
-                        }
-                        PlaybackActions.SET_VOLUME -> {
-                            val vol = payload.volume
-                            if (vol != null) {
-                                _roomState.value = _roomState.value?.copy(volume = vol.coerceIn(0f, 1f))
-                            }
-                        }
-                        PlaybackActions.SET_AUDIO_STYLE -> {
-                            val style = payload.audioStyle
-                            if (!style.isNullOrBlank()) {
-                                _roomState.value = _roomState.value?.copy(audioStyle = style)
-                            }
-                        }
-                        PlaybackActions.SET_EQ -> {
-                            val eq = payload.eqState
-                            if (eq != null) {
-                                _roomState.value = _roomState.value?.copy(eqState = eq)
-                            }
-                        }
-                    }
+                    applyPlaybackActionToRoomState(
+                        action = payload.action,
+                        trackId = payload.trackId,
+                        position = payload.position,
+                        trackInfo = payload.trackInfo,
+                        insertNext = payload.insertNext,
+                        queue = payload.queue,
+                        volume = payload.volume,
+                        audioStyle = payload.audioStyle,
+                        eqState = payload.eqState,
+                    )
                     
                     scope.launch { _events.emit(ListenTogetherEvent.PlaybackSync(payload)) }
                 }
@@ -1540,6 +1487,77 @@ class ListenTogetherClient @Inject constructor(
         sendMessage(MessageTypes.TRANSFER_HOST, TransferHostPayload(newHostId))
     }
 
+    private fun applyPlaybackActionToRoomState(
+        action: String,
+        trackId: String? = null,
+        position: Long? = null,
+        trackInfo: TrackInfo? = null,
+        insertNext: Boolean? = null,
+        queue: List<TrackInfo>? = null,
+        volume: Float? = null,
+        audioStyle: String? = null,
+        eqState: EqSyncState? = null,
+    ) {
+        _roomState.update { current ->
+            if (current == null) return@update null
+            val now = System.currentTimeMillis()
+            when (action) {
+                PlaybackActions.PLAY -> current.copy(
+                    isPlaying = true,
+                    position = position ?: current.position,
+                    lastUpdate = now,
+                )
+                PlaybackActions.PAUSE -> current.copy(
+                    isPlaying = false,
+                    position = position ?: current.position,
+                    lastUpdate = now,
+                )
+                PlaybackActions.SEEK -> current.copy(
+                    position = position ?: current.position,
+                    lastUpdate = now,
+                )
+                PlaybackActions.CHANGE_TRACK -> current.copy(
+                    currentTrack = trackInfo,
+                    isPlaying = false,
+                    position = 0,
+                    lastUpdate = now,
+                    queue = queue ?: current.queue,
+                )
+                PlaybackActions.QUEUE_ADD -> {
+                    if (trackInfo != null) {
+                        val currentQueue = current.queue
+                        current.copy(
+                            queue = if (insertNext == true) listOf(trackInfo) + currentQueue else currentQueue + trackInfo
+                        )
+                    } else {
+                        current
+                    }
+                }
+                PlaybackActions.QUEUE_REMOVE -> {
+                    if (!trackId.isNullOrEmpty()) {
+                        current.copy(queue = current.queue.filter { it.id != trackId })
+                    } else {
+                        current
+                    }
+                }
+                PlaybackActions.QUEUE_CLEAR -> current.copy(queue = emptyList())
+                PlaybackActions.SYNC_QUEUE -> {
+                    if (queue != null) current.copy(queue = queue) else current
+                }
+                PlaybackActions.SET_VOLUME -> {
+                    if (volume != null) current.copy(volume = volume.coerceIn(0f, 1f)) else current
+                }
+                PlaybackActions.SET_AUDIO_STYLE -> {
+                    if (!audioStyle.isNullOrBlank()) current.copy(audioStyle = audioStyle) else current
+                }
+                PlaybackActions.SET_EQ -> {
+                    if (eqState != null) current.copy(eqState = eqState) else current
+                }
+                else -> current
+            }
+        }
+    }
+
     /**
      * Send a playback action (host only)
      */
@@ -1573,6 +1591,18 @@ class ListenTogetherClient @Inject constructor(
                 audioStyle = audioStyle,
                 eqState = eqState
             )
+        )
+        // Server broadcasts sync_playback excluding sender, so mirror locally on Host immediately
+        applyPlaybackActionToRoomState(
+            action = action,
+            trackId = trackId,
+            position = position,
+            trackInfo = trackInfo,
+            insertNext = insertNext,
+            queue = queue,
+            volume = volume,
+            audioStyle = audioStyle,
+            eqState = eqState,
         )
     }
 

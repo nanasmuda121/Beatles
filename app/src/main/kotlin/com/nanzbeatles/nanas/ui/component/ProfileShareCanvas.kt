@@ -89,8 +89,11 @@ import com.nanzbeatles.nanas.utils.AppLocaleManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.NumberFormat
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -124,7 +127,7 @@ fun ProfileShareCanvasDialog(
 
     LaunchedEffect(data) {
         isRendering = true
-        renderedBitmap = withContext(Dispatchers.Default) {
+        renderedBitmap = withContext(Dispatchers.IO) {
             ProfileShareCanvasRenderer.renderBitmap(context, data)
         }
         isRendering = false
@@ -1258,17 +1261,69 @@ object ProfileShareCanvasRenderer {
         return if (end > 0) text.substring(0, end) + ellipsis else ""
     }
 
+    private fun fetchRemoteBytes(
+        urlString: String,
+        acceptHeader: String,
+        maxBytes: Int = 12 * 1024 * 1024,
+    ): ByteArray? {
+        var currentUrl = urlString.trim()
+        repeat(4) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 10_000
+                    readTimeout = 15_000
+                    setRequestProperty("User-Agent", "BeatlesMusic/3.5.2")
+                    setRequestProperty("Accept", acceptHeader)
+                }
+                val code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location") ?: return null
+                    val nextUrl = URL(URL(currentUrl), location)
+                    val nextProto = nextUrl.protocol.lowercase(Locale.ROOT)
+                    if (nextProto != "http" && nextProto != "https") return null
+                    currentUrl = nextUrl.toString()
+                    return@repeat
+                }
+                if (code !in 200..299) return null
+                conn.inputStream.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read < 0) break
+                        total += read
+                        if (total > maxBytes) return null
+                        out.write(buf, 0, read)
+                    }
+                    return out.toByteArray()
+                }
+            } catch (_: Throwable) {
+                return null
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        return null
+    }
+
     private fun loadImageBitmap(context: Context, uriString: String, maxDim: Int): Bitmap? {
-        if (uriString.isBlank()) return null
+        val raw = uriString.trim()
+        if (raw.isBlank()) return null
         return runCatching {
-            val cleanUri = Uri.parse(uriString.substringBefore("?t="))
-            val bytes = when (cleanUri.scheme) {
-                "file" -> cleanUri.path?.let { File(it).readBytes() }
-                else -> context.contentResolver.openInputStream(cleanUri)?.use { it.readBytes() }
+            val scheme = Uri.parse(raw).scheme?.lowercase(Locale.ROOT)
+            val bytes = when (scheme) {
+                "http", "https" -> fetchRemoteBytes(raw, "image/*")
+                "file" -> Uri.parse(raw.substringBefore("?t=")).path?.let { File(it).readBytes() }
+                else -> context.contentResolver.openInputStream(Uri.parse(raw.substringBefore("?t=")))?.use { it.readBytes() }
             } ?: return null
 
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
             var sampleSize = 1
             while (boundsOpts.outWidth / sampleSize > maxDim * 2 || boundsOpts.outHeight / sampleSize > maxDim * 2) {
                 sampleSize *= 2
@@ -1279,20 +1334,30 @@ object ProfileShareCanvasRenderer {
     }
 
     private fun loadBannerBitmap(context: Context, uriString: String, isVideo: Boolean): Bitmap? {
-        if (uriString.isBlank()) return null
-        if (!isVideo) {
-            return loadImageBitmap(context, uriString, 1080)
+        val raw = uriString.trim()
+        if (raw.isBlank()) return null
+        val looksLikeVideo = isVideo || Regex("\\.(mp4|mov|webm|m4v)(\\?|$)", RegexOption.IGNORE_CASE).containsMatchIn(raw)
+        if (!looksLikeVideo) {
+            return loadImageBitmap(context, raw, 1080)
         }
         return runCatching {
-            val cleanUri = Uri.parse(uriString.substringBefore("?t="))
+            val scheme = Uri.parse(raw).scheme?.lowercase(Locale.ROOT)
             val retriever = MediaMetadataRetriever()
             try {
-                if (cleanUri.scheme == "file" && cleanUri.path != null) {
-                    retriever.setDataSource(cleanUri.path)
-                } else {
-                    retriever.setDataSource(context, cleanUri)
+                when (scheme) {
+                    "http", "https" -> retriever.setDataSource(
+                        raw,
+                        hashMapOf("User-Agent" to "BeatlesMusic/3.5.2")
+                    )
+                    "file" -> {
+                        val cleanUri = Uri.parse(raw.substringBefore("?t="))
+                        if (cleanUri.path != null) retriever.setDataSource(cleanUri.path)
+                        else retriever.setDataSource(context, cleanUri)
+                    }
+                    else -> retriever.setDataSource(context, Uri.parse(raw.substringBefore("?t=")))
                 }
                 retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST)
                     ?: retriever.frameAtTime
             } finally {
                 runCatching { retriever.release() }

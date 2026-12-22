@@ -606,7 +606,9 @@ class ListenTogetherManager @Inject constructor(
                     }
                     // Initialize sync state
                     lastSyncedIsPlaying = player?.playWhenReady
-                    lastSyncedTrackId = player?.currentMediaItem?.mediaId
+                    val currentTrackId = player?.currentMediaItem?.mediaId
+                    val currentMeta = player?.currentMediaItem?.metadata?.takeIf { it.id == currentTrackId }
+                        ?: player?.currentMetadata?.takeIf { currentTrackId == null || it.id == currentTrackId }
 
                     // Immediately broadcast host audio style, EQ, volume, track, and play state
                     sendAudioEffectsSnapshot(force = true)
@@ -616,18 +618,21 @@ class ListenTogetherManager @Inject constructor(
                         client.sendPlaybackAction(PlaybackActions.SET_VOLUME, volume = normVol)
                     }
                     // If there's already a track loaded, send it to the server
-                    player?.currentMetadata?.let { metadata ->
-                        Timber.tag(TAG).d("Room created with existing track: ${metadata.title}")
+                    if (currentMeta != null) {
+                        lastSyncedTrackId = currentMeta.id
+                        Timber.tag(TAG).d("Room created with existing track: ${currentMeta.title}")
                         // Send track change so server has the current track info
-                        sendTrackChangeInternal(metadata)
+                        sendTrackChangeInternal(currentMeta)
                         // If host is already playing, immediately send PLAY with current position
-                        val isPlaying = player.playWhenReady
+                        val isPlaying = player?.playWhenReady == true
                         if (isPlaying) {
                             lastSyncedIsPlaying = true
-                            val position = player.currentPosition
+                            val position = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
                             Timber.tag(TAG).d("Host already playing on room create, sending PLAY at $position")
                             client.sendPlaybackAction(PlaybackActions.PLAY, position = position)
                         }
+                    } else {
+                        lastSyncedTrackId = null
                     }
                     startQueueSyncObservation()
                     startHeartbeat()
