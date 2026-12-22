@@ -201,6 +201,136 @@ run {
     logger.lifecycle("BeatlesAi vault sealed (${enc.size} bytes)")
 }
 
+// Build-time sealed encrypted vault for Beatles Arcade (zero plaintext HTML/JS/CSS inside APK).
+val arcadeSrcDir = file("src/main/arcade_src")
+val arcadeAssetNames = listOf(
+    "index.html",
+    "styles.css",
+    "audio.js",
+    "cloud.js",
+    "net.js",
+    "app.js",
+    "vendor/peerjs.min.js",
+    "games/chess.js",
+    "games/ludo.js",
+    "games/snakes.js",
+    "games/pool.js",
+    "games/music_match.js",
+    "games/connect4.js",
+)
+val arcadeKeyDir = layout.buildDirectory.dir("generated/source/arcade").get().asFile
+val arcadeAssetsDir = layout.buildDirectory.dir("generated/arcade_assets").get().asFile
+val arcadePakFile = arcadeAssetsDir.resolve("arcade/arcade.pak")
+val arcadeKeyFile = arcadeKeyDir.resolve("com/nanzbeatles/nanas/arcade/ArcadeVaultKey.java")
+val arcRng = SecureRandom()
+val arcK0 = arcRng.nextInt()
+val arcK1 = arcRng.nextInt() or 1
+val arcK2 = arcRng.nextInt()
+val arcSalt = arcRng.nextInt()
+val arcRot = 1 + arcRng.nextInt(7)
+val arcM0 = arcRng.nextInt()
+val arcM1 = arcRng.nextInt()
+val arcM2 = arcRng.nextInt()
+val arcMS = arcRng.nextInt()
+val arcMR = arcRng.nextInt()
+arcadePakFile.parentFile.mkdirs()
+arcadeKeyFile.parentFile.mkdirs()
+run {
+    val forbiddenTerms = listOf(
+        "beatles.nanzz.biz.id", "cloudinary", "imgbb", "lvoyfgzt",
+        "workers.dev", "nanasmuda121", "9104101722", "AAGA_A2D1qi",
+    )
+    val rawBundle = ByteArrayOutputStream()
+    DataOutputStream(rawBundle).use { dos ->
+        dos.writeInt(arcadeAssetNames.size)
+        for (assetName in arcadeAssetNames) {
+            val f = arcadeSrcDir.resolve(assetName)
+            if (!f.exists()) error("Missing Arcade source asset: ${f.absolutePath}")
+            val dataBytes = f.readBytes()
+            if (!assetName.startsWith("vendor/")) {
+                val lower = dataBytes.toString(Charsets.UTF_8).lowercase()
+                for (term in forbiddenTerms) {
+                    if (lower.contains(term.lowercase())) {
+                        error("Leak check failed in arcade_src/$assetName: found $term")
+                    }
+                }
+            }
+            val nameBytes = assetName.toByteArray(Charsets.UTF_8)
+            dos.writeShort(nameBytes.size)
+            dos.write(nameBytes)
+            dos.writeInt(dataBytes.size)
+            dos.write(dataBytes)
+        }
+    }
+    val gzBuf = ByteArrayOutputStream()
+    GZIPOutputStream(gzBuf).use { it.write(rawBundle.toByteArray()) }
+    val plain = gzBuf.toByteArray()
+    val enc = ByteArray(plain.size)
+    var sA = arcK0 xor arcSalt xor Integer.rotateLeft(arcK2, arcRot) xor (plain.size * -0x6E24B137)
+    var sB = arcK2 xor arcSalt.inv() xor Integer.rotateRight(arcK0, (arcRot xor 5) and 7) xor (arcK1 * -0x517CC1B7)
+    var prev = (arcSalt xor arcK1 xor (arcK2 ushr 9)) and 0xFF
+    for (i in plain.indices) {
+        sA = Integer.rotateLeft(sA xor (sA ushr 11), (i and 7) + arcRot) + arcK1
+        sB = Integer.rotateRight(sB + (sA xor (i * 0x1B873593)), ((i + arcRot) and 5) + 1) xor arcK2
+        val ks = (sA xor (sA ushr 15) xor sB xor (sB ushr 7)) and 0xFF
+        val rot = ((i + arcRot) and 3) + 1
+        val p = plain[i].toInt() and 0xFF
+        val x = (p xor ks xor prev) and 0xFF
+        val cb = ((x shl rot) or (x ushr (8 - rot))) and 0xFF
+        enc[i] = cb.toByte()
+        prev = (cb xor ((ks * 0x3D) and 0xFF)) and 0xFF
+        sA += (cb shl 3) xor arcK2
+        sB = sB xor ((cb * 0x29) + prev)
+    }
+    arcadePakFile.writeBytes(enc)
+    arcadeKeyFile.writeText(
+        """
+        package com.nanzbeatles.nanas.arcade;
+
+        final class ArcadeVaultKey {
+            private static final int A0 = ${arcK0 xor arcM0};
+            private static final int B0 = $arcM0;
+            private static final int A1 = ${arcK1 xor arcM1};
+            private static final int B1 = $arcM1;
+            private static final int A2 = ${arcK2 xor arcM2};
+            private static final int B2 = $arcM2;
+            private static final int AS = ${arcSalt xor arcMS};
+            private static final int BS = $arcMS;
+            private static final int AR = ${arcRot xor arcMR};
+            private static final int BR = $arcMR;
+
+            private ArcadeVaultKey() {}
+
+            static byte[] open(byte[] enc) {
+                int k0 = A0 ^ B0;
+                int k1 = A1 ^ B1;
+                int k2 = A2 ^ B2;
+                int salt = AS ^ BS;
+                int rotSeed = AR ^ BR;
+                byte[] out = new byte[enc.length];
+                int sA = k0 ^ salt ^ Integer.rotateLeft(k2, rotSeed) ^ (enc.length * 0x91DB4EC9);
+                int sB = k2 ^ (~salt) ^ Integer.rotateRight(k0, (rotSeed ^ 5) & 7) ^ (k1 * 0xAE833E49);
+                int prev = (salt ^ k1 ^ (k2 >>> 9)) & 0xFF;
+                for (int i = 0; i < enc.length; i++) {
+                    sA = Integer.rotateLeft(sA ^ (sA >>> 11), (i & 7) + rotSeed) + k1;
+                    sB = Integer.rotateRight(sB + (sA ^ (i * 0x1B873593)), ((i + rotSeed) & 5) + 1) ^ k2;
+                    int ks = (sA ^ (sA >>> 15) ^ sB ^ (sB >>> 7)) & 0xFF;
+                    int rot = ((i + rotSeed) & 3) + 1;
+                    int cb = enc[i] & 0xFF;
+                    int x = ((cb >>> rot) | (cb << (8 - rot))) & 0xFF;
+                    out[i] = (byte) ((x ^ ks ^ prev) & 0xFF);
+                    prev = (cb ^ ((ks * 0x3D) & 0xFF)) & 0xFF;
+                    sA += (cb << 3) ^ k2;
+                    sB ^= (cb * 0x29) + prev;
+                }
+                return out;
+            }
+        }
+        """.trimIndent()
+    )
+    logger.lifecycle("Arcade vault sealed (${enc.size} bytes)")
+}
+
 
 android {
     namespace = "com.nanzbeatles.nanas"
@@ -313,6 +443,8 @@ android {
             kotlin.srcDir("src/main/kotlin")
             java.srcDir(aiKeyDir)
             assets.srcDir(aiAssetsDir)
+            java.srcDir(arcadeKeyDir)
+            assets.srcDir(arcadeAssetsDir)
         }
         getByName("foss") {
             kotlin.srcDirs("src/foss/kotlin")

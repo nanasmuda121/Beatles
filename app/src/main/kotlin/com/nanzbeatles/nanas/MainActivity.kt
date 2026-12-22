@@ -889,10 +889,12 @@ class MainActivity : ComponentActivity() {
                         )
                 }
                 val isBeatlesAiRoute = currentRoute == "beatles_ai"
+                val isArcadeRoute = currentRoute == "game_arcade"
                 val isStoryViewerRoute = currentRoute?.startsWith("story_viewer") == true ||
                     isMovieRoute ||
                     isImmersiveGameRoute ||
                     isBeatlesAiRoute ||
+                    isArcadeRoute ||
                     isInPipMode
 
                 val windowSize = configuration.containerDpSize
@@ -949,7 +951,8 @@ class MainActivity : ComponentActivity() {
                         currentRoute?.startsWith("story_") == true ||
                         currentRoute?.startsWith("movie_") == true ||
                         currentRoute?.startsWith("game_") == true ||
-                        isBeatlesAiRoute
+                        isBeatlesAiRoute ||
+                        isArcadeRoute
                     ) {
                         0.dp
                     } else {
@@ -1699,7 +1702,7 @@ class MainActivity : ComponentActivity() {
 
                             if (!showRail && currentRoute != "wrapped" && !isInPipMode) {
                                 Box(modifier = Modifier.graphicsLayer { clip = false }) {
-                                    if (!isMovieRoute && !isBeatlesAiRoute) {
+                                    if (!isMovieRoute && !isBeatlesAiRoute && !isArcadeRoute) {
                                         BottomSheetPlayer(
                                             state = playerBottomSheetState,
                                             navController = navController,
@@ -1735,7 +1738,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             } else {
-                                if (currentRoute != "wrapped" && !isMovieRoute && !isBeatlesAiRoute && !isInPipMode) {
+                                if (currentRoute != "wrapped" && !isMovieRoute && !isBeatlesAiRoute && !isArcadeRoute && !isInPipMode) {
                                     BottomSheetPlayer(
                                         state = playerBottomSheetState,
                                         navController = navController,

@@ -142,3 +142,8 @@
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 -keep class com.nanzbeatles.nanas.font.FontDownloadWorker { *; }
+
+# Keep WebView JS bridge methods for encrypted Beatles Arcade vault
+-keepclassmembers class com.nanzbeatles.nanas.ui.screens.game.ArcadeBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
