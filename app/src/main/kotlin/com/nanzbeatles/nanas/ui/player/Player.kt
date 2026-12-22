@@ -239,33 +239,26 @@ fun BottomSheetPlayer(
         com.nanzbeatles.nanas.constants.AdvancedPlayerEnabledKey,
         defaultValue = false
     )
-    val (advancedConfigJson, onAdvancedConfigJsonChange) = rememberPreference(
+    val (advancedConfigJson, _) = rememberPreference(
         com.nanzbeatles.nanas.constants.AdvancedPlayerConfigJsonKey,
-        defaultValue = ""
-    )
-    val (advancedPresetsJson, onAdvancedPresetsJsonChange) = rememberPreference(
-        com.nanzbeatles.nanas.constants.AdvancedPlayerPresetsJsonKey,
         defaultValue = ""
     )
     val advancedConfig = remember(advancedConfigJson) {
         AdvancedPlayerConfig.decode(advancedConfigJson)
     }
-    val advancedCustomPresets = remember(advancedPresetsJson) {
-        AdvancedPlayerPresetStore.decodeCustomPresets(advancedPresetsJson)
-    }
-    var showAdvancedEditor by remember { mutableStateOf(false) }
     val activeStyledTheme = com.nanzbeatles.nanas.ui.theme.LocalActiveStyledTheme.current
     val hostActivity = remember(context) { context.findActivity() }
+    val isTvDevice = remember(context) {
+        context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    }
     var isAdvancedLandscape by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.isExpanded, advancedPlayerEnabled, isAdvancedLandscape, hostActivity) {
-        val targetOrientation = when {
-            !advancedPlayerEnabled -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            !state.isExpanded -> {
-                if (isAdvancedLandscape) isAdvancedLandscape = false
-                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            }
-            isAdvancedLandscape -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    LaunchedEffect(state.isExpanded, advancedPlayerEnabled, isAdvancedLandscape, hostActivity, isTvDevice) {
+        if (isTvDevice) return@LaunchedEffect
+        val targetOrientation = if (advancedPlayerEnabled && state.isExpanded && isAdvancedLandscape) {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            if (isAdvancedLandscape) isAdvancedLandscape = false
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
         if (hostActivity != null && hostActivity.requestedOrientation != targetOrientation) {
             hostActivity.requestedOrientation = targetOrientation
@@ -586,18 +579,6 @@ fun BottomSheetPlayer(
 
     var showHardwareIntegrationDialog by remember { mutableStateOf(false) }
 
-    if (showAdvancedEditor) {
-        AdvancedPlayerEditorDialog(
-            initialConfig = advancedConfig,
-            customPresets = advancedCustomPresets,
-            onConfigChange = { next -> onAdvancedConfigJsonChange(next.encode()) },
-            onCustomPresetsChange = { nextList ->
-                onAdvancedPresetsJsonChange(AdvancedPlayerPresetStore.encodeCustomPresets(nextList))
-            },
-            onDismiss = { showAdvancedEditor = false },
-        )
-    }
-
     if (showHardwareIntegrationDialog) {
         com.nanzbeatles.nanas.ui.component.HardwareIntegrationDialog(
             onDismiss = { showHardwareIntegrationDialog = false },
@@ -863,7 +844,7 @@ fun BottomSheetPlayer(
                     .fillMaxSize()
                     .background(bottomSheetBackgroundColor)
             ) {
-                val bgIsAdvLandscape = advancedPlayerEnabled && (isAdvancedLandscape || maxWidth > maxHeight)
+                val bgIsAdvLandscape = advancedPlayerEnabled && state.isExpanded && (isAdvancedLandscape || maxWidth > maxHeight)
                 if (advancedPlayerEnabled) {
                     // Advanced Player: let the active app theme (Sakura, Star Rail, etc.) shine right through!
                     com.nanzbeatles.nanas.ui.theme.styled.ThemeBackdropLayer(
@@ -1951,7 +1932,7 @@ fun BottomSheetPlayer(
 
         // Advanced Landscape Stage vs Fullscreen Lyrics View vs Normal Player View
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val showAdvLandscapeNow = advancedPlayerEnabled && (isAdvancedLandscape || maxWidth > maxHeight)
+            val showAdvLandscapeNow = advancedPlayerEnabled && state.isExpanded && (isAdvancedLandscape || maxWidth > maxHeight)
             val isCanvasActiveForContent = isCanvasActive && !showAdvLandscapeNow
 
             // Registered inside BottomSheet content so it overrides BottomSheet's own BackHandler!
@@ -1977,19 +1958,89 @@ fun BottomSheetPlayer(
                 if (showAdvLandscapeNow) {
                     val currentSliderPosition by rememberUpdatedState(sliderPosition)
                     val sliderPositionProvider = remember { { currentSliderPosition } }
+                    val displayedReff = currentReffPoint?.takeIf {
+                        autoReffEnabled && it.mediaId == mediaMetadata?.id && duration != C.TIME_UNSET && duration > 0L && it.startMs in 1L until duration
+                    }
+                    val reffJumpLabel = displayedReff?.let {
+                        val reffPrefix = if (it.isFromLyrics) "Reff" else "~Reff"
+                        "$reffPrefix ${makeTimeString(it.startMs)}"
+                    }
+                    val inIntroNow = displayedReff != null && (sliderPosition ?: effectivePosition) < displayedReff.startMs
+                    val currentVol = if (isCasting) castVolume else playerVolume
+                    val sleepFadeMult = playerConnection.service.sleepTimer.fadeVolumeMultiplier
+                    val effectiveDisplayVol = if (isMuted) 0f else (currentVol * sleepFadeMult).coerceIn(0f, 1f)
+                    val isDownloaded = download?.state == Download.STATE_COMPLETED || currentSong?.song?.isDownloaded == true
+                    val isDownloading = download?.state == Download.STATE_QUEUED || download?.state == Download.STATE_DOWNLOADING
+                    val isSleepTimerActive = playerConnection.service.sleepTimer.isActive
+                    val isSleepFading = playerConnection.service.sleepTimer.isFadingOut
+                    val isLtActive = listenTogetherRoleState?.value != RoomRole.NONE && listenTogetherRoleState?.value != null
                     AdvancedPlayerLandscapeStage(
                         mediaMetadata = mediaMetadata,
                         playerConnection = playerConnection,
                         config = advancedConfig,
                         isPlaying = effectiveIsPlaying,
+                        playbackState = playbackState,
                         isLiked = currentSong?.song?.liked == true,
-                        positionMs = positionState.longValue,
-                        durationMs = durationState.longValue,
+                        isDownloaded = isDownloaded,
+                        isDownloading = isDownloading,
+                        isSleepTimerActive = isSleepTimerActive,
+                        isSleepFading = isSleepFading,
+                        isListenTogetherActive = isLtActive,
+                        isListenTogetherGuest = isListenTogetherGuest,
+                        positionMs = effectivePosition,
+                        durationMs = if (duration != C.TIME_UNSET && duration > 0L) duration else 0L,
                         sliderPositionProvider = sliderPositionProvider,
-                        onSeek = { targetMs ->
-                            if (castHandler?.isCasting?.value == true) castHandler.seekTo(targetMs)
-                            else playerConnection.player.seekTo(targetMs)
-                            positionState.longValue = targetMs
+                        seekSliderContent = seekSliderContent,
+                        autoReffEnabled = autoReffEnabled,
+                        reffJumpLabel = reffJumpLabel,
+                        inIntroNow = inIntroNow,
+                        onToggleAutoReff = { playerConnection.setAutoReffEnabled(!autoReffEnabled) },
+                        onJumpToReff = {
+                            displayedReff?.let { pt ->
+                                if (isCasting) castHandler?.seekTo(pt.startMs)
+                                else playerConnection.jumpToReffNow()
+                                position = pt.startMs
+                            }
+                        },
+                        audioStyleMode = audioStyleMode,
+                        onSelectAudioStyle = { mode -> playerConnection.setAudioStyleMode(mode) },
+                        isMuted = isMuted,
+                        effectiveDisplayVolume = effectiveDisplayVol,
+                        onToggleMute = { playerConnection.toggleMute() },
+                        onVolumeChange = { newVol ->
+                            if (isMuted && newVol > 0f) playerConnection.toggleMute()
+                            if (isCasting) castHandler?.setVolume(newVol)
+                            else playerConnection.service.playerVolume.value = newVol
+                        },
+                        canSkipPrevious = canSkipPrevious,
+                        canSkipNext = canSkipNext,
+                        onPlayPauseClick = {
+                            if (isListenTogetherGuest) {
+                                playerConnection.toggleMute()
+                            } else if (isCasting) {
+                                if (castIsPlaying) castHandler?.pause() else castHandler?.play()
+                            } else if (playbackState == STATE_ENDED) {
+                                playerConnection.player.seekTo(0, 0)
+                                playerConnection.player.playWhenReady = true
+                            } else {
+                                playerConnection.player.togglePlayPause()
+                            }
+                        },
+                        onToggleDownload = { mediaMetadata?.let { toggleDownload(it) } },
+                        onShowSleepTimer = { showSleepTimerDialog = true },
+                        onOpenEqualizer = {
+                            isAdvancedLandscape = false
+                            hostActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            state.collapseSoft()
+                            navController.navigate("equalizer")
+                        },
+                        onTitleClick = {
+                            mediaMetadata?.album?.id?.let { albumId ->
+                                isAdvancedLandscape = false
+                                hostActivity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                navController.navigate("album/$albumId")
+                                state.collapseSoft()
+                            }
                         },
                         onCollapse = {
                             isAdvancedLandscape = false
@@ -2007,12 +2058,18 @@ fun BottomSheetPlayer(
                         onOpenMenu = {
                             mediaMetadata?.let { openPlayerMoreMenu(it) }
                         },
-                        onOpenEditor = { showAdvancedEditor = true },
                         onExitLandscape = {
                             isAdvancedLandscape = false
                             hostActivity?.requestedOrientation =
                                 android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                         },
+                        activeLyricsProviderName = currentLyrics?.provider,
+                        preferredLyricsProvider = preferredLyricsProvider,
+                        isSwitchingLyricsProvider = isSwitchingLyricsProvider,
+                        switchingLyricsProviderName = switchingLyricsProviderName,
+                        onOpenLyricsProviderDialog = { showLyricsProviderDialog = true },
+                        onStepLyrics = { delta -> stepLyricsByLine(delta) },
+                        onOpenLyricsMenu = { openLyricsMenu() },
                         shuffleEnabled = shuffleModeEnabled,
                         repeatMode = repeatMode,
                         onToggleShuffle = {

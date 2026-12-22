@@ -429,6 +429,9 @@ class MainActivity : ComponentActivity() {
 
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         
         // Initialize Listen Together manager
         listenTogetherManager.initialize()

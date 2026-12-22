@@ -338,6 +338,7 @@ fun MoviePlayerScreen(
     DisposableEffect(view, activity, isFullscreenLandscape) {
         view.keepScreenOn = true
         val window = activity?.window
+        val isTvDevice = activity?.packageManager?.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) == true
         if (activity != null && window != null) {
             val controller = WindowCompat.getInsetsController(window, view)
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -345,7 +346,7 @@ fun MoviePlayerScreen(
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             } else {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                activity.requestedOrientation = if (isTvDevice) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
@@ -356,7 +357,8 @@ fun MoviePlayerScreen(
 
     DisposableEffect(activity, view) {
         onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            val isTvDevice = activity?.packageManager?.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) == true
+            activity?.requestedOrientation = if (isTvDevice) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             activity?.window?.let { w ->
                 WindowCompat.getInsetsController(w, view).show(WindowInsetsCompat.Type.systemBars())
             }

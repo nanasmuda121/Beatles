@@ -19,6 +19,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -37,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -46,12 +49,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -60,12 +66,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -78,6 +84,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,10 +93,13 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import com.nanzbeatles.nanas.R
+import com.nanzbeatles.nanas.constants.AudioStyleMode
+import com.nanzbeatles.nanas.constants.PreferredLyricsProvider
 import com.nanzbeatles.nanas.extensions.metadata
 import com.nanzbeatles.nanas.extensions.toggleRepeatMode
 import com.nanzbeatles.nanas.models.MediaMetadata
 import com.nanzbeatles.nanas.playback.PlayerConnection
+import com.nanzbeatles.nanas.ui.component.LyricsProviderQuickPill
 import com.nanzbeatles.nanas.ui.theme.LocalActiveStyledTheme
 import com.nanzbeatles.nanas.ui.theme.styled.EffectIntensity
 import com.nanzbeatles.nanas.ui.theme.styled.EffectSpeed
@@ -103,6 +113,7 @@ import kotlinx.coroutines.delay
 import java.util.Date
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -231,24 +242,58 @@ fun AdvancedCard3D(
 /**
  * Full-featured Landscape Advanced Player modeled after the split reference:
  * - Theme backdrop + particles completely replace CanvasArt in landscape
- * - Left (or Right) side: optional Clock, real 3D Card, Title/Artist/Like/Menu, Progress, Controls
- * - Opposite side: full synced Lyrics OR live interactive Queue + quick Edit Layout & Collapse buttons
+ * - Full feature parity with Portrait Player (Download, Sleep Timer, EQ, Menu, Auto Reff + Split Bar,
+ *   All Slider Styles, Audio Style effects, Volume/Mute, Shuffle/Prev/Play/Next/Repeat,
+ *   Lyrics Provider switcher, Sync -/+ line stepper, Lyrics Menu, and Live Queue)
+ * - No Edit button in Landscape (layout editing stays strictly in Appearance Settings)
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdvancedPlayerLandscapeStage(
     mediaMetadata: MediaMetadata?,
     playerConnection: PlayerConnection,
     config: AdvancedPlayerConfig,
     isPlaying: Boolean,
+    playbackState: Int,
     isLiked: Boolean,
+    isDownloaded: Boolean,
+    isDownloading: Boolean,
+    isSleepTimerActive: Boolean,
+    isSleepFading: Boolean,
+    isListenTogetherActive: Boolean,
+    isListenTogetherGuest: Boolean,
     positionMs: Long,
     durationMs: Long,
     sliderPositionProvider: () -> Long?,
-    onSeek: (Long) -> Unit,
+    seekSliderContent: @Composable (Modifier) -> Unit,
+    autoReffEnabled: Boolean,
+    reffJumpLabel: String?,
+    inIntroNow: Boolean,
+    onToggleAutoReff: () -> Unit,
+    onJumpToReff: () -> Unit,
+    audioStyleMode: AudioStyleMode,
+    onSelectAudioStyle: (AudioStyleMode) -> Unit,
+    isMuted: Boolean,
+    effectiveDisplayVolume: Float,
+    onToggleMute: () -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    canSkipPrevious: Boolean,
+    canSkipNext: Boolean,
+    onPlayPauseClick: () -> Unit,
+    onToggleDownload: () -> Unit,
+    onShowSleepTimer: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onTitleClick: () -> Unit,
     onCollapse: () -> Unit,
     onOpenMenu: () -> Unit,
-    onOpenEditor: () -> Unit,
     onExitLandscape: () -> Unit = {},
+    activeLyricsProviderName: String?,
+    preferredLyricsProvider: PreferredLyricsProvider,
+    isSwitchingLyricsProvider: Boolean,
+    switchingLyricsProviderName: String?,
+    onOpenLyricsProviderDialog: () -> Unit,
+    onStepLyrics: (Int) -> Unit,
+    onOpenLyricsMenu: () -> Unit,
     shuffleEnabled: Boolean,
     repeatMode: Int,
     onToggleShuffle: () -> Unit,
@@ -265,6 +310,8 @@ fun AdvancedPlayerLandscapeStage(
     val playBtnBg = if (isDarkSurface) Color.White else fgColor
     val playBtnTint = if (isDarkSurface) Color(0xFF0B0E16) else Color.White
     val activeAccent = if (isDarkSurface) MaterialTheme.colorScheme.primary else themePalette.primaryColor
+    val selectedModeBg = if (isDarkSurface) Color(0xFF432C7A) else activeAccent.copy(alpha = 0.22f)
+    val selectedModeFg = if (isDarkSurface) Color.White else fgColor
     val queueWindows by playerConnection.queueWindows.collectAsState()
     val currentWindowIndex by playerConnection.currentWindowIndex.collectAsState()
     var rightTab by remember { mutableStateOf("lyrics") } // "lyrics" | "queue"
@@ -282,26 +329,124 @@ fun AdvancedPlayerLandscapeStage(
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (config.showClock && clockStr.isNotBlank()) {
-                Text(
-                    text = clockStr,
-                    color = fgColor.copy(alpha = 0.88f),
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Light,
-                    letterSpacing = 1.sp,
-                )
-                Spacer(Modifier.height(6.dp))
+            // Top Utility Row: Listen Together badge / Clock on Left, Download / Sleep Timer / EQ / Menu on Right
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (isListenTogetherActive) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = activeAccent.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.5f)),
+                    ) {
+                        Text(
+                            text = "LISTEN TOGETHER",
+                            color = fgColor,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                } else if (config.showClock && clockStr.isNotBlank()) {
+                    Text(
+                        text = clockStr,
+                        color = fgColor.copy(alpha = 0.88f),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.8.sp,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                // Offline Download
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(if (isDownloaded) chipBgActive else chipBg)
+                        .clickable { onToggleDownload() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isDownloading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 1.8.dp,
+                            color = fgColor,
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(if (isDownloaded) R.drawable.offline else R.drawable.download),
+                            contentDescription = AppLocaleManager.localized("Download", "Unduh"),
+                            tint = if (isDownloaded) activeAccent else fgColor.copy(alpha = 0.9f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                // Sleep Timer
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(if (isSleepTimerActive) chipBgActive else chipBg)
+                        .clickable { onShowSleepTimer() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(if (isSleepFading) R.drawable.volume_down else R.drawable.bedtime),
+                        contentDescription = AppLocaleManager.localized("Sleep Timer", "Timer Tidur"),
+                        tint = if (isSleepTimerActive) activeAccent else fgColor.copy(alpha = 0.9f),
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                // Equalizer
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(chipBg)
+                        .clickable { onOpenEqualizer() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.graphic_eq),
+                        contentDescription = AppLocaleManager.localized("Equalizer", "Equalizer"),
+                        tint = fgColor.copy(alpha = 0.9f),
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                // 3-Dot More Menu (Share, Add to Playlist, Song Info, etc.)
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(chipBg)
+                        .border(0.8.dp, chipBorder, CircleShape)
+                        .clickable { onOpenMenu() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.more_vert),
+                        contentDescription = AppLocaleManager.localized("More options", "Opsi lainnya"),
+                        tint = fgColor.copy(alpha = 0.92f),
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
             }
 
+            // Center 3D Card (auto-scales smoothly inside remaining height)
             Box(
                 modifier = Modifier
-                    .weight(1f, fill = false)
-                    .fillMaxWidth(0.76f)
-                    .aspectRatio(1f),
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 AdvancedCard3D(
@@ -309,144 +454,341 @@ fun AdvancedPlayerLandscapeStage(
                     title = mediaMetadata?.title.orEmpty(),
                     config = config,
                     isPlaying = isPlaying,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .aspectRatio(1f, matchHeightConstraintsFirst = true),
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
-
-            // Track Title + Artist + Like + Menu
+            // Track Title + Artist + Like
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(enabled = mediaMetadata?.album != null) { onTitleClick() },
+                ) {
                     Text(
                         text = mediaMetadata?.title.orEmpty().ifBlank { AppLocaleManager.localized("Not Playing", "Tidak Ada Lagu") },
                         color = fgColor,
-                        fontSize = 18.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier.basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 2500,
+                            spacing = MarqueeSpacing(36.dp),
+                            velocity = 28.dp,
+                        ),
                     )
                     Text(
                         text = mediaMetadata?.artists?.joinToString(", ") { it.name }.orEmpty(),
                         color = fgMuted,
-                        fontSize = 12.5.sp,
+                        fontSize = 11.5.sp,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 2500,
+                            spacing = MarqueeSpacing(36.dp),
+                            velocity = 26.dp,
+                        ),
                     )
                 }
-                IconButton(
-                    onClick = { playerConnection.toggleLike() },
-                    modifier = Modifier.size(36.dp),
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (isLiked) Color(0xFFFF4D67).copy(alpha = 0.18f) else chipBg)
+                        .clickable { playerConnection.toggleLike() },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
                         contentDescription = null,
-                        tint = if (isLiked) Color(0xFFFB7185) else fgColor.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp),
+                        tint = if (isLiked) Color(0xFFFF4D67) else fgColor.copy(alpha = 0.9f),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                IconButton(
-                    onClick = onOpenMenu,
-                    modifier = Modifier.size(36.dp),
+            }
+
+            // Progress Bar (FULL Portrait slider styles + Auto Reff split bar!)
+            if (config.showProgress) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = makeTimeString(sliderPositionProvider() ?: positionMs),
+                        color = fgMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier.widthIn(min = 30.dp),
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        seekSliderContent(Modifier.fillMaxWidth())
+                    }
+                    Text(
+                        text = if (durationMs > 0L) makeTimeString(durationMs) else "0:00",
+                        color = fgMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        modifier = Modifier.widthIn(min = 30.dp),
+                    )
+                }
+            }
+
+            // Compact Feature Strip: Auto Reff + Intro|Reff Jump + Audio Style Effects
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (autoReffEnabled) activeAccent else chipBg)
+                        .clickable(enabled = !isListenTogetherGuest) { onToggleAutoReff() }
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.more_vert),
-                        contentDescription = null,
-                        tint = fgColor.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp),
+                        painter = painterResource(R.drawable.fast_forward),
+                        contentDescription = "Auto Reff",
+                        tint = if (autoReffEnabled) playBtnTint else fgColor.copy(alpha = 0.85f),
+                        modifier = Modifier.size(12.dp),
                     )
+                    Text(
+                        text = if (autoReffEnabled) "Auto Reff: ON" else "Auto Reff",
+                        fontSize = 10.sp,
+                        fontWeight = if (autoReffEnabled) FontWeight.Bold else FontWeight.Medium,
+                        color = if (autoReffEnabled) playBtnTint else fgColor.copy(alpha = 0.85f),
+                        maxLines = 1,
+                    )
+                }
+                if (autoReffEnabled && reffJumpLabel != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(chipBgActive)
+                            .clickable(enabled = !isListenTogetherGuest) { onJumpToReff() }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "Intro",
+                            fontSize = 9.5.sp,
+                            fontWeight = if (inIntroNow) FontWeight.Bold else FontWeight.Normal,
+                            color = fgColor.copy(alpha = if (inIntroNow) 0.95f else 0.55f),
+                        )
+                        Text("|", fontSize = 9.5.sp, color = fgColor.copy(alpha = 0.35f))
+                        Text(
+                            text = reffJumpLabel,
+                            fontSize = 9.5.sp,
+                            fontWeight = if (!inIntroNow) FontWeight.Bold else FontWeight.SemiBold,
+                            color = if (!inIntroNow) activeAccent else fgColor.copy(alpha = 0.88f),
+                        )
+                    }
+                }
+                AudioStyleMode.entries.forEach { mode ->
+                    val isSelectedMode = audioStyleMode == mode
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (isSelectedMode) selectedModeBg else chipBg)
+                            .clickable(enabled = !isListenTogetherGuest) { onSelectAudioStyle(mode) }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                when (mode) {
+                                    AudioStyleMode.NORMAL -> R.drawable.music_note
+                                    AudioStyleMode.SPEED_UP -> R.drawable.speed
+                                    AudioStyleMode.SLOWED_REVERB -> R.drawable.graphic_eq
+                                    AudioStyleMode.SUPER_SLOWED -> R.drawable.graphic_eq
+                                    AudioStyleMode.NIGHTCORE -> R.drawable.speed
+                                    AudioStyleMode.LOFI -> R.drawable.equalizer
+                                    AudioStyleMode.EIGHT_D -> R.drawable.graphic_eq
+                                    AudioStyleMode.CONCERT -> R.drawable.equalizer
+                                }
+                            ),
+                            contentDescription = mode.label,
+                            tint = if (isSelectedMode) selectedModeFg else fgMuted,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = mode.label,
+                            fontSize = 9.8.sp,
+                            fontWeight = if (isSelectedMode) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelectedMode) selectedModeFg else fgMuted,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
-            if (config.showProgress && durationMs > 0L) {
-                var dragPos by remember { mutableLongStateOf(-1L) }
-                val shownPos = if (dragPos >= 0L) dragPos else positionMs.coerceIn(0L, durationMs)
+            // Compact Volume Slider Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    painter = painterResource(
+                        when {
+                            isMuted || effectiveDisplayVolume <= 0.001f -> R.drawable.volume_off
+                            effectiveDisplayVolume < 0.5f -> R.drawable.volume_down
+                            else -> R.drawable.volume_up
+                        }
+                    ),
+                    contentDescription = null,
+                    tint = fgMuted,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable { onToggleMute() },
+                )
                 Slider(
-                    value = (shownPos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
-                    onValueChange = { frac -> dragPos = (frac * durationMs).toLong() },
-                    onValueChangeFinished = {
-                        if (dragPos >= 0L) onSeek(dragPos)
-                        dragPos = -1L
+                    value = effectiveDisplayVolume,
+                    valueRange = 0f..1f,
+                    onValueChange = onVolumeChange,
+                    thumb = {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(fgColor),
+                        )
                     },
+                    track = { sliderState ->
+                        SliderDefaults.Track(
+                            sliderState = sliderState,
+                            modifier = Modifier.height(3.dp),
+                            colors = SliderDefaults.colors(
+                                activeTrackColor = fgColor,
+                                inactiveTrackColor = fgColor.copy(alpha = 0.22f),
+                            ),
+                            thumbTrackGapSize = 0.dp,
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${(effectiveDisplayVolume * 100).roundToInt()}%",
+                    color = fgMuted,
+                    fontSize = 10.sp,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(min = 28.dp),
+                )
+            }
+
+            // Main Playback Controls
+            if (config.showControls) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(26.dp),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = makeTimeString(shownPos),
-                        color = fgMuted,
-                        fontSize = 10.5.sp,
-                    )
-                    Text(
-                        text = makeTimeString(durationMs),
-                        color = fgMuted,
-                        fontSize = 10.5.sp,
-                    )
-                }
-            }
-
-            if (config.showControls) {
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
+                        .height(48.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(36.dp)) {
+                    val isShuffleSelected = shuffleEnabled && !isListenTogetherGuest
+                    IconButton(
+                        onClick = onToggleShuffle,
+                        enabled = !isListenTogetherGuest,
+                        modifier = Modifier.size(34.dp),
+                    ) {
                         Icon(
-                            painter = painterResource(R.drawable.shuffle),
+                            painter = painterResource(if (shuffleEnabled) R.drawable.shuffle_on else R.drawable.shuffle),
                             contentDescription = null,
-                            tint = if (shuffleEnabled) activeAccent else fgColor.copy(alpha = 0.65f),
-                            modifier = Modifier.size(19.dp),
+                            tint = if (isShuffleSelected) activeAccent else fgColor.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .size(19.dp)
+                                .alpha(if (isListenTogetherGuest) 0.5f else 1f),
                         )
                     }
-                    IconButton(onClick = { playerConnection.seekToPrevious() }, modifier = Modifier.size(42.dp)) {
+                    IconButton(
+                        onClick = { playerConnection.seekToPrevious() },
+                        enabled = canSkipPrevious && !isListenTogetherGuest,
+                        modifier = Modifier.size(38.dp),
+                    ) {
                         Icon(
                             painter = painterResource(R.drawable.skip_previous),
                             contentDescription = null,
                             tint = fgColor,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier
+                                .size(26.dp)
+                                .alpha(if (canSkipPrevious && !isListenTogetherGuest) 1f else 0.45f),
                         )
                     }
                     Surface(
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(46.dp)
                             .clip(CircleShape)
-                            .clickable { playerConnection.togglePlayPause() },
+                            .clickable { onPlayPauseClick() },
                         shape = CircleShape,
                         color = playBtnBg,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
+                                painter = painterResource(
+                                    when {
+                                        isListenTogetherGuest -> if (isMuted) R.drawable.volume_off else R.drawable.volume_up
+                                        playbackState == Player.STATE_ENDED -> R.drawable.replay
+                                        isPlaying -> R.drawable.pause
+                                        else -> R.drawable.play
+                                    }
+                                ),
                                 contentDescription = null,
                                 tint = playBtnTint,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(25.dp),
                             )
                         }
                     }
-                    IconButton(onClick = { playerConnection.seekToNext() }, modifier = Modifier.size(42.dp)) {
+                    IconButton(
+                        onClick = { playerConnection.seekToNext() },
+                        enabled = canSkipNext && !isListenTogetherGuest,
+                        modifier = Modifier.size(38.dp),
+                    ) {
                         Icon(
                             painter = painterResource(R.drawable.skip_next),
                             contentDescription = null,
                             tint = fgColor,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier
+                                .size(26.dp)
+                                .alpha(if (canSkipNext && !isListenTogetherGuest) 1f else 0.45f),
                         )
                     }
-                    IconButton(onClick = { playerConnection.player.toggleRepeatMode() }, modifier = Modifier.size(36.dp)) {
+                    val isRepeatSelected = repeatMode != Player.REPEAT_MODE_OFF && !isListenTogetherGuest
+                    IconButton(
+                        onClick = { playerConnection.player.toggleRepeatMode() },
+                        enabled = !isListenTogetherGuest,
+                        modifier = Modifier.size(34.dp),
+                    ) {
                         Icon(
                             painter = painterResource(if (repeatMode == Player.REPEAT_MODE_ONE) R.drawable.repeat_one else R.drawable.repeat),
                             contentDescription = null,
-                            tint = if (repeatMode != Player.REPEAT_MODE_OFF) activeAccent else fgColor.copy(alpha = 0.65f),
-                            modifier = Modifier.size(19.dp),
+                            tint = if (isRepeatSelected) activeAccent else fgColor.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .size(19.dp)
+                                .alpha(if (isListenTogetherGuest) 0.5f else 1f),
                         )
                     }
                 }
@@ -458,7 +800,7 @@ fun AdvancedPlayerLandscapeStage(
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -476,9 +818,9 @@ fun AdvancedPlayerLandscapeStage(
                     Text(
                         text = AppLocaleManager.localized("Lyrics", "Lirik"),
                         color = fgColor,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
                 if (config.showQueueButton) {
@@ -493,9 +835,9 @@ fun AdvancedPlayerLandscapeStage(
                         Text(
                             text = AppLocaleManager.localized("Queue (${queueWindows.size})", "Antrian (${queueWindows.size})"),
                             color = fgColor,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                         )
                     }
                 }
@@ -511,7 +853,7 @@ fun AdvancedPlayerLandscapeStage(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.fullscreen),
@@ -522,39 +864,12 @@ fun AdvancedPlayerLandscapeStage(
                         Text(
                             text = AppLocaleManager.localized("Portrait", "Portrait"),
                             color = fgColor,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = chipBg,
-                    border = BorderStroke(1.dp, chipBorder),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable { onOpenEditor() },
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.edit),
-                            contentDescription = null,
-                            tint = fgColor,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = AppLocaleManager.localized("Edit", "Edit"),
-                            color = fgColor,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-                IconButton(onClick = onCollapse, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onCollapse, modifier = Modifier.size(32.dp)) {
                     Icon(
                         painter = painterResource(R.drawable.expand_more),
                         contentDescription = AppLocaleManager.localized("Return to Portrait", "Kembali ke Portrait"),
@@ -564,13 +879,92 @@ fun AdvancedPlayerLandscapeStage(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            // Full Lyrics Controls Sub-Bar (Provider Switcher + Sync -/+ Line Stepper + Lyrics 3-Dot Menu)
+            if (rightTab == "lyrics" || !config.showQueueButton) {
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(30.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        LyricsProviderQuickPill(
+                            activeProviderName = activeLyricsProviderName,
+                            preferredProvider = preferredLyricsProvider,
+                            isSwitching = isSwitchingLyricsProvider,
+                            switchingToName = switchingLyricsProviderName,
+                            onClick = onOpenLyricsProviderDialog,
+                        )
+                    }
+                    // Sync [-][+] Pill
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(chipBg)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(chipBgActive)
+                                .clickable { onStepLyrics(-1) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.remove),
+                                contentDescription = AppLocaleManager.localized("Step lyrics back 1 line", "Mundurkan 1 Baris Lirik"),
+                                tint = fgColor,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(chipBgActive)
+                                .clickable { onStepLyrics(1) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.add),
+                                contentDescription = AppLocaleManager.localized("Step lyrics forward 1 line", "Majukan 1 Baris Lirik"),
+                                tint = fgColor,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                    // Lyrics 3-dot Menu (Offset, Learn Chords, etc.)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(chipBg)
+                            .border(0.8.dp, chipBorder, CircleShape)
+                            .clickable { onOpenLyricsMenu() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.more_vert),
+                            contentDescription = AppLocaleManager.localized("Lyrics options", "Opsi lirik"),
+                            tint = fgColor,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(20.dp)),
+                    .clip(RoundedCornerShape(18.dp)),
             ) {
                 AnimatedContent(
                     targetState = if (config.showQueueButton) rightTab else "lyrics",
