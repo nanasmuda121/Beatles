@@ -98,21 +98,77 @@ class BiquadFilter(
         q: Double,
         filterType: FilterType
     ) {
-        if (kotlin.math.abs(gain) < 0.001) {
-            // Unity pass-through when gain is 0 dB
-            b0 = 1.0
-            b1 = 0.0
-            b2 = 0.0
-            a1 = 0.0
-            a2 = 0.0
-            return
-        }
         when (filterType) {
-            FilterType.PK -> calculatePeakingCoefficients(frequency, gain, q)
-            FilterType.LSC -> calculateLowShelfCoefficients(frequency, gain)
-            FilterType.HSC -> calculateHighShelfCoefficients(frequency, gain)
-            else -> calculatePeakingCoefficients(frequency, gain, q)
+            FilterType.LPQ -> calculateLowPassCoefficients(frequency, q)
+            FilterType.HPQ -> calculateHighPassCoefficients(frequency, q)
+            FilterType.PK, FilterType.LSC, FilterType.HSC -> {
+                if (kotlin.math.abs(gain) < 0.001) {
+                    // Unity pass-through when gain is 0 dB
+                    b0 = 1.0
+                    b1 = 0.0
+                    b2 = 0.0
+                    a1 = 0.0
+                    a2 = 0.0
+                    return
+                }
+                when (filterType) {
+                    FilterType.PK -> calculatePeakingCoefficients(frequency, gain, q)
+                    FilterType.LSC -> calculateLowShelfCoefficients(frequency, gain)
+                    FilterType.HSC -> calculateHighShelfCoefficients(frequency, gain)
+                    else -> Unit
+                }
+            }
         }
+    }
+
+    /**
+     * Calculate 2nd-order high-pass filter coefficients (HPQ)
+     */
+    private fun calculateHighPassCoefficients(frequency: Double, q: Double) {
+        val safeFreq = frequency.coerceIn(10.0, (sampleRate * 0.49).coerceAtLeast(20.0))
+        val safeQ = q.coerceAtLeast(0.1)
+        val omega = 2.0 * PI * safeFreq / sampleRate
+        val sinOmega = sin(omega)
+        val cosOmega = cos(omega)
+        val alpha = sinOmega / (2.0 * safeQ)
+
+        val rawB0 = (1.0 + cosOmega) / 2.0
+        val rawB1 = -(1.0 + cosOmega)
+        val rawB2 = (1.0 + cosOmega) / 2.0
+        val rawA0 = 1.0 + alpha
+        val rawA1 = -2.0 * cosOmega
+        val rawA2 = 1.0 - alpha
+
+        b0 = rawB0 / rawA0
+        b1 = rawB1 / rawA0
+        b2 = rawB2 / rawA0
+        a1 = rawA1 / rawA0
+        a2 = rawA2 / rawA0
+    }
+
+    /**
+     * Calculate 2nd-order low-pass filter coefficients (LPQ)
+     */
+    private fun calculateLowPassCoefficients(frequency: Double, q: Double) {
+        val safeFreq = frequency.coerceIn(10.0, (sampleRate * 0.49).coerceAtLeast(20.0))
+        val safeQ = q.coerceAtLeast(0.1)
+        val omega = 2.0 * PI * safeFreq / sampleRate
+        val sinOmega = sin(omega)
+        val cosOmega = cos(omega)
+        val alpha = sinOmega / (2.0 * safeQ)
+
+        val rawB0 = (1.0 - cosOmega) / 2.0
+        val rawB1 = 1.0 - cosOmega
+        val rawB2 = (1.0 - cosOmega) / 2.0
+        val rawA0 = 1.0 + alpha
+        val rawA1 = -2.0 * cosOmega
+        val rawA2 = 1.0 - alpha
+
+        b0 = rawB0 / rawA0
+        b1 = rawB1 / rawA0
+        b2 = rawB2 / rawA0
+        a1 = rawA1 / rawA0
+        a2 = rawA2 / rawA0
     }
 
     /**

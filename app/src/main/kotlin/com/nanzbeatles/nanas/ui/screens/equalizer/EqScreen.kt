@@ -887,8 +887,8 @@ private fun BassBoostControlSection(
                     )
                     Text(
                         text = AppLocaleManager.localized(
-                            "Sub-bass 58–85 Hz • >50% extreme overdrive mode",
-                            "Sub-bass 58–85 Hz • >50% mode overdrive ekstrem"
+                            "80 Hz punch • Dynamic drive & warm saturation",
+                            "Punch 80–95 Hz • Drive dinamis & saturasi hangat"
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
