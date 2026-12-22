@@ -58,6 +58,9 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
     @Volatile
     private var bassCompRatio: Double = 0.0
 
+    @Volatile
+    private var bassPostGain: Double = 1.0
+
     private var bassEnvL: Double = 0.0
     private var bassEnvR: Double = 0.0
     private var bassAttackCoeff: Double = 0.0
@@ -71,15 +74,16 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         private const val TAG = "CustomEqualizerAudioProcessor"
         private const val MAX_BASS_BOOST_DB = 24.0
         private const val BASS_HPF_MIN_HZ = 18.0
-        private const val BASS_HPF_TARGET_HZ = 80.0
+        private const val BASS_HPF_TARGET_HZ = 78.0
         private const val BASS_HPF_Q = 0.707
-        private const val BASS_PUNCH_FREQ_HZ = 95.0
+        private const val BASS_PUNCH_FREQ_HZ = 90.0
         private const val BASS_PUNCH_Q = 1.0
-        private const val BASS_PUNCH_MAX_DB = 5.0
-        private const val BASS_MAX_DRIVE_DB = 32.0
+        private const val BASS_PUNCH_MAX_DB = 9.0
+        private const val BASS_MAX_DRIVE_DB = 38.0
+        private const val BASS_MAX_POST_GAIN = 2.8
         private const val BASS_COMP_THRESH_MIN = 0.04
         private const val BASS_COMP_THRESH_MAX = 0.85
-        private const val BASS_COMP_RATIO_MAX = 0.80
+        private const val BASS_COMP_RATIO_MAX = 0.76
         private const val BASS_ATTACK_MS = 4.0
         private const val BASS_RELEASE_MS = 90.0
         private val EMPTY_BUFFER: ByteBuffer =
@@ -94,12 +98,14 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
             bassDriveLinear = 1.0
             bassCompThreshold = BASS_COMP_THRESH_MAX
             bassCompRatio = 0.0
+            bassPostGain = 1.0
         } else {
             val driveDb = BASS_MAX_DRIVE_DB * intensity.pow(1.15)
             bassDriveLinear = 10.0.pow(driveDb / 20.0)
             bassCompThreshold = BASS_COMP_THRESH_MIN.pow(intensity) *
                 BASS_COMP_THRESH_MAX.pow(1.0 - intensity)
             bassCompRatio = BASS_COMP_RATIO_MAX * intensity
+            bassPostGain = 1.0 + (BASS_MAX_POST_GAIN - 1.0) * intensity.pow(1.6)
         }
     }
 
@@ -282,6 +288,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         sample: Double,
         isLeft: Boolean,
         drive: Double,
+        postGain: Double,
         threshold: Double,
         ratio: Double,
         attCoeff: Double,
@@ -301,7 +308,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         } else {
             1.0
         }
-        return tanh(sample * drive * gainReduction)
+        return (tanh(sample * drive * gainReduction) * postGain).coerceIn(-1.0, 1.0)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -339,6 +346,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                 gain = preampGain,
                 useBassDynamics = bassIntensity > 0.001,
                 drive = bassDriveLinear,
+                postGain = bassPostGain,
                 threshold = bassCompThreshold,
                 ratio = bassCompRatio,
                 attCoeff = bassAttackCoeff,
@@ -359,6 +367,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
         gain: Double,
         useBassDynamics: Boolean,
         drive: Double,
+        postGain: Double,
         threshold: Double,
         ratio: Double,
         attCoeff: Double,
@@ -384,6 +393,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                             sample = processed,
                             isLeft = true,
                             drive = drive,
+                            postGain = postGain,
                             threshold = threshold,
                             ratio = ratio,
                             attCoeff = attCoeff,
@@ -419,6 +429,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                             sample = left,
                             isLeft = true,
                             drive = drive,
+                            postGain = postGain,
                             threshold = threshold,
                             ratio = ratio,
                             attCoeff = attCoeff,
@@ -428,6 +439,7 @@ class CustomEqualizerAudioProcessor : AudioProcessor {
                             sample = right,
                             isLeft = false,
                             drive = drive,
+                            postGain = postGain,
                             threshold = threshold,
                             ratio = ratio,
                             attCoeff = attCoeff,
