@@ -1390,14 +1390,24 @@ fun AdvancedPlayerLandscapeStage(
                 val popupTile = popupFg.copy(alpha = if (isDarkSurface) 0.10f else 0.08f)
                 Dialog(
                     onDismissRequest = { showLyricsToolsPopup = false },
-                    properties = DialogProperties(usePlatformDefaultWidth = false),
+                    properties = DialogProperties(
+                        usePlatformDefaultWidth = false,
+                        decorFitsSystemWindows = false,
+                    ),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.systemBars)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                     Surface(
                         shape = RoundedCornerShape(22.dp),
-                        color = popupBg.copy(alpha = 0.96f),
+                        color = popupBg.copy(alpha = 0.97f),
                         border = BorderStroke(1.dp, popupFg.copy(alpha = 0.18f)),
                         modifier = Modifier
-                            .fillMaxWidth(0.52f)
+                            .fillMaxWidth(0.54f)
                             .widthIn(max = 380.dp),
                     ) {
                         Column(
@@ -1584,6 +1594,7 @@ fun AdvancedPlayerLandscapeStage(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -584,7 +585,10 @@ fun BottomSheetPlayer(
     if (showLandscapeEqDialog) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { showLandscapeEqDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
         ) {
             com.nanzbeatles.nanas.ui.screens.equalizer.EqScreen(
                 onDismiss = { showLandscapeEqDialog = false },
@@ -595,36 +599,51 @@ fun BottomSheetPlayer(
     if (showLandscapeInfoDialog && mediaMetadata != null) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { showLandscapeInfoDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
         ) {
-            androidx.compose.material3.Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 8.dp,
+            val view = androidx.compose.ui.platform.LocalView.current
+            val density = LocalDensity.current
+            val dm = view.resources.displayMetrics
+            val safeMaxW = with(density) { (dm.widthPixels.toDp() - 44.dp).coerceAtLeast(300.dp) }
+            val safeMaxH = with(density) { (dm.heightPixels.toDp() - 56.dp).coerceAtLeast(240.dp) }
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.58f)
-                    .widthIn(max = 460.dp)
-                    .fillMaxHeight(0.82f),
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.systemBars)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Song Info", "Info Lagu"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        IconButton(onClick = { showLandscapeInfoDialog = false }, modifier = Modifier.size(30.dp)) {
-                            Icon(painter = painterResource(R.drawable.close), contentDescription = null, modifier = Modifier.size(18.dp))
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 8.dp,
+                    modifier = Modifier
+                        .width(minOf(safeMaxW * 0.70f, 520.dp))
+                        .height(minOf(safeMaxH, 320.dp)),
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Song Info", "Info Lagu"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            IconButton(onClick = { showLandscapeInfoDialog = false }, modifier = Modifier.size(30.dp)) {
+                                Icon(painter = painterResource(R.drawable.close), contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
                         }
-                    }
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        ShowMediaInfo(mediaMetadata!!.id)
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            ShowMediaInfo(mediaMetadata!!.id, inDialog = true)
+                        }
                     }
                 }
             }
@@ -634,41 +653,56 @@ fun BottomSheetPlayer(
     if (showLandscapeOffsetDialog) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { showLandscapeOffsetDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
         ) {
-            androidx.compose.material3.Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 8.dp,
+            val view = androidx.compose.ui.platform.LocalView.current
+            val density = LocalDensity.current
+            val dm = view.resources.displayMetrics
+            val safeMaxW = with(density) { (dm.widthPixels.toDp() - 44.dp).coerceAtLeast(300.dp) }
+            val safeMaxH = with(density) { (dm.heightPixels.toDp() - 56.dp).coerceAtLeast(240.dp) }
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.52f)
-                    .widthIn(max = 420.dp)
-                    .fillMaxHeight(0.80f),
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.systemBars)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Lyrics Offset", "Offset Lirik"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        IconButton(onClick = { showLandscapeOffsetDialog = false }, modifier = Modifier.size(30.dp)) {
-                            Icon(painter = painterResource(R.drawable.close), contentDescription = null, modifier = Modifier.size(18.dp))
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 8.dp,
+                    modifier = Modifier
+                        .width(minOf(safeMaxW * 0.58f, 440.dp))
+                        .heightIn(max = minOf(safeMaxH, 300.dp)),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Lyrics Offset", "Offset Lirik"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            IconButton(onClick = { showLandscapeOffsetDialog = false }, modifier = Modifier.size(30.dp)) {
+                                Icon(painter = painterResource(R.drawable.close), contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
                         }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        ShowOffsetDialog(songProvider = { currentSong?.song })
+                        Column(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            ShowOffsetDialog(songProvider = { currentSong?.song })
+                        }
                     }
                 }
             }

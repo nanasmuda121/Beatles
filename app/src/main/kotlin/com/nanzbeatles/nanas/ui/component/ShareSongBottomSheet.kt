@@ -20,7 +20,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -127,31 +130,42 @@ fun ShareSongBottomSheet(
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
         )
     ) {
+        val view = LocalView.current
+        val density = LocalDensity.current
+        val dm = view.resources.displayMetrics
+        val screenW = with(density) { dm.widthPixels.toDp() }
+        val screenH = with(density) { dm.heightPixels.toDp() }
+        val isLandscape = screenW > screenH
+        val safeMaxW = (screenW - 44.dp).coerceAtLeast(300.dp)
+        val safeMaxH = (screenH - 56.dp).coerceAtLeast(240.dp)
+
         // Background that dims the content behind
-        androidx.compose.foundation.layout.BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(backgroundColor)
+                .systemBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
                 .clickable(onClick = { onDismiss() }),
             contentAlignment = Alignment.Center,
         ) {
-            val isLandscape = maxWidth > maxHeight
             Card(
                 modifier = if (isLandscape) {
                     Modifier
-                        .fillMaxWidth(0.62f)
-                        .widthIn(max = 480.dp)
-                        .heightIn(max = maxHeight * 0.84f)
+                        .width(minOf(safeMaxW * 0.72f, 540.dp))
+                        .heightIn(max = safeMaxH)
                         .clickable(enabled = false) {}
                 } else {
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 24.dp)
+                        .heightIn(max = safeMaxH)
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
                 },
-                shape = RoundedCornerShape(if (isLandscape) 22.dp else 32.dp),
+                shape = RoundedCornerShape(if (isLandscape) 22.dp else 28.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ),
@@ -172,7 +186,7 @@ fun ShareSongBottomSheet(
                                     )
                                 )
                             )
-                            .padding(24.dp)
+                            .padding(horizontal = if (isLandscape) 16.dp else 24.dp, vertical = if (isLandscape) 10.dp else 20.dp)
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(
@@ -181,22 +195,22 @@ fun ShareSongBottomSheet(
                             ) {
                                 Text(
                                     text = stringResource(R.string.share_song),
-                                    style = MaterialTheme.typography.headlineSmall,
+                                    style = if (isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Spacer(modifier = Modifier.weight(1f))
                                 Text(
                                     text = "×",
-                                    style = MaterialTheme.typography.headlineSmall,
+                                    style = if (isLandscape) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier
                                         .clickable(onClick = onDismiss)
-                                        .padding(8.dp)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
 
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(if (isLandscape) 8.dp else 14.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -205,8 +219,8 @@ fun ShareSongBottomSheet(
                                 // Album art with modern styling
                                 Box(
                                     modifier = Modifier
-                                        .size(72.dp)
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .size(if (isLandscape) 42.dp else 68.dp)
+                                        .clip(RoundedCornerShape(if (isLandscape) 10.dp else 16.dp))
                                         .background(
                                             Brush.linearGradient(
                                                 colors = listOf(
@@ -221,49 +235,49 @@ fun ShareSongBottomSheet(
                                         model = songData.thumbnailUrl,
                                         contentDescription = null,
                                         modifier = Modifier
-                                            .size(68.dp)
-                                            .clip(RoundedCornerShape(14.dp)),
+                                            .size(if (isLandscape) 40.dp else 64.dp)
+                                            .clip(RoundedCornerShape(if (isLandscape) 9.dp else 14.dp)),
                                         contentScale = ContentScale.Crop
                                     )
                                 }
 
-                                Spacer(Modifier.width(16.dp))
+                                Spacer(Modifier.width(if (isLandscape) 10.dp else 16.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         songData.title,
-                                        style = MaterialTheme.typography.titleLarge,
+                                        style = if (isLandscape) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
+                                        maxLines = 1,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         songData.artist,
-                                        style = MaterialTheme.typography.bodyLarge,
+                                        style = if (isLandscape) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )
-                                    songData.album?.let {
-                                        Text(
-                                            it,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                            maxLines = 1
-                                        )
+                                    if (!isLandscape) {
+                                        songData.album?.let {
+                                            Text(
+                                                it,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
-
                     // Scrollable content area
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 24.dp, vertical = 14.dp)
+                            .padding(horizontal = if (isLandscape) 14.dp else 24.dp, vertical = if (isLandscape) 8.dp else 14.dp)
                     ) {
                         // "Buat Video Lirik" button
                         Card(

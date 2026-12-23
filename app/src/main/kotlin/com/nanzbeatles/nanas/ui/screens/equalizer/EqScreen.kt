@@ -8,6 +8,7 @@ import android.media.session.PlaybackState
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,7 +17,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -69,6 +70,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import com.nanzbeatles.nanas.ui.utils.frostedGlassSurface
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -76,6 +79,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -284,33 +288,42 @@ private fun EqScreenContent(
         }
     }
 
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-    val isLandscape = maxWidth > maxHeight
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val dm = view.resources.displayMetrics
+    val screenW = with(density) { dm.widthPixels.toDp() }
+    val screenH = with(density) { dm.heightPixels.toDp() }
+    val isLandscape = screenW > screenH
+    val safeMaxW = (screenW - 44.dp).coerceAtLeast(300.dp)
+    val safeMaxH = (screenH - 56.dp).coerceAtLeast(240.dp)
     val customProfiles = state.profiles.filter { it.isCustom }
     var landscapeTab by remember { mutableStateOf("eq") } // "eq" | "bass"
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (isLandscape) Modifier.systemBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
     Surface(
         shape = RoundedCornerShape(if (isLandscape) 22.dp else 28.dp),
-        color = Color.Transparent,
-        tonalElevation = 0.dp,
+        color = if (isLandscape) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+        border = if (isLandscape) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
+        tonalElevation = if (isLandscape) 8.dp else 0.dp,
         modifier = Modifier
             .then(
                 if (isLandscape) {
                     Modifier
-                        .fillMaxWidth(0.76f)
-                        .widthIn(max = 600.dp)
-                        .fillMaxHeight(0.84f)
+                        .width(minOf(safeMaxW * 0.84f, 640.dp))
+                        .height(minOf(safeMaxH, 326.dp))
                 } else {
                     Modifier
                         .fillMaxWidth(0.95f)
                         .heightIn(max = 700.dp)
                         .padding(vertical = 12.dp)
+                        .frostedGlassSurface(shape = RoundedCornerShape(28.dp), isHighlighted = true)
                 }
             )
-            .frostedGlassSurface(shape = RoundedCornerShape(if (isLandscape) 22.dp else 28.dp), isHighlighted = true)
             .testTag("equalizer_dialog_surface")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -319,10 +332,10 @@ private fun EqScreenContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = if (isLandscape) 16.dp else 20.dp,
-                        end = if (isLandscape) 10.dp else 12.dp,
-                        top = if (isLandscape) 10.dp else 16.dp,
-                        bottom = if (isLandscape) 4.dp else 8.dp
+                        start = if (isLandscape) 14.dp else 20.dp,
+                        end = if (isLandscape) 6.dp else 12.dp,
+                        top = if (isLandscape) 4.dp else 16.dp,
+                        bottom = if (isLandscape) 0.dp else 8.dp
                     ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -466,17 +479,18 @@ private fun EqScreenContent(
                             isEnabled = state.isEnabled,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(62.dp)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .height(46.dp)
+                                .padding(horizontal = 8.dp)
                         )
                         TenBandGraphicSliders(
                             bandGains = state.bandGains,
                             isEnabled = state.isEnabled,
                             interactive = !isLockedByHost,
                             onBandGainChanged = onBandGainChanged,
+                            faderHeight = 112.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .padding(horizontal = 4.dp)
                         )
                     } else {
                         BassBoostControlSection(
@@ -800,7 +814,8 @@ private fun TenBandGraphicSliders(
     isEnabled: Boolean,
     interactive: Boolean = true,
     onBandGainChanged: (Int, Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    faderHeight: Dp = 172.dp,
 ) {
     Row(
         modifier = modifier.testTag("eq_10band_sliders_row"),
@@ -816,6 +831,7 @@ private fun TenBandGraphicSliders(
                 isEnabled = isEnabled,
                 interactive = interactive,
                 onGainChanged = { newGain -> onBandGainChanged(index, newGain) },
+                faderHeight = faderHeight,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -830,7 +846,8 @@ private fun VerticalEqBandSlider(
     isEnabled: Boolean,
     interactive: Boolean = true,
     onGainChanged: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    faderHeight: Dp = 172.dp,
 ) {
     val currentOnGainChanged by rememberUpdatedState(onGainChanged)
     val activeColor = if (isEnabled) {
@@ -876,7 +893,7 @@ private fun VerticalEqBandSlider(
         Box(
             modifier = Modifier
                 .width(28.dp)
-                .height(172.dp)
+                .height(faderHeight)
                 .pointerInput(bandIndex, interactive) {
                     if (!interactive) return@pointerInput
                     detectTapGestures(

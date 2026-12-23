@@ -13,7 +13,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,8 +22,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -423,27 +425,40 @@ fun LyricsProviderSwitcherDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+        val view = LocalView.current
+        val density = LocalDensity.current
+        val dm = view.resources.displayMetrics
+        val screenW = with(density) { dm.widthPixels.toDp() }
+        val screenH = with(density) { dm.heightPixels.toDp() }
+        val isLandscape = screenW > screenH
+        val safeMaxW = (screenW - 44.dp).coerceAtLeast(300.dp)
+        val safeMaxH = (screenH - 56.dp).coerceAtLeast(240.dp)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val isLandscape = maxWidth > maxHeight
             Surface(
                 shape = RoundedCornerShape(if (isLandscape) 22.dp else 28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = 8.dp,
                 modifier = if (isLandscape) {
                     Modifier
-                        .fillMaxWidth(0.56f)
-                        .widthIn(max = 440.dp)
-                        .heightIn(max = maxHeight * 0.82f)
+                        .width(minOf(safeMaxW * 0.62f, 460.dp))
+                        .heightIn(max = safeMaxH)
                 } else {
                     Modifier
                         .fillMaxWidth(0.90f)
                         .widthIn(max = 420.dp)
-                        .heightIn(max = maxHeight * 0.78f)
+                        .heightIn(max = safeMaxH)
                 },
             ) {
                 Column(

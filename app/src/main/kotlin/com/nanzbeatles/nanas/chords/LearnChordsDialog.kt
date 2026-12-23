@@ -72,6 +72,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -149,16 +151,26 @@ fun LearnChordsDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
-        androidx.compose.foundation.layout.BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+        val view = LocalView.current
+        val density = LocalDensity.current
+        val dm = view.resources.displayMetrics
+        val screenW = with(density) { dm.widthPixels.toDp() }
+        val screenH = with(density) { dm.heightPixels.toDp() }
+        val isLandscape = screenW > screenH
+        val safeMaxW = (screenW - 44.dp).coerceAtLeast(300.dp)
+        val safeMaxH = (screenH - 56.dp).coerceAtLeast(240.dp)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (isLandscape) Modifier.systemBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-        val isLandscape = maxWidth > maxHeight
         Surface(
             modifier = if (isLandscape) {
                 Modifier
-                    .fillMaxWidth(0.76f)
-                    .fillMaxHeight(0.84f)
+                    .width(minOf(safeMaxW * 0.84f, 680.dp))
+                    .height(minOf(safeMaxH, 336.dp))
                     .clip(RoundedCornerShape(22.dp))
             } else {
                 Modifier

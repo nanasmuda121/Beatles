@@ -27,9 +27,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -135,19 +138,41 @@ fun SleepTimerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        androidx.compose.foundation.layout.BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+        val view = LocalView.current
+        val density = LocalDensity.current
+        val dm = view.resources.displayMetrics
+        val screenW = with(density) { dm.widthPixels.toDp() }
+        val screenH = with(density) { dm.heightPixels.toDp() }
+        val isLandscape = screenW > screenH
+        val safeMaxW = (screenW - 44.dp).coerceAtLeast(300.dp)
+        val safeMaxH = (screenH - 56.dp).coerceAtLeast(240.dp)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
-        val isLandscape = maxWidth > maxHeight
-        val maxH = if (isLandscape) (maxHeight * 0.84f) else (maxHeight * 0.90f)
         Surface(
             modifier = Modifier
-                .fillMaxWidth(if (isLandscape) 0.58f else 0.92f)
-                .widthIn(max = if (isLandscape) 460.dp else 440.dp)
-                .heightIn(max = maxH)
+                .then(
+                    if (isLandscape) {
+                        Modifier
+                            .width(minOf(safeMaxW * 0.70f, 520.dp))
+                            .heightIn(max = safeMaxH)
+                    } else {
+                        Modifier
+                            .fillMaxWidth(0.92f)
+                            .widthIn(max = 440.dp)
+                            .heightIn(max = safeMaxH)
+                    }
+                )
                 .clip(RoundedCornerShape(if (isLandscape) 22.dp else 28.dp))
                 .border(
                     width = 1.dp,
@@ -158,9 +183,9 @@ fun SleepTimerDialog(
                             Color.White.copy(alpha = 0.12f)
                         )
                     ),
-                    shape = RoundedCornerShape(28.dp)
+                    shape = RoundedCornerShape(if (isLandscape) 22.dp else 28.dp)
                 ),
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(if (isLandscape) 22.dp else 28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
         ) {
@@ -168,18 +193,18 @@ fun SleepTimerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(if (isLandscape) 14.dp else 20.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 14.dp),
             ) {
                 // Header
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(if (isLandscape) 34.dp else 44.dp)
                             .clip(CircleShape)
                             .background(
                                 if (isTimerActive) {
@@ -198,14 +223,14 @@ fun SleepTimerDialog(
                             } else {
                                 MaterialTheme.colorScheme.onSecondaryContainer
                             },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(if (isLandscape) 18.dp else 24.dp)
                         )
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.sleep_timer),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = if (isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -216,7 +241,19 @@ fun SleepTimerDialog(
                                 AppLocaleManager.localized("Automatically stop music with smooth volume fade-out", "Hentikan musik otomatis dengan pudar volume halus")
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+
+                    androidx.compose.material3.IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.close),
+                            contentDescription = AppLocaleManager.localized("Close", "Tutup"),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }

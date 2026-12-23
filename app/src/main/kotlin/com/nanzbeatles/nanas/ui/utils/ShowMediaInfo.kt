@@ -55,7 +55,7 @@ import com.nanzbeatles.nanas.ui.component.shimmer.ShimmerHost
 import com.nanzbeatles.nanas.ui.component.shimmer.TextPlaceholder
 
 @Composable
-fun ShowMediaInfo(videoId: String) {
+fun ShowMediaInfo(videoId: String, inDialog: Boolean = false) {
     if (videoId.isBlank() || videoId.isEmpty()) return
 
     val windowInsets = WindowInsets.systemBars
@@ -90,13 +90,10 @@ fun ShowMediaInfo(videoId: String) {
     LazyColumn(
         state = rememberLazyListState(),
         modifier = Modifier
-            .padding(
-                windowInsets
-                    .asPaddingValues()
-            )
-            .padding(horizontal = 16.dp)
+            .then(if (inDialog) Modifier else Modifier.padding(windowInsets.asPaddingValues()))
+            .padding(horizontal = if (inDialog) 12.dp else 16.dp)
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(if (inDialog) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.background)
     ) {
         if (song != null) {
             item(contentType = "TitleDetails") {
