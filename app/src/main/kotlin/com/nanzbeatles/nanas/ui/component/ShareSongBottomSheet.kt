@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -129,17 +131,27 @@ fun ShareSongBottomSheet(
         )
     ) {
         // Background that dims the content behind
-        Box(
+        androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(backgroundColor)
-                .clickable(onClick = { onDismiss() })
+                .clickable(onClick = { onDismiss() }),
+            contentAlignment = Alignment.Center,
         ) {
+            val isLandscape = maxWidth > maxHeight
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 24.dp),
-                shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 32.dp, bottomEnd = 32.dp),
+                modifier = if (isLandscape) {
+                    Modifier
+                        .fillMaxWidth(0.62f)
+                        .widthIn(max = 480.dp)
+                        .heightIn(max = maxHeight * 0.84f)
+                        .clickable(enabled = false) {}
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 24.dp)
+                },
+                shape = RoundedCornerShape(if (isLandscape) 22.dp else 32.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ),

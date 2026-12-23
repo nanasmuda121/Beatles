@@ -38,6 +38,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -571,6 +572,8 @@ fun BottomSheetPlayer(
 
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showLandscapeEqDialog by remember { mutableStateOf(false) }
+    var showLandscapeInfoDialog by remember { mutableStateOf(false) }
+    var showLandscapeOffsetDialog by remember { mutableStateOf(false) }
 
     if (showSleepTimerDialog) {
         com.nanzbeatles.nanas.ui.component.SleepTimerDialog(
@@ -586,6 +589,89 @@ fun BottomSheetPlayer(
             com.nanzbeatles.nanas.ui.screens.equalizer.EqScreen(
                 onDismiss = { showLandscapeEqDialog = false },
             )
+        }
+    }
+
+    if (showLandscapeInfoDialog && mediaMetadata != null) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showLandscapeInfoDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            androidx.compose.material3.Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth(0.58f)
+                    .widthIn(max = 460.dp)
+                    .fillMaxHeight(0.82f),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Song Info", "Info Lagu"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        IconButton(onClick = { showLandscapeInfoDialog = false }, modifier = Modifier.size(30.dp)) {
+                            Icon(painter = painterResource(R.drawable.close), contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        ShowMediaInfo(mediaMetadata!!.id)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showLandscapeOffsetDialog) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showLandscapeOffsetDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            androidx.compose.material3.Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth(0.52f)
+                    .widthIn(max = 420.dp)
+                    .fillMaxHeight(0.80f),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Lyrics Offset", "Offset Lirik"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        IconButton(onClick = { showLandscapeOffsetDialog = false }, modifier = Modifier.size(30.dp)) {
+                            Icon(painter = painterResource(R.drawable.close), contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        ShowOffsetDialog(songProvider = { currentSong?.song })
+                    }
+                }
+            }
         }
     }
 
@@ -2045,11 +2131,7 @@ fun BottomSheetPlayer(
                         },
                         onShareSong = { showShareSheet = true },
                         onShowSongInfo = {
-                            mediaMetadata?.id?.let { id ->
-                                bottomSheetPageState.show {
-                                    ShowMediaInfo(id)
-                                }
-                            }
+                            showLandscapeInfoDialog = true
                         },
                         onTitleClick = {
                             mediaMetadata?.album?.id?.let { albumId ->
@@ -2084,11 +2166,7 @@ fun BottomSheetPlayer(
                         onOpenLyricsProviderDialog = { showLyricsProviderDialog = true },
                         onStepLyrics = { delta -> stepLyricsByLine(delta) },
                         onOpenOffsetDialog = {
-                            bottomSheetPageState.show {
-                                ShowOffsetDialog(
-                                    songProvider = { currentSong?.song }
-                                )
-                            }
+                            showLandscapeOffsetDialog = true
                         },
                         onOpenLearnChords = { showLearnChordsDialog = true },
                         shuffleEnabled = shuffleModeEnabled,

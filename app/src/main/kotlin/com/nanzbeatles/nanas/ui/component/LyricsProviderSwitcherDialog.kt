@@ -13,14 +13,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +47,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.datastore.preferences.core.edit
 import com.nanzbeatles.nanas.R
 import com.nanzbeatles.nanas.constants.EnableBetterLyricsKey
@@ -316,38 +323,7 @@ fun LyricsProviderSwitcherDialog(
     onSelectProvider: (PreferredLyricsProvider) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    DefaultDialog(
-        onDismiss = onDismiss,
-        icon = {
-            Icon(
-                painter = painterResource(R.drawable.lyrics),
-                contentDescription = null
-            )
-        },
-        title = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Choose Lyrics Provider", "Pilih Penyedia Lirik"),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
-                        "Switch lyrics instantly without clearing cache",
-                        "Langsung ganti lirik secara instan tanpa hapus cache"
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        buttons = {
-            TextButton(onClick = onDismiss) {
-                Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"))
-            }
-        }
-    ) {
+    val providerListContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -377,7 +353,7 @@ fun LyricsProviderSwitcherDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         RadioButton(
                             selected = isSelected,
@@ -439,6 +415,69 @@ fun LyricsProviderSwitcherDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val isLandscape = maxWidth > maxHeight
+            Surface(
+                shape = RoundedCornerShape(if (isLandscape) 22.dp else 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 8.dp,
+                modifier = if (isLandscape) {
+                    Modifier
+                        .fillMaxWidth(0.56f)
+                        .widthIn(max = 440.dp)
+                        .heightIn(max = maxHeight * 0.82f)
+                } else {
+                    Modifier
+                        .fillMaxWidth(0.90f)
+                        .widthIn(max = 420.dp)
+                        .heightIn(max = maxHeight * 0.78f)
+                },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = if (isLandscape) 10.dp else 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Choose Lyrics Provider", "Pilih Penyedia Lirik"),
+                                style = if (isLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Switch lyrics instantly without clearing cache",
+                                    "Langsung ganti lirik secara instan tanpa hapus cache"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = onDismiss) {
+                            Text(com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"))
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Box(modifier = Modifier.weight(1f, fill = false)) {
+                        providerListContent()
                     }
                 }
             }

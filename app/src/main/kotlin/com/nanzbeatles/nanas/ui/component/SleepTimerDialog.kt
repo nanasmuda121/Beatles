@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -136,15 +137,17 @@ fun SleepTimerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         androidx.compose.foundation.layout.BoxWithConstraints(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
         val isLandscape = maxWidth > maxHeight
+        val maxH = if (isLandscape) (maxHeight * 0.84f) else (maxHeight * 0.90f)
         Surface(
             modifier = Modifier
-                .fillMaxWidth(if (isLandscape) 0.72f else 0.92f)
-                .widthIn(max = if (isLandscape) 660.dp else 440.dp)
-                .clip(RoundedCornerShape(28.dp))
+                .fillMaxWidth(if (isLandscape) 0.58f else 0.92f)
+                .widthIn(max = if (isLandscape) 460.dp else 440.dp)
+                .heightIn(max = maxH)
+                .clip(RoundedCornerShape(if (isLandscape) 22.dp else 28.dp))
                 .border(
                     width = 1.dp,
                     brush = Brush.linearGradient(

@@ -148,10 +148,23 @@ fun LearnChordsDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+        val isLandscape = maxWidth > maxHeight
         Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding(),
+            modifier = if (isLandscape) {
+                Modifier
+                    .fillMaxWidth(0.76f)
+                    .fillMaxHeight(0.84f)
+                    .clip(RoundedCornerShape(22.dp))
+            } else {
+                Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+            },
+            shape = RoundedCornerShape(if (isLandscape) 22.dp else 0.dp),
             color = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground,
         ) {
@@ -251,6 +264,7 @@ fun LearnChordsDialog(
                     }
                 }
             }
+        }
         }
     }
 

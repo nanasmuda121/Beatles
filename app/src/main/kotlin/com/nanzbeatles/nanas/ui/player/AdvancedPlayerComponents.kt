@@ -1265,9 +1265,10 @@ fun AdvancedPlayerLandscapeStage(
 
             Spacer(Modifier.height(6.dp))
 
-            // BOTTOM UTILITY DOCK UNDER LYRICS (Sleep Timer, EQ, Download, Share, Info, Provider, Sync -/+, Offset, Chords — NO 3-dot!)
+            // CLEAN SYMMETRICAL UTILITY DOCK UNDER LYRICS (opens compact floating pop-ups; NO 3-dot!)
+            var showLyricsToolsPopup by remember { mutableStateOf(false) }
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(999.dp),
                 color = chipBg,
                 border = BorderStroke(0.8.dp, chipBorder),
                 modifier = Modifier.fillMaxWidth(),
@@ -1275,15 +1276,14 @@ fun AdvancedPlayerLandscapeStage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    // Sleep Timer
+                    // 1. Sleep Timer
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(if (isSleepTimerActive) chipBgActive else Color.Transparent)
                             .clickable { onShowSleepTimer() },
@@ -1296,10 +1296,10 @@ fun AdvancedPlayerLandscapeStage(
                             modifier = Modifier.size(16.dp),
                         )
                     }
-                    // Equalizer
+                    // 2. Equalizer
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .clickable { onOpenEqualizer() },
                         contentAlignment = Alignment.Center,
@@ -1311,10 +1311,10 @@ fun AdvancedPlayerLandscapeStage(
                             modifier = Modifier.size(16.dp),
                         )
                     }
-                    // Download Offline
+                    // 3. Download Offline
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(if (isDownloaded) chipBgActive else Color.Transparent)
                             .clickable { onToggleDownload() },
@@ -1335,10 +1335,10 @@ fun AdvancedPlayerLandscapeStage(
                             )
                         }
                     }
-                    // Share
+                    // 4. Share
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .clickable { onShareSong() },
                         contentAlignment = Alignment.Center,
@@ -1350,10 +1350,10 @@ fun AdvancedPlayerLandscapeStage(
                             modifier = Modifier.size(15.dp),
                         )
                     }
-                    // Song Info
+                    // 5. Song Info
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .clickable { onShowSongInfo() },
                         contentAlignment = Alignment.Center,
@@ -1365,133 +1365,225 @@ fun AdvancedPlayerLandscapeStage(
                             modifier = Modifier.size(15.dp),
                         )
                     }
-
-                    // Divider
+                    // 6. Lyrics Tools Pop-up (Provider, Sync -/+, Offset, Chords)
                     Box(
                         modifier = Modifier
-                            .width(1.dp)
-                            .height(16.dp)
-                            .background(chipBorder),
-                    )
-
-                    // Direct Lyrics Provider Switcher
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(chipBgActive)
-                            .clickable { onOpenLyricsProviderDialog() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.sync),
-                            contentDescription = null,
-                            tint = fgColor,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = if (isSwitchingLyricsProvider) {
-                                switchingLyricsProviderName ?: "..."
-                            } else {
-                                activeLyricsProviderName?.take(12) ?: preferredLyricsProvider.name.take(10)
-                            },
-                            color = fgColor,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                    }
-
-                    // Inline Sync [-][+]
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(fgColor.copy(alpha = 0.08f))
-                            .padding(horizontal = 3.dp, vertical = 2.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(chipBgActive)
-                                .clickable { onStepLyrics(-1) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.remove),
-                                contentDescription = AppLocaleManager.localized("Step lyrics back 1 line", "Mundurkan 1 Baris Lirik"),
-                                tint = fgColor,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(chipBgActive)
-                                .clickable { onStepLyrics(1) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.add),
-                                contentDescription = AppLocaleManager.localized("Step lyrics forward 1 line", "Majukan 1 Baris Lirik"),
-                                tint = fgColor,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                    }
-
-                    // Offset Dialog
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(chipBgActive)
-                            .clickable { onOpenOffsetDialog() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(if (showLyricsToolsPopup) chipBgActive else Color.Transparent)
+                            .clickable { showLyricsToolsPopup = true },
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.tune),
-                            contentDescription = null,
-                            tint = fgColor,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = "Offset",
-                            color = fgColor,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            contentDescription = AppLocaleManager.localized("Lyrics tools", "Alat lirik"),
+                            tint = fgColor.copy(alpha = 0.9f),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
+                }
+            }
 
-                    // Learn Chords
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+            if (showLyricsToolsPopup) {
+                val popupBg = if (isDarkSurface) Color(0xFF131722) else Color(0xFFFFF8FA)
+                val popupFg = if (isDarkSurface) Color.White else fgColor
+                val popupTile = popupFg.copy(alpha = if (isDarkSurface) 0.10f else 0.08f)
+                Dialog(
+                    onDismissRequest = { showLyricsToolsPopup = false },
+                    properties = DialogProperties(usePlatformDefaultWidth = false),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = popupBg.copy(alpha = 0.96f),
+                        border = BorderStroke(1.dp, popupFg.copy(alpha = 0.18f)),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(chipBgActive)
-                            .clickable { onOpenLearnChords() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .fillMaxWidth(0.52f)
+                            .widthIn(max = 380.dp),
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.queue_music),
-                            contentDescription = null,
-                            tint = fgColor,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = "Chords",
-                            color = fgColor,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = AppLocaleManager.localized("Lyrics Tools", "Alat Lirik"),
+                                    color = popupFg,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                IconButton(
+                                    onClick = { showLyricsToolsPopup = false },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.close),
+                                        contentDescription = AppLocaleManager.localized("Close", "Tutup"),
+                                        tint = popupFg,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+
+                            // Lyrics Provider
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = popupTile,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        showLyricsToolsPopup = false
+                                        onOpenLyricsProviderDialog()
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(painterResource(R.drawable.sync), null, tint = activeAccent, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = AppLocaleManager.localized("Lyrics Provider", "Penyedia Lirik"),
+                                            color = popupFg,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isSwitchingLyricsProvider) {
+                                            switchingLyricsProviderName ?: "..."
+                                        } else {
+                                            activeLyricsProviderName ?: preferredLyricsProvider.name
+                                        },
+                                        color = popupFg.copy(alpha = 0.68f),
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
+                            // Sync -1 / +1 line
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = popupTile,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { onStepLyrics(-1) },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(painterResource(R.drawable.remove), null, tint = popupFg, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = AppLocaleManager.localized("Sync -1 line", "Mundur 1 baris"),
+                                            color = popupFg,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = popupTile,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { onStepLyrics(1) },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(painterResource(R.drawable.add), null, tint = popupFg, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = AppLocaleManager.localized("Sync +1 line", "Maju 1 baris"),
+                                            color = popupFg,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Offset & Chords
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = popupTile,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            showLyricsToolsPopup = false
+                                            onOpenOffsetDialog()
+                                        },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(painterResource(R.drawable.tune), null, tint = activeAccent, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = AppLocaleManager.localized("Offset", "Offset"),
+                                            color = popupFg,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = popupTile,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            showLyricsToolsPopup = false
+                                            onOpenLearnChords()
+                                        },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(painterResource(R.drawable.queue_music), null, tint = activeAccent, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = AppLocaleManager.localized("Chords", "Kunci Gitar"),
+                                            color = popupFg,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -289,6 +290,7 @@ private fun EqScreenContent(
     ) {
     val isLandscape = maxWidth > maxHeight
     val customProfiles = state.profiles.filter { it.isCustom }
+    var landscapeTab by remember { mutableStateOf("eq") } // "eq" | "bass"
 
     Surface(
         shape = RoundedCornerShape(if (isLandscape) 22.dp else 28.dp),
@@ -298,8 +300,9 @@ private fun EqScreenContent(
             .then(
                 if (isLandscape) {
                     Modifier
-                        .fillMaxWidth(0.96f)
-                        .fillMaxHeight(0.92f)
+                        .fillMaxWidth(0.76f)
+                        .widthIn(max = 600.dp)
+                        .fillMaxHeight(0.84f)
                 } else {
                     Modifier
                         .fillMaxWidth(0.95f)
@@ -425,17 +428,31 @@ private fun EqScreenContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(0.56f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
+                    FilterChip(
+                        selected = landscapeTab == "eq",
+                        onClick = { landscapeTab = "eq" },
+                        label = { Text(AppLocaleManager.localized("10-Band EQ", "EQ 10-Band"), fontSize = 11.5.sp) },
+                    )
+                    FilterChip(
+                        selected = landscapeTab == "bass",
+                        onClick = { landscapeTab = "bass" },
+                        label = { Text(AppLocaleManager.localized("Bass & Profiles", "Bass & Profil"), fontSize = 11.5.sp) },
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (landscapeTab == "eq") {
                         PresetModesRow(
                             presets = state.presets,
                             selectedPresetId = state.selectedPresetId,
@@ -449,7 +466,7 @@ private fun EqScreenContent(
                             isEnabled = state.isEnabled,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(86.dp)
+                                .height(62.dp)
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                         TenBandGraphicSliders(
@@ -461,14 +478,7 @@ private fun EqScreenContent(
                                 .fillMaxWidth()
                                 .padding(horizontal = 4.dp, vertical = 2.dp)
                         )
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(0.44f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    } else {
                         BassBoostControlSection(
                             bassBoostPercent = state.bassBoostPercent,
                             isEnabled = state.isEnabled,
@@ -505,8 +515,8 @@ private fun EqScreenContent(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
                     }
+                    Spacer(Modifier.height(6.dp))
                 }
             } else {
             LazyColumn(
