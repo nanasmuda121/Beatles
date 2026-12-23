@@ -253,7 +253,7 @@ fun BottomSheetPlayer(
     val isTvDevice = remember(context) {
         context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     }
-    var isAdvancedLandscape by rememberSaveable { mutableStateOf(false) }
+    var isAdvancedLandscape by remember { mutableStateOf(false) }
     LaunchedEffect(state.isExpanded, advancedPlayerEnabled, isAdvancedLandscape, hostActivity, isTvDevice) {
         if (isTvDevice) return@LaunchedEffect
         val targetOrientation = if (advancedPlayerEnabled && state.isExpanded && isAdvancedLandscape) {
@@ -262,8 +262,18 @@ fun BottomSheetPlayer(
             if (isAdvancedLandscape) isAdvancedLandscape = false
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
-        if (hostActivity != null && hostActivity.requestedOrientation != targetOrientation) {
-            hostActivity.requestedOrientation = targetOrientation
+        if (hostActivity != null) {
+            if (hostActivity.requestedOrientation != targetOrientation) {
+                hostActivity.requestedOrientation = targetOrientation
+            }
+            if (targetOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+                hostActivity.window?.let { w ->
+                    WindowCompat.getInsetsController(w, w.decorView).apply {
+                        systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                        show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                    }
+                }
+            }
         }
     }
     val playerBackground by rememberEnumPreference(
@@ -720,7 +730,7 @@ fun BottomSheetPlayer(
     var showInlineLyricsState by rememberSaveable { mutableStateOf(false) }
     val showInlineLyrics = showInlineLyricsState
     val onShowInlineLyricsChange: (Boolean) -> Unit = { showInlineLyricsState = it }
-    var isFullScreen by rememberSaveable { mutableStateOf(false) }
+    var isFullScreen by remember { mutableStateOf(false) }
     var showShareSheet by remember { mutableStateOf(false) }
     var showLyricsProviderDialog by rememberSaveable { mutableStateOf(false) }
     var showLearnChordsDialog by rememberSaveable { mutableStateOf(false) }
@@ -2064,7 +2074,7 @@ fun BottomSheetPlayer(
 
         // Advanced Landscape Stage vs Fullscreen Lyrics View vs Normal Player View
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val showAdvLandscapeNow = advancedPlayerEnabled && state.isExpanded && (isAdvancedLandscape || maxWidth > maxHeight)
+            val showAdvLandscapeNow = advancedPlayerEnabled && state.isExpanded && (isAdvancedLandscape || (isTvDevice && maxWidth > maxHeight))
             val isCanvasActiveForContent = isCanvasActive && !showAdvLandscapeNow
 
             // Registered inside BottomSheet content so it overrides BottomSheet's own BackHandler!

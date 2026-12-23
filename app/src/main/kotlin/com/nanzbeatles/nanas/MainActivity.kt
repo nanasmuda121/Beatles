@@ -126,6 +126,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.coroutineScope
@@ -291,6 +293,7 @@ class MainActivity : ComponentActivity() {
     private var latestVersionName by mutableStateOf(BuildConfig.VERSION_NAME)
     private var pendingUpdateInfo by mutableStateOf<UpdateInfo?>(null)
     private var hasCheckedUpdateOnLaunch = false
+    private var startupModeResetDone by mutableStateOf(false)
     private var sharedImportUrl by mutableStateOf<String?>(null)
 
     private var playerConnection by mutableStateOf<PlayerConnection?>(null)
@@ -380,6 +383,13 @@ class MainActivity : ComponentActivity() {
             com.nanzbeatles.nanas.ui.component.DynamicIslandOverlayState.resetOnAppExit(this)
         }
         unbindService(serviceConnection)
+        if (!isChangingConfigurations && isFinishing && !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
         if (!isChangingConfigurations && (isFinishing || !isCurrentlyPlaying)) {
             com.nanzbeatles.nanas.utils.IconUtils.flushPendingLauncherIcon(applicationContext)
         }
@@ -411,7 +421,8 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // Discard stale savedInstanceState on restart so fullscreen/landscape routes never corrupt the restarted UI
+        super.onCreate(null)
         com.nanzbeatles.nanas.utils.SecurityGuard.verifyRuntimeIntegrity(this)
 
         // For TV builds, use TV activity directly
@@ -429,8 +440,23 @@ class MainActivity : ComponentActivity() {
 
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            show(WindowInsetsCompat.Type.systemBars())
+        }
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+
+        // Always start in Music Home mode on restart
+        lifecycleScope.launch {
+            runCatching {
+                dataStore.edit { prefs ->
+                    prefs[AppExperienceModeKey] = com.nanzbeatles.nanas.webtoon.AppExperienceMode.MUSIC.name
+                }
+            }
+            startupModeResetDone = true
         }
         
         // Initialize Listen Together manager
@@ -808,8 +834,12 @@ class MainActivity : ComponentActivity() {
                     AppExperienceModeKey,
                     defaultValue = com.nanzbeatles.nanas.webtoon.AppExperienceMode.MUSIC.name
                 )
-                val activeExperienceMode = remember(appExperienceModePref) {
-                    com.nanzbeatles.nanas.webtoon.AppExperienceMode.fromPref(appExperienceModePref)
+                val activeExperienceMode = remember(appExperienceModePref, startupModeResetDone) {
+                    if (!startupModeResetDone) {
+                        com.nanzbeatles.nanas.webtoon.AppExperienceMode.MUSIC
+                    } else {
+                        com.nanzbeatles.nanas.webtoon.AppExperienceMode.fromPref(appExperienceModePref)
+                    }
                 }
                 var showModeSwitcherPopup by rememberSaveable { mutableStateOf(false) }
 
@@ -1091,6 +1121,7 @@ class MainActivity : ComponentActivity() {
                 var showAccountDialog by remember { mutableStateOf(false) }
                 var showDynamicIslandDialog by rememberSaveable { mutableStateOf(false) }
                 val switchExperienceMode: (com.nanzbeatles.nanas.webtoon.AppExperienceMode) -> Unit = { targetMode ->
+                    startupModeResetDone = true
                     if (targetMode != activeExperienceMode) {
                         onAppExperienceModePrefChange(targetMode.name)
                     }
@@ -1862,12 +1893,6 @@ class MainActivity : ComponentActivity() {
                                         tabOpenedFromShortcut == NavigationTab.HOME -> Screens.Home.route
                                         tabOpenedFromShortcut == NavigationTab.LIBRARY -> Screens.Library.route
                                         tabOpenedFromShortcut == NavigationTab.PROFILE -> Screens.Profile.route
-                                        activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.STORY -> Screens.StoryHome.route
-                                        activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.GAME -> Screens.GameHome.route
-                                        activeExperienceMode == com.nanzbeatles.nanas.webtoon.AppExperienceMode.MOVIE -> Screens.MovieHome.route
-                                        defaultOpenTab == NavigationTab.HOME -> Screens.Home.route
-                                        defaultOpenTab == NavigationTab.LIBRARY -> Screens.Library.route
-                                        defaultOpenTab == NavigationTab.PROFILE -> Screens.Profile.route
                                         else -> Screens.Home.route
                                     }
                                 }

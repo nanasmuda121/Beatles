@@ -147,7 +147,7 @@ fun MoviePlayerScreen(
     val activity = remember(context) { context.findActivity() }
     val musicConnection = LocalPlayerConnection.current
 
-    var isFullscreenLandscape by rememberSaveable { mutableStateOf(false) }
+    var isFullscreenLandscape by remember { mutableStateOf(false) }
     var isControlsVisible by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var useZoomFill by rememberSaveable { mutableStateOf(false) }
@@ -347,6 +347,7 @@ fun MoviePlayerScreen(
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             } else {
                 activity.requestedOrientation = if (isTvDevice) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
@@ -360,7 +361,10 @@ fun MoviePlayerScreen(
             val isTvDevice = activity?.packageManager?.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) == true
             activity?.requestedOrientation = if (isTvDevice) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             activity?.window?.let { w ->
-                WindowCompat.getInsetsController(w, view).show(WindowInsetsCompat.Type.systemBars())
+                WindowCompat.getInsetsController(w, view).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                    show(WindowInsetsCompat.Type.systemBars())
+                }
             }
         }
     }

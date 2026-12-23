@@ -141,6 +141,7 @@ fun WrappedScreenContent(navController: NavController) {
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
         onDispose {
+            insetsController?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
