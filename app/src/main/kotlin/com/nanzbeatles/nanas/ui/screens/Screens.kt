@@ -243,13 +243,6 @@ sealed class Screens(
         route = "game_memory_match",
     )
 
-    object GameArcade : Screens(
-        titleId = R.string.mode_game,
-        iconIdInactive = R.drawable.music_note,
-        iconIdActive = R.drawable.music_note,
-        route = "game_arcade",
-    )
-
     companion object {
         val MainScreens = listOf(Home, Search, Library, Profile)
         val StoryScreens = listOf(StoryHome, StorySchedule, StorySearch, StoryLibrary)
@@ -266,7 +259,6 @@ sealed class Screens(
             GameWaveRider.route,
             GameVinylStop.route,
             GameMemoryMatch.route,
-            GameArcade.route,
         )
     }
 }

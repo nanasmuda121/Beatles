@@ -478,67 +478,6 @@ fun GameHomeScreen(navController: NavController) {
                 }
             }
 
-            // Beatles Arcade 2-4P Online P2P Encrypted Hub Banner
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .clickable { navController.navigate(Screens.GameArcade.route) },
-                shape = RoundedCornerShape(22.dp),
-                color = Color(0xFF14182B),
-                border = BorderStroke(1.2.dp, Color(0xFF22D3EE).copy(alpha = 0.45f)),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(15.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF7C5CFF).copy(alpha = 0.25f),
-                        border = BorderStroke(1.dp, Color(0xFF22D3EE).copy(alpha = 0.4f)),
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.SportsEsports,
-                                contentDescription = null,
-                                tint = Color(0xFF22D3EE),
-                                modifier = Modifier.size(26.dp),
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = AppLocaleManager.localized("Beatles Arcade (2–4P)", "Beatles Arcade (2–4P)"),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = Color.White,
-                        )
-                        Text(
-                            text = AppLocaleManager.localized(
-                                "Chess, Ludo, 8-Ball Pool, Snakes & Ladders, Music Match & Connect-4",
-                                "Catur, Ludo, 8-Ball Pool, Ular Tangga, Music Match & Empat Sekaris",
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFCBD5E1),
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFF22D3EE),
-                    ) {
-                        Text(
-                            text = AppLocaleManager.localized("Play", "Main"),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = Color(0xFF06090F),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
-
             // Category Filter Chips
             Row(
                 modifier = Modifier

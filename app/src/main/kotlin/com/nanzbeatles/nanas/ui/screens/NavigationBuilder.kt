@@ -80,7 +80,6 @@ import com.nanzbeatles.nanas.ui.screens.movie.MovieHomeScreen
 import com.nanzbeatles.nanas.ui.screens.movie.MovieLibraryScreen
 import com.nanzbeatles.nanas.ui.screens.movie.MoviePlayerScreen
 import com.nanzbeatles.nanas.ui.screens.movie.MovieSearchScreen
-import com.nanzbeatles.nanas.ui.screens.game.ArcadeScreen
 import com.nanzbeatles.nanas.ui.screens.game.BeatCatcherScreen
 import com.nanzbeatles.nanas.ui.screens.game.BeatDodgerScreen
 import com.nanzbeatles.nanas.ui.screens.game.ChordMasterScreen
@@ -694,10 +693,6 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable(Screens.GameMemoryMatch.route) {
         MemoryMatchScreen(navController)
-    }
-
-    composable(Screens.GameArcade.route) {
-        ArcadeScreen(navController)
     }
 
     // Mode Movie / Film, Series & Short Drama Routes
