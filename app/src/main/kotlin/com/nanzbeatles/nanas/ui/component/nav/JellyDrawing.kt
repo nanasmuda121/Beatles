@@ -89,15 +89,29 @@ internal fun DrawScope.drawJellyPill(
             topLeft = Offset(-64.dp.toPx(), -48.dp.toPx()),
             size = Size(size.width + 128.dp.toPx(), size.height + 96.dp.toPx()),
         )
+        // Convx luminous frosted glass top gloss inside the active jelly puck
+        drawRect(
+            brush = Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.16f),
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.03f),
+                ),
+                startY = rr.top,
+                endY = rr.bottom,
+            ),
+            topLeft = Offset(-64.dp.toPx(), -48.dp.toPx()),
+            size = Size(size.width + 128.dp.toPx(), size.height + 96.dp.toPx()),
+        )
         drawJellyGlow(frame, glowColor)
         content()
     }
     if (rimHighlightColor.alpha > 0f) {
-        val strokeW = 0.85.dp.toPx()
+        val strokeW = 1.0.dp.toPx()
         drawPath(
             path = path,
             brush = Brush.verticalGradient(
-                listOf(rimHighlightColor, rimHighlightColor.copy(alpha = rimHighlightColor.alpha * 0.25f)),
+                listOf(rimHighlightColor, rimHighlightColor.copy(alpha = rimHighlightColor.alpha * 0.22f)),
                 startY = rr.top,
                 endY = rr.bottom,
             ),

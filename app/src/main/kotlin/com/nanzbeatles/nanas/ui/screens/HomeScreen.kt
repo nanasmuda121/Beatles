@@ -30,8 +30,12 @@ import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.lerp
 import com.nanzbeatles.nanas.cloud.provideBeatlesCloudRepo
 import com.nanzbeatles.nanas.constants.ProfileLocalNameV2Key
+import com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors
+import com.nanzbeatles.nanas.ui.theme.WCAG_MIN_CONTRAST_LARGE_OR_ICON
+import com.nanzbeatles.nanas.ui.theme.ensureContrast
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import com.nanzbeatles.nanas.ui.theme.AuraAnimatedVisibility
 import com.nanzbeatles.nanas.ui.theme.AuraTransitions
@@ -2244,19 +2248,26 @@ private fun ConvxFilterPill(
     isDark: Boolean,
     onClick: () -> Unit,
 ) {
+    val extColors = LocalExtendedThemeColors.current
+    val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
+    val accentBg = if (isEditorial) {
+        if (isDark) Color(0xFFF5F2EB) else Color(0xFF111111)
+    } else {
+        extColors.glassAccent
+    }
     val bg = when {
-        selected && isDark -> Color.White
-        selected -> Color(0xFF1C1C1E)
-        isDark -> Color(0xFF1C1C1E).copy(alpha = 0.88f)
-        else -> Color(0xFFEBEBF0)
+        selected -> accentBg
+        isEditorial && isDark -> Color(0xFF141418)
+        isEditorial -> Color(0xFFEBE6DC)
+        else -> lerp(MaterialTheme.colorScheme.surfaceContainerHigh, extColors.glassTint, 0.55f)
+            .copy(alpha = if (isDark) 0.88f else 0.94f)
     }
     val fg = when {
-        selected && isDark -> Color(0xFF0B0B0F)
-        selected -> Color.White
-        isDark -> Color.White.copy(alpha = 0.90f)
-        else -> Color(0xFF1C1C1E)
+        selected && isEditorial -> if (isDark) Color(0xFF111111) else Color(0xFFF5F2EB)
+        selected -> extColors.onGlassAccent
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
     }
-    val border = if (selected) Color.Transparent else if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+    val border = if (selected) Color.Transparent else extColors.glassBorder.copy(alpha = if (isDark) 0.40f else 0.55f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -2285,19 +2296,47 @@ private fun ConvxGreetingPopup(
     isDark: Boolean,
     onDismiss: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    val bg = if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.94f) else Color(0xFFF2F2F7)
+    val extColors = LocalExtendedThemeColors.current
+    val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
+    val accent = if (isEditorial) {
+        if (isDark) Color(0xFFF5F2EB) else Color(0xFF111111)
+    } else {
+        ensureContrast(extColors.glassAccent, extColors.glassTint, WCAG_MIN_CONTRAST_LARGE_OR_ICON)
+    }
+    val shape = RoundedCornerShape(if (isEditorial) 12.dp else 20.dp)
+    val bgBrush = if (isEditorial) {
+        val flat = if (isDark) Color(0xFF141418) else Color(0xFFF3EFE7)
+        Brush.verticalGradient(listOf(flat, flat))
+    } else {
+        Brush.linearGradient(
+            listOf(
+                lerp(extColors.glassTint, accent, if (isDark) 0.16f else 0.10f).copy(alpha = if (isDark) 0.90f else 0.96f),
+                lerp(MaterialTheme.colorScheme.surfaceContainerHigh, extColors.glassTint, 0.72f).copy(alpha = if (isDark) 0.86f else 0.94f),
+            )
+        )
+    }
     val borderBrush = Brush.verticalGradient(
-        if (isDark) listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))
-        else listOf(Color.White.copy(alpha = 0.90f), Color.Black.copy(alpha = 0.08f))
+        if (isEditorial) {
+            val b = if (isDark) Color(0xFFF5F2EB).copy(alpha = 0.24f) else Color(0xFF111111).copy(alpha = 0.20f)
+            listOf(b, b)
+        } else if (isDark) {
+            listOf(
+                lerp(Color.White, accent, 0.35f).copy(alpha = 0.36f),
+                extColors.glassBorder.copy(alpha = 0.22f),
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.92f),
+                extColors.glassBorder.copy(alpha = 0.35f),
+            )
+        }
     )
-    val accent = Color(0xFFFA2D48)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(bg, shape)
-            .border(0.8.dp, borderBrush, shape)
+            .background(bgBrush, shape)
+            .border(0.85.dp, borderBrush, shape)
             .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2307,7 +2346,7 @@ private fun ConvxGreetingPopup(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(accent.copy(alpha = if (isDark) 0.18f else 0.13f)),
+                .background(accent.copy(alpha = if (isDark) 0.20f else 0.14f)),
         ) {
             Icon(
                 imageVector = icon,
@@ -2341,7 +2380,7 @@ private fun ConvxGreetingPopup(
             modifier = Modifier
                 .size(24.dp)
                 .clip(CircleShape)
-                .background(if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f))
                 .clickable(onClick = onDismiss),
         ) {
             Icon(
@@ -2435,6 +2474,7 @@ private fun ConvxSectionHeader(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConvxHeroPickCard(entry: ConvxHeroEntry) {
+    val extColors = LocalExtendedThemeColors.current
     val shape = RoundedCornerShape(20.dp)
     val context = LocalContext.current
     val request = remember(entry.thumbnailUrl) {
@@ -2451,11 +2491,14 @@ private fun ConvxHeroPickCard(entry: ConvxHeroEntry) {
                 spotColor = Color.Black.copy(alpha = 0.25f),
             )
             .clip(shape)
-            .background(Color(0xFF1C1C1E))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(
                 width = 0.75.dp,
                 brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))
+                    listOf(
+                        lerp(Color.White, extColors.glassBorder.copy(alpha = 1f), 0.3f).copy(alpha = 0.36f),
+                        extColors.glassBorder.copy(alpha = 0.14f),
+                    )
                 ),
                 shape = shape,
             )
@@ -2478,7 +2521,7 @@ private fun ConvxHeroPickCard(entry: ConvxHeroEntry) {
                 .fillMaxWidth()
                 .height(80.dp)
                 .clipToBounds()
-                .background(Color(0xFF222228)),
+                .background(extColors.glassTint),
         ) {
             if (!entry.thumbnailUrl.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 AsyncImage(
@@ -2505,8 +2548,9 @@ private fun ConvxHeroPickCard(entry: ConvxHeroEntry) {
                         .graphicsLayer { scaleY = -1f },
                 )
             }
-            val footerScrimTop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.34f else 0.56f
+            val footerScrimTop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.30f else 0.52f
             val footerScrimBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.62f else 0.80f
+            val footerTintBottom = lerp(Color.Black, extColors.glassTint, 0.30f)
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -2514,7 +2558,7 @@ private fun ConvxHeroPickCard(entry: ConvxHeroEntry) {
                         Brush.verticalGradient(
                             listOf(
                                 Color.Black.copy(alpha = footerScrimTop),
-                                Color.Black.copy(alpha = footerScrimBottom),
+                                footerTintBottom.copy(alpha = footerScrimBottom),
                             )
                         )
                     ),
@@ -2567,6 +2611,7 @@ private fun ConvxHeroPickCard(entry: ConvxHeroEntry) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConvxSquareCard(entry: ConvxSquareEntry) {
+    val extColors = LocalExtendedThemeColors.current
     val artShape = if (entry.isCircle) CircleShape else RoundedCornerShape(14.dp)
     val context = LocalContext.current
     Column(
@@ -2583,7 +2628,7 @@ private fun ConvxSquareCard(entry: ConvxSquareEntry) {
                 .size(148.dp)
                 .clip(artShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(0.6.dp, Color.White.copy(alpha = 0.14f), artShape),
+                .border(0.6.dp, extColors.glassBorder.copy(alpha = 0.38f), artShape),
         ) {
             if (!entry.thumbnailUrl.isNullOrBlank()) {
                 AsyncImage(

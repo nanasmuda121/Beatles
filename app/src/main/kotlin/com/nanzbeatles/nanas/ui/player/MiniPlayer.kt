@@ -62,11 +62,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import com.nanzbeatles.nanas.ui.component.LocalNavBarHazeState
+import com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors
+import com.nanzbeatles.nanas.ui.theme.WCAG_MIN_CONTRAST_LARGE_OR_ICON
+import com.nanzbeatles.nanas.ui.theme.ensureContrast
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -662,31 +673,40 @@ private fun NewMiniPlayer(
     val showSubscribe by rememberPreference(MiniPlayerShowSubscribeKey, defaultValue = true)
     val showPlayPause by rememberPreference(MiniPlayerShowPlayPauseKey, defaultValue = true)
 
-    // Convx floating glass pill styling (keeps all Beatles buttons intact)
-    val convxAccent = Color(0xFFFA2D48)
+    // Convx floating liquid glass capsule styling (100% theme-reactive, keeps all Beatles buttons intact)
+    val extColors = LocalExtendedThemeColors.current
+    val navHazeState = LocalNavBarHazeState.current
+    val activeHaze = navHazeState?.takeIf { liquidGlassEnabled && it.blurEnabled }
+    val themedAccent = remember(extColors.glassAccent, extColors.glassTint) {
+        ensureContrast(
+            foreground = extColors.glassAccent,
+            background = extColors.glassTint,
+            minContrast = WCAG_MIN_CONTRAST_LARGE_OR_ICON,
+        )
+    }
     val primaryColor = if (isEditorial) {
         if (useDarkTheme) Color(0xFFF5F2EB) else Color(0xFF111111)
     } else {
-        convxAccent
+        themedAccent
     }
     val outlineColor = if (isEditorial) {
         if (useDarkTheme) Color(0xFFF5F2EB).copy(alpha = 0.35f) else Color(0xFF111111).copy(alpha = 0.30f)
     } else {
-        if (useDarkTheme) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f)
+        extColors.glassBorder
     }
     val onSurfaceColor = if (isEditorial) {
         if (useDarkTheme) Color(0xFFF5F2EB) else Color(0xFF111111)
     } else {
-        if (useDarkTheme) Color.White else Color(0xFF1C1C1E)
+        if (useDarkTheme) Color.White else MaterialTheme.colorScheme.onSurface
     }
-    val errorColor = if (isEditorial) Color(0xFFE03E2D) else convxAccent
+    val errorColor = if (isEditorial) Color(0xFFE03E2D) else themedAccent
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(MiniPlayerHeight)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-            .padding(horizontal = 16.dp)
+            .padding(start = 14.dp, end = 14.dp, bottom = 4.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -750,50 +770,69 @@ private fun NewMiniPlayer(
             }
     ) {
         val isSoftLight = com.nanzbeatles.nanas.ui.theme.LocalSoftLightMode.current
-        val pillShape = RoundedCornerShape(miniPlayerCornerRadius.dp)
+        // Force true Convx capsule silhouette (ignores stale saved boxy corner values)
+        val pillShape = if (isEditorial) RoundedCornerShape(miniPlayerCornerRadius.dp) else RoundedCornerShape(percent = 50)
+        val pillHeight = if (isEditorial) miniPlayerHeight.dp else 58.dp
+        val glassTopRim = lerp(Color.White, extColors.glassBorder.copy(alpha = 1f), if (useDarkTheme) 0.28f else 0.10f)
+        val glassFillColor = when {
+            isEditorial && useDarkTheme -> Color(0xFF101014)
+            isEditorial && isSoftLight -> Color(0xFFDDD8CE)
+            isEditorial -> Color(0xFFF6F3EB)
+            !liquidGlassEnabled && pureBlack && useDarkTheme -> Color.Black
+            !liquidGlassEnabled -> MaterialTheme.colorScheme.surfaceContainerHigh
+            activeHaze != null && useDarkTheme -> extColors.glassTint.copy(alpha = 0.28f)
+            activeHaze != null -> extColors.glassTint.copy(alpha = 0.44f)
+            useDarkTheme -> extColors.glassTint.copy(alpha = 0.84f)
+            else -> extColors.glassTint.copy(alpha = 0.92f)
+        }
         Box(
             modifier = Modifier
-                .then(if (isTabletLandscape) Modifier.width(500.dp).align(Alignment.Center) else Modifier.fillMaxWidth())
-                .height(miniPlayerHeight.dp)
+                .then(if (isTabletLandscape) Modifier.width(500.dp).align(Alignment.BottomCenter) else Modifier.fillMaxWidth().align(Alignment.BottomCenter))
+                .height(pillHeight)
                 .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
-                .clip(pillShape)
-                .background(
-                    color = when {
-                        isEditorial && useDarkTheme -> Color(0xFF101014)
-                        isEditorial && isSoftLight -> Color(0xFFDDD8CE)
-                        isEditorial -> Color(0xFFF6F3EB)
-                        !liquidGlassEnabled && pureBlack && useDarkTheme -> Color.Black
-                        !liquidGlassEnabled && useDarkTheme -> Color(0xFF1C1C1E)
-                        !liquidGlassEnabled -> Color(0xFFF5F5F7)
-                        useDarkTheme -> Color(0xFF1C1C1E).copy(alpha = 0.78f)
-                        isSoftLight -> Color(0xFFEBEFF5).copy(alpha = 0.84f)
-                        else -> Color(0xFFF6F7FA).copy(alpha = 0.88f)
-                    },
-                    shape = pillShape
+                .shadow(
+                    elevation = if (isEditorial) 4.dp else 14.dp,
+                    shape = pillShape,
+                    ambientColor = Color.Black.copy(alpha = if (useDarkTheme) 0.42f else 0.16f),
+                    spotColor = Color.Black.copy(alpha = if (useDarkTheme) 0.42f else 0.16f),
                 )
+                .clip(pillShape)
+                .then(
+                    if (activeHaze != null) {
+                        Modifier.hazeEffect(state = activeHaze) {
+                            blurRadius = 18.dp
+                            backgroundColor = extColors.glassTint
+                            tints = listOf(HazeTint(Color.Transparent))
+                            noiseFactor = 0.01f
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .background(color = glassFillColor, shape = pillShape)
                 .background(
-                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                    brush = Brush.verticalGradient(
                         if (isEditorial) {
                             listOf(Color.Transparent, Color.Transparent)
                         } else if (useDarkTheme) {
                             listOf(
-                                Color.White.copy(alpha = 0.10f),
+                                Color.White.copy(alpha = 0.18f),
                                 Color.Transparent,
-                                Color.White.copy(alpha = 0.03f),
+                                Color.White.copy(alpha = 0.04f),
                             )
                         } else {
                             listOf(
-                                Color.White.copy(alpha = 0.72f),
+                                Color.White.copy(alpha = 0.76f),
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.02f),
+                                Color.Black.copy(alpha = 0.03f),
                             )
                         }
                     ),
                     shape = pillShape
                 )
                 .border(
-                    width = if (isEditorial) 1.dp else 0.75.dp,
-                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                    width = if (isEditorial) 1.dp else 0.9.dp,
+                    brush = Brush.verticalGradient(
                         when {
                             isEditorial && useDarkTheme -> listOf(
                                 Color(0xFFF5F2EB).copy(alpha = 0.24f),
@@ -804,12 +843,12 @@ private fun NewMiniPlayer(
                                 Color(0xFF111111).copy(alpha = 0.20f),
                             )
                             useDarkTheme -> listOf(
-                                Color.White.copy(alpha = 0.26f),
-                                Color.White.copy(alpha = 0.06f),
+                                glassTopRim.copy(alpha = 0.50f),
+                                extColors.glassBorder.copy(alpha = 0.22f),
                             )
                             else -> listOf(
-                                Color.White.copy(alpha = 0.90f),
-                                Color.Black.copy(alpha = 0.10f),
+                                Color.White.copy(alpha = 0.95f),
+                                extColors.glassBorder.copy(alpha = 0.24f),
                             )
                         }
                     ),
@@ -820,11 +859,11 @@ private fun NewMiniPlayer(
                     // Subtle Convx bottom progress line (draw-phase only, zero recomposition)
                     val progress = progressState.progress
                     val lineH = 2.dp.toPx()
-                    val insetX = miniPlayerCornerRadius.dp.toPx().coerceAtMost(size.width * 0.18f)
+                    val insetX = (size.height * 0.42f).coerceAtMost(size.width * 0.16f)
                     val trackW = (size.width - insetX * 2f).coerceAtLeast(0f)
-                    val y = size.height - lineH - 1.dp.toPx()
+                    val y = size.height - lineH - 1.5.dp.toPx()
                     drawLine(
-                        color = onSurfaceColor.copy(alpha = 0.12f),
+                        color = onSurfaceColor.copy(alpha = 0.14f),
                         start = Offset(insetX, y),
                         end = Offset(insetX + trackW, y),
                         strokeWidth = lineH,
@@ -832,7 +871,7 @@ private fun NewMiniPlayer(
                     )
                     if (progress > 0.002f) {
                         drawLine(
-                            color = primaryColor.copy(alpha = 0.92f),
+                            color = primaryColor.copy(alpha = 0.94f),
                             start = Offset(insetX, y),
                             end = Offset(insetX + trackW * progress, y),
                             strokeWidth = lineH,
@@ -843,7 +882,7 @@ private fun NewMiniPlayer(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxSize().padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 9.dp),
+                modifier = Modifier.fillMaxSize().padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 7.dp),
             ) {
                 // Convx rounded-square artwork with Beatles tap action preserved
                 NewMiniPlayerPlayButton(
@@ -942,10 +981,10 @@ private fun NewMiniPlayerPlayButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(42.dp)
+            .size(40.dp)
             .clip(artShape)
             .background(outlineColor.copy(alpha = 0.2f))
-            .border(0.6.dp, Color.White.copy(alpha = 0.16f), artShape)
+            .border(0.6.dp, Color.White.copy(alpha = 0.22f), artShape)
             .clickable {
                 if (isListenTogetherGuest) {
                     playerConnection.toggleMute()
@@ -992,17 +1031,37 @@ private fun NewMiniPlayerSongInfo(
         verticalArrangement = Arrangement.Center
     ) {
         mediaMetadata?.let { metadata ->
-            Text(
-                text = metadata.title,
-                color = onSurfaceColor,
-                fontSize = 15.sp,
-                lineHeight = 19.sp,
-                letterSpacing = (-0.23).sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        val fadePx = 8.dp.toPx()
+                        val f = (fadePx / size.width).coerceIn(0f, 0.25f)
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                0f to Color.Transparent,
+                                f to Color.Black,
+                                1f - f to Color.Black,
+                                1f to Color.Transparent,
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+            ) {
+                Text(
+                    text = metadata.title,
+                    color = onSurfaceColor,
+                    fontSize = 14.5.sp,
+                    lineHeight = 18.sp,
+                    letterSpacing = (-0.23).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp),
+                )
+            }
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -1438,13 +1497,14 @@ private fun SubscribeButton(
     
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
-    val convxAccent = if (isEditorial) {
+    val extColors = LocalExtendedThemeColors.current
+    val themedAccent = if (isEditorial) {
         if (isDark) Color(0xFFF5F2EB) else Color(0xFF111111)
     } else {
-        Color(0xFFFA2D48)
+        ensureContrast(extColors.glassAccent, extColors.glassTint, WCAG_MIN_CONTRAST_LARGE_OR_ICON)
     }
-    val onSurfaceColor = if (isDark) Color.White else Color(0xFF1C1C1E)
-    val iconTint = if (isSubscribed) convxAccent else onSurfaceColor.copy(alpha = 0.84f)
+    val onSurfaceColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+    val iconTint = if (isSubscribed) themedAccent else onSurfaceColor.copy(alpha = 0.88f)
 
     Box(
         contentAlignment = Alignment.Center,
@@ -1452,7 +1512,7 @@ private fun SubscribeButton(
             .size(34.dp)
             .clip(CircleShape)
             .background(
-                if (isSubscribed) convxAccent.copy(alpha = if (isDark) 0.16f else 0.12f)
+                if (isSubscribed) themedAccent.copy(alpha = if (isDark) 0.18f else 0.14f)
                 else Color.Transparent
             )
             .clickable {
@@ -1514,11 +1574,8 @@ private fun NewMiniPlayerPlayPauseButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(36.dp)
+            .size(34.dp)
             .clip(CircleShape)
-            .background(
-                if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
-            )
             .clickable {
                 if (isListenTogetherGuest) {
                     playerConnection.toggleMute()
@@ -1552,9 +1609,14 @@ private fun FavoriteButton(songId: String) {
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
-    val errorColor = if (isEditorial) Color(0xFFE03E2D) else Color(0xFFFA2D48)
-    val onSurfaceColor = if (isDark) Color.White else Color(0xFF1C1C1E)
-    val unlikedTint = onSurfaceColor.copy(alpha = 0.84f)
+    val extColors = LocalExtendedThemeColors.current
+    val errorColor = if (isEditorial) {
+        Color(0xFFE03E2D)
+    } else {
+        ensureContrast(extColors.glassAccent, extColors.glassTint, WCAG_MIN_CONTRAST_LARGE_OR_ICON)
+    }
+    val onSurfaceColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+    val unlikedTint = onSurfaceColor.copy(alpha = 0.88f)
 
     Box(
         contentAlignment = Alignment.Center,

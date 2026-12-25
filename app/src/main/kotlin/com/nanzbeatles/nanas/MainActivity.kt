@@ -935,7 +935,7 @@ class MainActivity : ComponentActivity() {
                 val showRail = (isLandscape || isTabletWidth) && !inSearchScreen
                 val navDragTransitionState = com.nanzbeatles.nanas.ui.component.rememberNavDragTransitionState()
                 val navBarHazeState = rememberHazeState(
-                    blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 )
 
                 val navPadding = if (shouldShowNavigationBar && !showRail) {
@@ -1262,7 +1262,7 @@ class MainActivity : ComponentActivity() {
                 val isPlayerExpandedForEffects by remember(playerBottomSheetState) {
                     derivedStateOf { playerBottomSheetState.progress > 0.08f || playerBottomSheetState.isExpanded }
                 }
-                val isNavHazeActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                val isNavHazeActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     shouldShowNavigationBar &&
                     !showRail &&
                     !isPlayerExpandedForEffects &&

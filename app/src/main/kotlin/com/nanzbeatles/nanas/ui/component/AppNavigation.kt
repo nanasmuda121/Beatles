@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -363,17 +364,29 @@ fun AppNavigationBar(
         label = "jellyNavLabels",
     )
 
-    val convxAccent = Color(0xFFFA2D48)
-    val accentColor = convxAccent
+    val extColors = LocalExtendedThemeColors.current
+    val pillBgReference = extColors.glassTint
+    val accentColor = remember(extColors.glassAccent, pillBgReference) {
+        ensureContrast(
+            foreground = extColors.glassAccent,
+            background = pillBgReference,
+            minContrast = WCAG_MIN_CONTRAST_LARGE_OR_ICON,
+        )
+    }
     val accentBrush = remember(accentColor) { SolidColor(accentColor) }
-    val inactiveColor = if (isDark) Color.White.copy(alpha = 0.82f) else Color(0xFF1C1C1E).copy(alpha = 0.72f)
-    val selectedSurface = if (isDark) {
-        Color.White.copy(alpha = 0.14f)
+    val inactiveColor = if (isDark) {
+        Color.White.copy(alpha = 0.88f)
     } else {
-        Color.Black.copy(alpha = 0.08f)
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+    }
+    val selectedSurface = if (isDark) {
+        lerp(Color.White.copy(alpha = 0.20f), accentColor.copy(alpha = 0.22f), 0.20f)
+    } else {
+        lerp(Color.Black.copy(alpha = 0.09f), accentColor.copy(alpha = 0.16f), 0.30f)
     }
     val pillRimHighlight = if (isGlass) {
-        Color.White.copy(alpha = (if (isDark) 0.24f else 0.76f) * glowStrength)
+        lerp(Color.White, extColors.glassBorder.copy(alpha = 1f), 0.25f)
+            .copy(alpha = (if (isDark) 0.56f else 0.90f) * glowStrength)
     } else {
         Color.Transparent
     }
@@ -389,13 +402,13 @@ fun AppNavigationBar(
     val motion = remember(tabItems.size, isRtl) { JellyMotion(visualSelectedIndex, tabItems.size) }
 
     val compactSize = slimNav
-    val iconSize = if (compactSize) 22.dp else 25.dp
+    val iconSize = if (compactSize) 22.dp else 26.dp
     val labelHeight = jellyTabLabelHeight(tabItems, compactSize)
     val trackHeight = maxOf(
-        if (compactSize) 54.dp else 68.dp,
+        if (compactSize) 54.dp else 66.dp,
         iconSize + labelHeight * labelFraction + 16.dp,
     )
-    val horizontalPadding = 16.dp + 24.dp * (1f - labelFraction)
+    val horizontalPadding = 14.dp + 24.dp * (1f - labelFraction)
     val activeHazeState = if (isGlass) hazeState else null
 
     LaunchedEffect(visualSelectedIndex, tabItems.size) {
@@ -426,7 +439,7 @@ fun AppNavigationBar(
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom))
             .graphicsLayer { clip = false }
-            .padding(horizontal = horizontalPadding, vertical = if (compactSize) 6.dp else 8.dp),
+            .padding(horizontal = horizontalPadding, vertical = if (compactSize) 4.dp else 6.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Box(
@@ -494,6 +507,12 @@ fun AppNavigationBar(
                         Box(
                             Modifier
                                 .matchParentSize()
+                                .shadow(
+                                    elevation = 16.dp,
+                                    shape = RoundedCornerShape(50),
+                                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.18f),
+                                    spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.18f),
+                                )
                                 .clip(RoundedCornerShape(50))
                                 .drawWithContent {
                                     drawContent()
@@ -509,6 +528,8 @@ fun AppNavigationBar(
                                 glowStrength = glowStrength,
                                 isDark = isDark,
                                 pureBlack = pureBlack,
+                                tintColor = extColors.glassTint,
+                                borderColor = extColors.glassBorder,
                             )
                         }
 
