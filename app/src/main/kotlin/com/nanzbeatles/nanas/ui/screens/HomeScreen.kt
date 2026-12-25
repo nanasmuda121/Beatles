@@ -7,10 +7,31 @@
 package com.nanzbeatles.nanas.ui.screens
 import com.nanzbeatles.nanas.ui.screens.wrapped.WrappedConstants
 
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.WbTwilight
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import com.nanzbeatles.nanas.cloud.provideBeatlesCloudRepo
+import com.nanzbeatles.nanas.constants.ProfileLocalNameV2Key
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import com.nanzbeatles.nanas.ui.theme.AuraAnimatedVisibility
 import com.nanzbeatles.nanas.ui.theme.AuraTransitions
@@ -190,11 +211,22 @@ import kotlin.random.Random
 
 private const val SpeedDialLoadingMinDurationMillis = 650L
 
-private data class CompactQuickPlayCardItem(
+private data class ConvxHeroEntry(
     val id: String,
-    val title: String,
     val thumbnailUrl: String?,
-    val isActive: Boolean,
+    val title: String,
+    val label: String?,
+    val detail: String?,
+    val onClick: () -> Unit,
+    val onLongClick: () -> Unit,
+)
+
+private data class ConvxSquareEntry(
+    val id: String,
+    val thumbnailUrl: String?,
+    val title: String,
+    val subtitle: String,
+    val isCircle: Boolean = false,
     val onClick: () -> Unit,
     val onLongClick: () -> Unit,
 )
@@ -661,128 +693,101 @@ fun HomeScreen(
         }
 
         val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
-        val greetingText = when (hour) {
-            in 4..10 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Good morning", "Selamat pagi")
-            in 11..14 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Good afternoon", "Selamat siang")
-            in 15..17 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Good afternoon", "Selamat sore")
-            else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Good evening", "Selamat malam")
+        val cloudRepo = remember(context) { runCatching { provideBeatlesCloudRepo(context) }.getOrNull() }
+        val fallbackCloudSessionFlow = remember {
+            kotlinx.coroutines.flow.MutableStateFlow<com.nanzbeatles.nanas.cloud.CloudSessionState?>(null)
         }
+        val cloudSession by (cloudRepo?.sessionState ?: fallbackCloudSessionFlow).collectAsState()
+        val localProfileName by rememberPreference(ProfileLocalNameV2Key, defaultValue = "User")
+        val greetingUserName = remember(
+            cloudSession?.isLoggedIn,
+            cloudSession?.user?.displayName,
+            cloudSession?.user?.username,
+            localProfileName,
+            isLoggedIn,
+            accountName,
+        ) {
+            val cloudUser = cloudSession?.takeIf { it.isLoggedIn }?.user
+            when {
+                cloudUser != null -> cloudUser.displayName.ifBlank { cloudUser.username }.ifBlank { "User" }
+                localProfileName.isNotBlank() && localProfileName != "User" -> localProfileName
+                isLoggedIn && accountName.isNotBlank() && accountName != "YouTube Music" -> accountName
+                localProfileName.isNotBlank() -> localProfileName
+                else -> "User"
+            }
+        }
+        val greetingText = when (hour) {
+            in 4..10 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Good morning, $greetingUserName",
+                "Selamat pagi, $greetingUserName"
+            )
+            in 11..14 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Good afternoon, $greetingUserName",
+                "Selamat siang, $greetingUserName"
+            )
+            in 15..17 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Good afternoon, $greetingUserName",
+                "Selamat sore, $greetingUserName"
+            )
+            else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Good evening, $greetingUserName",
+                "Selamat malam, $greetingUserName"
+            )
+        }
+        val greetingSubtitle = when (hour) {
+            in 4..10 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Start your morning with your favorite tracks.",
+                "Awali pagimu dengan lagu favorit pilihanmu."
+            )
+            in 11..14 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Keep the energy going this afternoon.",
+                "Temani siangmu dengan musik terbaik hari ini."
+            )
+            in 15..17 -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Unwind and enjoy your late afternoon vibe.",
+                "Santai sore sambil memutar lagu kesukaanmu."
+            )
+            else -> com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                "Ready to relax with music tonight?",
+                "Mau mendengarkan lagu apa malam ini?"
+            )
+        }
+        val greetingIcon = when (hour) {
+            in 4..10 -> Icons.Rounded.WbSunny
+            in 11..14 -> Icons.Rounded.WbSunny
+            in 15..17 -> Icons.Rounded.WbTwilight
+            else -> Icons.Rounded.NightsStay
+        }
+        var showGreetingPopup by remember { mutableStateOf(true) }
         var fallbackMoodChip by remember { mutableStateOf<String?>(null) }
 
-        val compactGridItems = remember(
-            keepListening,
-            quickPicks,
-            speedDialItems,
-            homePage,
-            mediaMetadata?.id,
-            mediaMetadata?.album?.id
-        ) {
-            val result = mutableListOf<CompactQuickPlayCardItem>()
-            val seenIds = mutableSetOf<String>()
+        val convxTopPicks = remember(homePage, speedDialItems, quickPicks) {
+            val entries = mutableListOf<ConvxHeroEntry>()
+            val seen = mutableSetOf<String>()
 
-            fun addLocalItem(localItem: LocalItem) {
-                if (result.size >= 6 || !seenIds.add(localItem.id)) return
-                when (localItem) {
-                    is Song -> result.add(
-                        CompactQuickPlayCardItem(
-                            id = localItem.id,
-                            title = localItem.title,
-                            thumbnailUrl = localItem.thumbnailUrl,
-                            isActive = localItem.id == mediaMetadata?.id,
-                            onClick = {
-                                if (localItem.id == mediaMetadata?.id) {
-                                    playerConnection.togglePlayPause()
-                                } else {
-                                    playerConnection.playQueue(YouTubeQueue.radio(localItem.toMediaMetadata()))
-                                }
-                            },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menuState.show {
-                                    SongMenu(
-                                        originalSong = localItem,
-                                        navController = navController,
-                                        onDismiss = menuState::dismiss
-                                    )
-                                }
-                            }
-                        )
-                    )
-                    is Album -> result.add(
-                        CompactQuickPlayCardItem(
-                            id = localItem.id,
-                            title = localItem.title,
-                            thumbnailUrl = localItem.thumbnailUrl,
-                            isActive = localItem.id == mediaMetadata?.album?.id,
-                            onClick = { navController.navigate("album/${localItem.id}") },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menuState.show {
-                                    AlbumMenu(
-                                        originalAlbum = localItem,
-                                        navController = navController,
-                                        onDismiss = menuState::dismiss
-                                    )
-                                }
-                            }
-                        )
-                    )
-                    is Artist -> result.add(
-                        CompactQuickPlayCardItem(
-                            id = localItem.id,
-                            title = localItem.title,
-                            thumbnailUrl = localItem.thumbnailUrl,
-                            isActive = false,
-                            onClick = { navController.navigate("artist/${localItem.id}") },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menuState.show {
-                                    ArtistMenu(
-                                        originalArtist = localItem,
-                                        coroutineScope = scope,
-                                        onDismiss = menuState::dismiss
-                                    )
-                                }
-                            }
-                        )
-                    )
-                    is Playlist -> result.add(
-                        CompactQuickPlayCardItem(
-                            id = localItem.id,
-                            title = localItem.title,
-                            thumbnailUrl = localItem.thumbnailUrl,
-                            isActive = false,
-                            onClick = {
-                                val browseId = localItem.playlist.browseId
-                                if (localItem.songCount == 0 && !browseId.isNullOrBlank()) {
-                                    navController.navigate("online_playlist/${browseId.removePrefix("VL")}")
-                                } else {
-                                    navController.navigate("local_playlist/${localItem.id}")
-                                }
-                            },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menuState.show {
-                                    PlaylistMenu(
-                                        playlist = localItem,
-                                        coroutineScope = scope,
-                                        onDismiss = menuState::dismiss
-                                    )
-                                }
-                            }
-                        )
-                    )
+            fun addYt(ytItem: YTItem) {
+                if (entries.size >= 10 || !seen.add(ytItem.id)) return
+                val label = when (ytItem) {
+                    is SongItem -> ytItem.artists.firstOrNull()?.name
+                    is AlbumItem -> ytItem.artists?.firstOrNull()?.name
+                    is PlaylistItem -> ytItem.author?.name
+                    is PodcastItem -> ytItem.author?.name
+                    is EpisodeItem -> ytItem.author?.name
+                    is ArtistItem -> null
                 }
-            }
-
-            fun addYtItem(ytItem: YTItem) {
-                if (result.size >= 6 || !seenIds.add(ytItem.id)) return
-                result.add(
-                    CompactQuickPlayCardItem(
+                val detail = when (ytItem) {
+                    is AlbumItem -> ytItem.year?.toString()
+                    is SongItem -> ytItem.album?.name
+                    is PlaylistItem -> ytItem.songCountText
+                    else -> null
+                }
+                entries.add(
+                    ConvxHeroEntry(
                         id = ytItem.id,
-                        title = ytItem.title,
                         thumbnailUrl = ytItem.thumbnail,
-                        isActive = ytItem.id in listOf(mediaMetadata?.album?.id, mediaMetadata?.id),
+                        title = ytItem.title,
+                        label = label,
+                        detail = detail,
                         onClick = {
                             when (ytItem) {
                                 is SongItem -> playerConnection.playQueue(YouTubeQueue.radio(ytItem.toMediaMetadata()))
@@ -833,11 +838,147 @@ fun HomeScreen(
                 )
             }
 
-            keepListening?.forEach { addLocalItem(it) }
-            quickPicks?.forEach { addLocalItem(it) }
-            speedDialItems.forEach { addYtItem(it) }
-            homePage?.sections?.flatMap { it.items }?.forEach { addYtItem(it) }
-            result
+            homePage?.sections?.flatMap { it.items }?.forEach { addYt(it) }
+            speedDialItems.forEach { addYt(it) }
+            quickPicks?.forEach { song ->
+                if (entries.size < 10 && seen.add(song.id)) {
+                    entries.add(
+                        ConvxHeroEntry(
+                            id = song.id,
+                            thumbnailUrl = song.thumbnailUrl,
+                            title = song.title,
+                            label = song.artists.joinToString { it.name }.ifBlank { null },
+                            detail = song.album?.title,
+                            onClick = {
+                                if (song.id == mediaMetadata?.id) {
+                                    playerConnection.togglePlayPause()
+                                } else {
+                                    playerConnection.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
+                                }
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuState.show {
+                                    SongMenu(
+                                        originalSong = song,
+                                        navController = navController,
+                                        onDismiss = menuState::dismiss
+                                    )
+                                }
+                            }
+                        )
+                    )
+                }
+            }
+            entries
+        }
+
+        val convxListenAgain = remember(keepListening, quickPicks, mediaMetadata?.id) {
+            val entries = mutableListOf<ConvxSquareEntry>()
+            val seen = mutableSetOf<String>()
+            fun addLocal(localItem: LocalItem) {
+                if (entries.size >= 12 || !seen.add(localItem.id)) return
+                when (localItem) {
+                    is Song -> entries.add(
+                        ConvxSquareEntry(
+                            id = localItem.id,
+                            thumbnailUrl = localItem.thumbnailUrl,
+                            title = localItem.title,
+                            subtitle = localItem.artists.joinToString { it.name },
+                            onClick = {
+                                if (localItem.id == mediaMetadata?.id) {
+                                    playerConnection.togglePlayPause()
+                                } else {
+                                    playerConnection.playQueue(YouTubeQueue.radio(localItem.toMediaMetadata()))
+                                }
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuState.show {
+                                    SongMenu(
+                                        originalSong = localItem,
+                                        navController = navController,
+                                        onDismiss = menuState::dismiss
+                                    )
+                                }
+                            }
+                        )
+                    )
+                    is Album -> entries.add(
+                        ConvxSquareEntry(
+                            id = localItem.id,
+                            thumbnailUrl = localItem.thumbnailUrl,
+                            title = localItem.title,
+                            subtitle = localItem.artists.joinToString { it.name },
+                            onClick = { navController.navigate("album/${localItem.id}") },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuState.show {
+                                    AlbumMenu(
+                                        originalAlbum = localItem,
+                                        navController = navController,
+                                        onDismiss = menuState::dismiss
+                                    )
+                                }
+                            }
+                        )
+                    )
+                    is Artist -> entries.add(
+                        ConvxSquareEntry(
+                            id = localItem.id,
+                            thumbnailUrl = localItem.thumbnailUrl,
+                            title = localItem.title,
+                            subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Artist", "Artis"),
+                            isCircle = true,
+                            onClick = { navController.navigate("artist/${localItem.id}") },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuState.show {
+                                    ArtistMenu(
+                                        originalArtist = localItem,
+                                        coroutineScope = scope,
+                                        onDismiss = menuState::dismiss
+                                    )
+                                }
+                            }
+                        )
+                    )
+                    is Playlist -> entries.add(
+                        ConvxSquareEntry(
+                            id = localItem.id,
+                            thumbnailUrl = localItem.thumbnailUrl,
+                            title = localItem.title,
+                            subtitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                "${localItem.songCount} songs",
+                                "${localItem.songCount} lagu"
+                            ),
+                            onClick = {
+                                val browseId = localItem.playlist.browseId
+                                if (localItem.songCount == 0 && !browseId.isNullOrBlank()) {
+                                    navController.navigate("online_playlist/${browseId.removePrefix("VL")}")
+                                } else {
+                                    navController.navigate("local_playlist/${localItem.id}")
+                                }
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menuState.show {
+                                    PlaylistMenu(
+                                        playlist = localItem,
+                                        coroutineScope = scope,
+                                        onDismiss = menuState::dismiss
+                                    )
+                                }
+                            }
+                        )
+                    )
+                }
+            }
+            keepListening?.forEach { addLocal(it) }
+            if (entries.isEmpty()) {
+                quickPicks?.forEach { addLocal(it) }
+            }
+            entries
         }
 
         LazyColumn(
@@ -848,8 +989,8 @@ fun HomeScreen(
             item(key = "refresh_indicator") {
                 AnimatedVisibility(
                     visible = isRefreshing,
-                    enter = androidx.compose.animation.fadeIn(),
-                    exit = androidx.compose.animation.fadeOut()
+                    enter = fadeIn(),
+                    exit = fadeOut()
                 ) {
                     Box(
                         modifier = Modifier
@@ -862,237 +1003,180 @@ fun HomeScreen(
                 }
             }
 
-            if (selectedChip != null) {
-                item(key = "home_active_chip_bar") {
-                    ChipsRow(
-                        chips = homePage?.chips?.map { it to it.title } ?: emptyList(),
-                        currentValue = selectedChip,
-                        onValueUpdate = { viewModel.toggleChip(it) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 8.dp)
+            // Convx top mood filter chips row ("All" + mood filters)
+            item(key = "convx_filter_chips") {
+                val ytChips = homePage?.chips.orEmpty()
+                val scrollState = rememberScrollState()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState)
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                        .animateItem(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ConvxFilterPill(
+                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("All", "Semua"),
+                        selected = selectedChip == null && fallbackMoodChip == null,
+                        isDark = isDark,
+                        onClick = {
+                            if (selectedChip != null) viewModel.toggleChip(selectedChip)
+                            fallbackMoodChip = null
+                        }
                     )
+                    if (ytChips.isNotEmpty()) {
+                        ytChips.forEach { chip ->
+                            ConvxFilterPill(
+                                text = chip.title,
+                                selected = selectedChip == chip,
+                                isDark = isDark,
+                                onClick = { viewModel.toggleChip(chip) }
+                            )
+                        }
+                    } else {
+                        val fallbackChips = listOf(
+                            "Relax" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Relax", "Bersantai"),
+                            "Happy" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Happy", "Senang"),
+                            "Energize" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Energize", "Mengisi energi"),
+                            "Commute" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Commute", "Perjalanan"),
+                            "Focus" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Focus", "Fokus"),
+                        )
+                        fallbackChips.forEach { (key, label) ->
+                            ConvxFilterPill(
+                                text = label,
+                                selected = fallbackMoodChip == key,
+                                isDark = isDark,
+                                onClick = {
+                                    fallbackMoodChip = if (fallbackMoodChip == key) null else key
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
             if (selectedChip == null) {
-                // 1. Time-based Greeting ("Selamat malam" / "Selamat pagi" / "Selamat siang" / "Selamat sore")
-                item(key = "home_greeting_header") {
+                // Convx "Discover" heading + dismissible bilingual greeting pop-up directly underneath
+                item(key = "convx_discover_and_greeting") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 12.dp, bottom = 12.dp)
-                            .animateItem()
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 8.dp, bottom = 6.dp)
+                            .animateItem(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (isEditorial) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "EDITORIAL EDITION",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 1.6.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(1.dp)
-                                        .background(
-                                            if (isDark) Color(0xFFF5F2EB).copy(alpha = 0.22f)
-                                            else Color(0xFF111111).copy(alpha = 0.20f)
-                                        )
-                                )
-                                Text(
-                                    text = "VOL. 26",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.2.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
                         Text(
-                            text = greetingText,
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontSize = if (isEditorial) 25.sp else 24.sp,
-                                fontWeight = if (isEditorial) FontWeight.ExtraBold else FontWeight.Bold,
-                                letterSpacing = if (isEditorial) (-0.6).sp else (-0.3).sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = "Discover",
+                            fontSize = 30.sp,
+                            lineHeight = 36.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.6).sp,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
+                        AnimatedVisibility(
+                            visible = showGreetingPopup,
+                            enter = fadeIn(tween(260)) + slideInVertically(tween(260)) { -it / 4 } + expandVertically(),
+                            exit = fadeOut(tween(180)) + shrinkVertically(),
+                        ) {
+                            ConvxGreetingPopup(
+                                greeting = greetingText,
+                                subtitle = greetingSubtitle,
+                                icon = greetingIcon,
+                                isDark = isDark,
+                                onDismiss = { showGreetingPopup = false },
+                            )
+                        }
                     }
                 }
 
-                // 2. 2-Column Compact Quick-Play Grid (6 items = 3 rows x 2 columns)
-                if (compactGridItems.isNotEmpty()) {
-                    item(key = "home_compact_quick_grid") {
-                        val rows = remember(compactGridItems) { compactGridItems.chunked(2) }
-                        val cardBg = if (isEditorial) {
-                            if (isDark) Color(0xFF121216) else Color(0xFFF3EFE7)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        }
-                        val cardBorder = if (isEditorial) {
-                            if (isDark) Color(0xFFF5F2EB).copy(alpha = 0.16f) else Color(0xFF111111).copy(alpha = 0.16f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                        }
-                        val textColor = MaterialTheme.colorScheme.onSurface
-                        val cornerDp = if (isEditorial) 6.dp else 12.dp
-
+                // Convx "Top Picks for You" large frosted hero rail
+                if (convxTopPicks.isNotEmpty()) {
+                    item(key = "convx_top_picks_section") {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .padding(bottom = 12.dp)
+                                .padding(top = 12.dp)
                                 .animateItem(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            rows.forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    pair.forEach { entry ->
-                                        val cardShape = RoundedCornerShape(cornerDp)
-                                        Row(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(56.dp)
-                                                .clip(cardShape)
-                                                .background(cardBg, cardShape)
-                                                .border(
-                                                    width = if (entry.isActive) 1.5.dp else if (isEditorial) 1.dp else 0.5.dp,
-                                                    color = if (entry.isActive) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        cardBorder
-                                                    },
-                                                    shape = cardShape
-                                                )
-                                                .combinedClickable(
-                                                    onClick = entry.onClick,
-                                                    onLongClick = entry.onLongClick
-                                                ),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(56.dp)
-                                                    .clip(RoundedCornerShape(topStart = cornerDp, bottomStart = cornerDp))
-                                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (!entry.thumbnailUrl.isNullOrBlank()) {
-                                                    AsyncImage(
-                                                        model = entry.thumbnailUrl,
-                                                        contentDescription = entry.title,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize()
-                                                    )
-                                                } else {
-                                                    Icon(
-                                                        painter = painterResource(R.drawable.music_note),
-                                                        contentDescription = null,
-                                                        tint = textColor.copy(alpha = 0.5f),
-                                                        modifier = Modifier.size(22.dp)
-                                                    )
-                                                }
-                                            }
-
-                                            Text(
-                                                text = entry.title,
-                                                color = textColor,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                lineHeight = 16.sp,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .padding(horizontal = 12.dp)
-                                            )
-                                        }
-                                    }
-                                    if (pair.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
+                            ConvxSectionHeader(
+                                title = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                    "Top Picks for You",
+                                    "Pilihan Teratas untukmu"
+                                ),
+                                onClick = { navController.navigate("charts_screen") },
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                items(
+                                    items = convxTopPicks,
+                                    key = { "hero_${it.id}" },
+                                ) { entry ->
+                                    ConvxHeroPickCard(entry = entry)
                                 }
                             }
                         }
                     }
                 }
 
-                // 3. Daily Music Listening Flame Streak Card
-                item(key = "home_streak_card") {
-                    HomeStreakCard(
-                        modifier = Modifier.animateItem()
-                    )
-                }
-
-                // 4. Filter Chips Row ("Bersantai", "Senang", "Mengisi energi", "Perjalanan") below Streak Card
-                item(key = "home_chips_row") {
-                    val ytChips = homePage?.chips?.map { it to it.title }.orEmpty()
-                    if (ytChips.isNotEmpty()) {
-                        ChipsRow(
-                            chips = ytChips,
-                            currentValue = selectedChip,
-                            onValueUpdate = { viewModel.toggleChip(it) },
+                // Convx "Listen again" rail with user avatar + Play all pill
+                if (convxListenAgain.isNotEmpty()) {
+                    item(key = "convx_listen_again_section") {
+                        val listenAgainTitle = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                            "Listen again",
+                            "Dengarkan lagi"
+                        )
+                        val playableSongs = remember(keepListening, quickPicks) {
+                            val localSongs = keepListening?.filterIsInstance<Song>().orEmpty()
+                            if (localSongs.isNotEmpty()) localSongs else quickPicks.orEmpty()
+                        }
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 8.dp, bottom = 4.dp)
-                                .animateItem()
-                        )
-                    } else {
-                        val defaultMoodChips = listOf(
-                            "Bersantai" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Relax", "Bersantai"),
-                            "Senang" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Happy", "Senang"),
-                            "Mengisi energi" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Energize", "Mengisi energi"),
-                            "Perjalanan" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Commute", "Perjalanan"),
-                            "Fokus" to com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Focus", "Fokus")
-                        )
-                        ChipsRow(
-                            chips = defaultMoodChips,
-                            currentValue = fallbackMoodChip,
-                            onValueUpdate = { clicked ->
-                                fallbackMoodChip = if (fallbackMoodChip == clicked) null else clicked
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp, bottom = 4.dp)
-                                .animateItem()
-                        )
-                    }
-                }
-
-                // 5. "Lanjutkan" (Keep Listening) directly below ChipsRow matching the reference video
-                keepListening?.takeIf { it.isNotEmpty() }?.let { keepListeningList ->
-                    item(key = "keep_listening_top_title") {
-                        NavigationTitle(
-                            title = stringResource(R.string.keep_listening),
-                            modifier = Modifier.animateItem()
-                        )
-                    }
-
-                    item(key = "keep_listening_top_list") {
-                        LazyRow(
-                            contentPadding = WindowInsets.systemBars
-                                .only(WindowInsetsSides.Horizontal)
-                                .asPaddingValues(),
-                            modifier = Modifier.animateItem()
+                                .padding(top = 20.dp)
+                                .animateItem(),
                         ) {
-                            items(keepListeningList, key = { "top_keep_${it.id}" }) {
-                                localGridItem(it)
+                            ConvxSectionHeader(
+                                title = listenAgainTitle,
+                                eyebrow = greetingUserName.uppercase(),
+                                avatarUrl = cloudSession?.takeIf { it.isLoggedIn }?.user?.avatarUrl?.takeIf { it.isNotBlank() } ?: url,
+                                onPlayAllClick = if (playableSongs.isNotEmpty()) {
+                                    {
+                                        playerConnection.playQueue(
+                                            ListQueue(
+                                                title = listenAgainTitle,
+                                                items = playableSongs.distinctBy { it.id }.map { it.toMediaItem() }
+                                            )
+                                        )
+                                    }
+                                } else null,
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                items(
+                                    items = convxListenAgain,
+                                    key = { "la_${it.id}" },
+                                ) { entry ->
+                                    ConvxSquareCard(entry = entry)
+                                }
                             }
                         }
                     }
+                }
+
+                // Beatles Daily Music Listening Flame Streak Card (preserved)
+                item(key = "home_streak_card") {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HomeStreakCard(
+                        modifier = Modifier.animateItem()
+                    )
                 }
 
                 resumeAudiobook?.let { audiobook ->
@@ -2150,6 +2234,390 @@ item(key = "speed_dial_shuffle") {
         )
 
 
+    }
+}
+
+@Composable
+private fun ConvxFilterPill(
+    text: String,
+    selected: Boolean,
+    isDark: Boolean,
+    onClick: () -> Unit,
+) {
+    val bg = when {
+        selected && isDark -> Color.White
+        selected -> Color(0xFF1C1C1E)
+        isDark -> Color(0xFF1C1C1E).copy(alpha = 0.88f)
+        else -> Color(0xFFEBEBF0)
+    }
+    val fg = when {
+        selected && isDark -> Color(0xFF0B0B0F)
+        selected -> Color.White
+        isDark -> Color.White.copy(alpha = 0.90f)
+        else -> Color(0xFF1C1C1E)
+    }
+    val border = if (selected) Color.Transparent else if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(bg, CircleShape)
+            .border(0.75.dp, border, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 15.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ConvxGreetingPopup(
+    greeting: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    isDark: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    val bg = if (isDark) Color(0xFF1C1C1E).copy(alpha = 0.94f) else Color(0xFFF2F2F7)
+    val borderBrush = Brush.verticalGradient(
+        if (isDark) listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))
+        else listOf(Color.White.copy(alpha = 0.90f), Color.Black.copy(alpha = 0.08f))
+    )
+    val accent = Color(0xFFFA2D48)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg, shape)
+            .border(0.8.dp, borderBrush, shape)
+            .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = if (isDark) 0.18f else 0.13f)),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = greeting,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.23).sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f))
+                .clickable(onClick = onDismiss),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Close", "Tutup"),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConvxSectionHeader(
+    title: String,
+    eyebrow: String? = null,
+    avatarUrl: String? = null,
+    onClick: (() -> Unit)? = null,
+    onPlayAllClick: (() -> Unit)? = null,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = onClick != null) { onClick?.invoke() }
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp),
+    ) {
+        if (avatarUrl != null) {
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            if (!eyebrow.isNullOrBlank()) {
+                Text(
+                    text = eyebrow,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    fontSize = 22.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.3).sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (onClick != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(start = 2.dp, top = 1.dp)
+                            .size(22.dp),
+                    )
+                }
+            }
+        }
+        if (onPlayAllClick != null) {
+            Text(
+                text = stringResource(R.string.play_all),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onPlayAllClick)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ConvxHeroPickCard(entry: ConvxHeroEntry) {
+    val shape = RoundedCornerShape(20.dp)
+    val context = LocalContext.current
+    val request = remember(entry.thumbnailUrl) {
+        ImageRequest.Builder(context).data(entry.thumbnailUrl).crossfade(true).build()
+    }
+    Box(
+        modifier = Modifier
+            .width(232.dp)
+            .height(308.dp)
+            .shadow(
+                elevation = 16.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.25f),
+                spotColor = Color.Black.copy(alpha = 0.25f),
+            )
+            .clip(shape)
+            .background(Color(0xFF1C1C1E))
+            .border(
+                width = 0.75.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))
+                ),
+                shape = shape,
+            )
+            .combinedClickable(
+                onClick = entry.onClick,
+                onLongClick = entry.onLongClick,
+            ),
+    ) {
+        AsyncImage(
+            model = request,
+            contentDescription = entry.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .size(232.dp),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .height(80.dp)
+                .clipToBounds()
+                .background(Color(0xFF222228)),
+        ) {
+            if (!entry.thumbnailUrl.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            scaleY = -1f
+                            renderEffect = RenderEffect
+                                .createBlurEffect(36f, 36f, Shader.TileMode.CLAMP)
+                                .asComposeRenderEffect()
+                        },
+                )
+            } else if (!entry.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = 0.28f,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer { scaleY = -1f },
+                )
+            }
+            val footerScrimTop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.34f else 0.56f
+            val footerScrimBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.62f else 0.80f
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = footerScrimTop),
+                                Color.Black.copy(alpha = footerScrimBottom),
+                            )
+                        )
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = entry.title,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    letterSpacing = (-0.23).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                if (!entry.label.isNullOrBlank()) {
+                    Text(
+                        text = entry.label,
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
+                        color = Color.White.copy(alpha = 0.88f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if (!entry.detail.isNullOrBlank()) {
+                    Text(
+                        text = entry.detail,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ConvxSquareCard(entry: ConvxSquareEntry) {
+    val artShape = if (entry.isCircle) CircleShape else RoundedCornerShape(14.dp)
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .width(148.dp)
+            .combinedClickable(
+                onClick = entry.onClick,
+                onLongClick = entry.onLongClick,
+            ),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(148.dp)
+                .clip(artShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(0.6.dp, Color.White.copy(alpha = 0.14f), artShape),
+        ) {
+            if (!entry.thumbnailUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(entry.thumbnailUrl)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = entry.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Column(modifier = Modifier.padding(horizontal = 2.dp)) {
+            Text(
+                text = entry.title,
+                fontSize = 13.5.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (entry.subtitle.isNotBlank()) {
+                Text(
+                    text = entry.subtitle,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

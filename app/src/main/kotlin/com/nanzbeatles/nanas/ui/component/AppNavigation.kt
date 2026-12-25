@@ -363,32 +363,17 @@ fun AppNavigationBar(
         label = "jellyNavLabels",
     )
 
-    val rawGlassAccent = LocalExtendedThemeColors.current.glassAccent
-    val pillBgReference = if (isDark) Color(0xFF1C1C1E) else Color(0xFFF3F5FA)
-    val accentColor = remember(rawGlassAccent, pillBgReference) {
-        ensureContrast(
-            foreground = rawGlassAccent,
-            background = pillBgReference,
-            minContrast = WCAG_MIN_CONTRAST_LARGE_OR_ICON,
-        )
+    val convxAccent = Color(0xFFFA2D48)
+    val accentColor = convxAccent
+    val accentBrush = remember(accentColor) { SolidColor(accentColor) }
+    val inactiveColor = if (isDark) Color.White.copy(alpha = 0.82f) else Color(0xFF1C1C1E).copy(alpha = 0.72f)
+    val selectedSurface = if (isDark) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        Color.Black.copy(alpha = 0.08f)
     }
-    val accentBrush = remember(accentColor, isGlass, isDark) {
-        if (isGlass) {
-            Brush.linearGradient(
-                listOf(
-                    lerp(accentColor, Color.White, if (isDark) 0.24f else 0.08f),
-                    accentColor,
-                    lerp(accentColor, Color(0xFF00D4FF), 0.24f),
-                )
-            )
-        } else {
-            SolidColor(accentColor)
-        }
-    }
-    val inactiveColor = if (isDark) Color(0xFF9E9FA8) else Color(0xFF475569)
-    val selectedSurface = accentColor.copy(alpha = if (isDark) 0.16f else 0.15f)
     val pillRimHighlight = if (isGlass) {
-        Color.White.copy(alpha = (if (isDark) 0.26f else 0.72f) * glowStrength)
+        Color.White.copy(alpha = (if (isDark) 0.24f else 0.76f) * glowStrength)
     } else {
         Color.Transparent
     }
@@ -404,13 +389,13 @@ fun AppNavigationBar(
     val motion = remember(tabItems.size, isRtl) { JellyMotion(visualSelectedIndex, tabItems.size) }
 
     val compactSize = slimNav
-    val iconSize = if (compactSize) 22.dp else 24.dp
+    val iconSize = if (compactSize) 22.dp else 25.dp
     val labelHeight = jellyTabLabelHeight(tabItems, compactSize)
     val trackHeight = maxOf(
-        46.dp + (if (compactSize) 4.dp else 14.dp) * labelFraction,
+        if (compactSize) 54.dp else 68.dp,
         iconSize + labelHeight * labelFraction + 16.dp,
     )
-    val horizontalPadding = 22.dp + 30.dp * (1f - labelFraction)
+    val horizontalPadding = 16.dp + 24.dp * (1f - labelFraction)
     val activeHazeState = if (isGlass) hazeState else null
 
     LaunchedEffect(visualSelectedIndex, tabItems.size) {

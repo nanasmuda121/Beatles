@@ -132,9 +132,9 @@ private fun RefractedGlassBar(
                 shader.setFloatUniform("outset", 24.dp.roundToPx().toFloat())
                 shader.setFloatUniform("glowStrength", glowStrength)
                 shader.setFloatUniform("surfaceTint", surfaceColor.red, surfaceColor.green, surfaceColor.blue)
-                shader.setFloatUniform("tintMix", if (isDark) 0.55f else 0.58f)
-                shader.setFloatUniform("sheenStrength", if (isDark) 1.0f else 0.45f)
-                shader.setFloatUniform("highlightStrength", if (isDark) 1.0f else 1.25f)
+                shader.setFloatUniform("tintMix", if (isDark) 0.62f else 0.68f)
+                shader.setFloatUniform("sheenStrength", if (isDark) 0.42f else 0.28f)
+                shader.setFloatUniform("highlightStrength", if (isDark) 0.85f else 1.05f)
                 renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "backdrop").asComposeRenderEffect()
             }
             .barBackdrop(hazeState, surfaceColor),

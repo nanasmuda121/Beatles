@@ -662,29 +662,31 @@ private fun NewMiniPlayer(
     val showSubscribe by rememberPreference(MiniPlayerShowSubscribeKey, defaultValue = true)
     val showPlayPause by rememberPreference(MiniPlayerShowPlayPauseKey, defaultValue = true)
 
+    // Convx floating glass pill styling (keeps all Beatles buttons intact)
+    val convxAccent = Color(0xFFFA2D48)
     val primaryColor = if (isEditorial) {
         if (useDarkTheme) Color(0xFFF5F2EB) else Color(0xFF111111)
     } else {
-        if (useDarkTheme) Color.White else Color.Black
+        convxAccent
     }
     val outlineColor = if (isEditorial) {
         if (useDarkTheme) Color(0xFFF5F2EB).copy(alpha = 0.35f) else Color(0xFF111111).copy(alpha = 0.30f)
     } else {
-        if (useDarkTheme) MaterialTheme.colorScheme.outline else Color(0x33000000)
+        if (useDarkTheme) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f)
     }
     val onSurfaceColor = if (isEditorial) {
         if (useDarkTheme) Color(0xFFF5F2EB) else Color(0xFF111111)
     } else {
-        if (useDarkTheme) Color.White else Color.Black
+        if (useDarkTheme) Color.White else Color(0xFF1C1C1E)
     }
-    val errorColor = MaterialTheme.colorScheme.error
+    val errorColor = if (isEditorial) Color(0xFFE03E2D) else convxAccent
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(MiniPlayerHeight)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -748,42 +750,102 @@ private fun NewMiniPlayer(
             }
     ) {
         val isSoftLight = com.nanzbeatles.nanas.ui.theme.LocalSoftLightMode.current
+        val pillShape = RoundedCornerShape(miniPlayerCornerRadius.dp)
         Box(
             modifier = Modifier
                 .then(if (isTabletLandscape) Modifier.width(500.dp).align(Alignment.Center) else Modifier.fillMaxWidth())
                 .height(miniPlayerHeight.dp)
                 .offset { IntOffset(offsetXAnimatable.value.roundToInt(), 0) }
-                .clip(RoundedCornerShape(miniPlayerCornerRadius.dp))
+                .clip(pillShape)
                 .background(
                     color = when {
                         isEditorial && useDarkTheme -> Color(0xFF101014)
                         isEditorial && isSoftLight -> Color(0xFFDDD8CE)
                         isEditorial -> Color(0xFFF6F3EB)
                         !liquidGlassEnabled && pureBlack && useDarkTheme -> Color.Black
-                        !liquidGlassEnabled -> MaterialTheme.colorScheme.surfaceContainer
-                        useDarkTheme -> Color(0xFF10151F).copy(alpha = 0.64f)
-                        isSoftLight -> Color(0xFFE9EDF4).copy(alpha = 0.76f)
-                        else -> Color(0xFFF4F7FC).copy(alpha = 0.80f)
+                        !liquidGlassEnabled && useDarkTheme -> Color(0xFF1C1C1E)
+                        !liquidGlassEnabled -> Color(0xFFF5F5F7)
+                        useDarkTheme -> Color(0xFF1C1C1E).copy(alpha = 0.78f)
+                        isSoftLight -> Color(0xFFEBEFF5).copy(alpha = 0.84f)
+                        else -> Color(0xFFF6F7FA).copy(alpha = 0.88f)
                     },
-                    shape = RoundedCornerShape(miniPlayerCornerRadius.dp)
+                    shape = pillShape
+                )
+                .background(
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        if (isEditorial) {
+                            listOf(Color.Transparent, Color.Transparent)
+                        } else if (useDarkTheme) {
+                            listOf(
+                                Color.White.copy(alpha = 0.10f),
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.03f),
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.72f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.02f),
+                            )
+                        }
+                    ),
+                    shape = pillShape
                 )
                 .border(
-                    width = if (isEditorial) 1.dp else 0.85.dp,
-                    color = when {
-                        isEditorial && useDarkTheme -> Color(0xFFF5F2EB).copy(alpha = 0.24f)
-                        isEditorial -> Color(0xFF111111).copy(alpha = 0.20f)
-                        liquidGlassEnabled && useDarkTheme -> Color.White.copy(alpha = 0.16f)
-                        liquidGlassEnabled -> Color(0xFF1C222D).copy(alpha = 0.12f)
-                        else -> outlineColor.copy(alpha = 0.25f)
-                    },
-                    shape = RoundedCornerShape(miniPlayerCornerRadius.dp)
+                    width = if (isEditorial) 1.dp else 0.75.dp,
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        when {
+                            isEditorial && useDarkTheme -> listOf(
+                                Color(0xFFF5F2EB).copy(alpha = 0.24f),
+                                Color(0xFFF5F2EB).copy(alpha = 0.24f),
+                            )
+                            isEditorial -> listOf(
+                                Color(0xFF111111).copy(alpha = 0.20f),
+                                Color(0xFF111111).copy(alpha = 0.20f),
+                            )
+                            useDarkTheme -> listOf(
+                                Color.White.copy(alpha = 0.26f),
+                                Color.White.copy(alpha = 0.06f),
+                            )
+                            else -> listOf(
+                                Color.White.copy(alpha = 0.90f),
+                                Color.Black.copy(alpha = 0.10f),
+                            )
+                        }
+                    ),
+                    shape = pillShape
                 )
+                .drawWithContent {
+                    drawContent()
+                    // Subtle Convx bottom progress line (draw-phase only, zero recomposition)
+                    val progress = progressState.progress
+                    val lineH = 2.dp.toPx()
+                    val insetX = miniPlayerCornerRadius.dp.toPx().coerceAtMost(size.width * 0.18f)
+                    val trackW = (size.width - insetX * 2f).coerceAtLeast(0f)
+                    val y = size.height - lineH - 1.dp.toPx()
+                    drawLine(
+                        color = onSurfaceColor.copy(alpha = 0.12f),
+                        start = Offset(insetX, y),
+                        end = Offset(insetX + trackW, y),
+                        strokeWidth = lineH,
+                        cap = StrokeCap.Round,
+                    )
+                    if (progress > 0.002f) {
+                        drawLine(
+                            color = primaryColor.copy(alpha = 0.92f),
+                            start = Offset(insetX, y),
+                            end = Offset(insetX + trackW * progress, y),
+                            strokeWidth = lineH,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxSize().padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 9.dp),
             ) {
-                // Play button with progress - isolated composable
+                // Convx rounded-square artwork with Beatles tap action preserved
                 NewMiniPlayerPlayButton(
                     progressState = progressState,
                     playbackState = playbackState,
@@ -796,7 +858,7 @@ private fun NewMiniPlayer(
                     listenTogetherManager = listenTogetherManager
                 )
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
                 // Song info - isolated composable
                 NewMiniPlayerSongInfo(
@@ -806,7 +868,7 @@ private fun NewMiniPlayer(
                     modifier = Modifier.weight(1f)
                 )
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 
                 // Cast indicator
                 if (isCasting) {
@@ -814,28 +876,28 @@ private fun NewMiniPlayer(
                         painter = painterResource(R.drawable.cast_connected),
                         contentDescription = "Casting",
                         tint = primaryColor,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                 }
 
-                // Subscribe button - isolated composable
+                // Subscribe button - Beatles button preserved
                 if (showSubscribe) {
                     mediaMetadata?.artists?.firstOrNull()?.id?.let { artistId ->
                         SubscribeButton(artistId = artistId, metadata = mediaMetadata!!)
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                 }
 
-                // Favorite button - isolated composable
+                // Favorite button - Beatles button preserved
                 if (showFavorite) {
                     mediaMetadata?.let { FavoriteButton(songId = it.id) }
                     if (showPlayPause) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                     }
                 }
 
-                // Dedicated Play/Pause button
+                // Dedicated Play/Pause button - Beatles button preserved
                 if (showPlayPause) {
                     NewMiniPlayerPlayPauseButton(
                         playbackState = playbackState,
@@ -876,78 +938,39 @@ private fun NewMiniPlayerPlayButton(
     val isMuted by playerConnection.isMuted.collectAsState()
 
     
-    val trackColor = outlineColor.copy(alpha = 0.2f)
-    val strokeWidth = 3.dp
-
+    val artShape = RoundedCornerShape(10.dp)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(48.dp)
-            .drawWithContent {
-                drawContent()
-                // Draw progress arc - this reads progressState.progress during draw phase only
-                val progress = progressState.progress
-                val stroke = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round)
-                val startAngle = -90f
-                val sweepAngle = 360f * progress
-                val diameter = size.minDimension
-                val topLeft = Offset((size.width - diameter) / 2, (size.height - diameter) / 2)
-                
-                // Draw track
-                drawArc(
-                    color = trackColor,
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = Size(diameter, diameter),
-                    style = stroke
-                )
-                // Draw progress
-                drawArc(
-                    color = primaryColor,
-                    startAngle = startAngle,
-                    sweepAngle = sweepAngle,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = Size(diameter, diameter),
-                    style = stroke
-                )
+            .size(42.dp)
+            .clip(artShape)
+            .background(outlineColor.copy(alpha = 0.2f))
+            .border(0.6.dp, Color.White.copy(alpha = 0.16f), artShape)
+            .clickable {
+                if (isListenTogetherGuest) {
+                    playerConnection.toggleMute()
+                    return@clickable
+                }
+                if (isCasting) {
+                    if (castIsPlaying) castHandler?.pause() else castHandler?.play()
+                } else if (playbackState == Player.STATE_ENDED) {
+                    playerConnection.player.seekTo(0, 0)
+                    playerConnection.player.playWhenReady = true
+                } else {
+                    playerConnection.togglePlayPause()
+                }
             }
     ) {
-        // Thumbnail with play/pause overlay
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .border(1.dp, outlineColor.copy(alpha = 0.3f), CircleShape)
-                .clickable {
-                    if (isListenTogetherGuest) {
-                        playerConnection.toggleMute()
-                        return@clickable
-                    }
-                    if (isCasting) {
-                        if (castIsPlaying) castHandler?.pause() else castHandler?.play()
-                    } else if (playbackState == Player.STATE_ENDED) {
-                        playerConnection.player.seekTo(0, 0)
-                        playerConnection.player.playWhenReady = true
-                    } else {
-                        playerConnection.togglePlayPause()
-                    }
-                }
-        ) {
-            mediaMetadata?.let { metadata ->
-                val thumbnailUrl = remember(metadata.thumbnailUrl, metadata.id) {
-                    resolveArtworkUrl(metadata.thumbnailUrl?.resize(120, 120), metadata.id)
-                }
-                AsyncImage(
-                    model = thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().clip(CircleShape)
-                )
+        mediaMetadata?.let { metadata ->
+            val thumbnailUrl = remember(metadata.thumbnailUrl, metadata.id) {
+                resolveArtworkUrl(metadata.thumbnailUrl?.resize(160, 160), metadata.id)
             }
+            AsyncImage(
+                model = thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(artShape)
+            )
         }
     }
 }
@@ -972,8 +995,10 @@ private fun NewMiniPlayerSongInfo(
             Text(
                 text = metadata.title,
                 color = onSurfaceColor,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
+                letterSpacing = (-0.23).sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.basicMarquee(iterations = 1, initialDelayMillis = 3000, velocity = 30.dp),
@@ -986,8 +1011,10 @@ private fun NewMiniPlayerSongInfo(
                 if (metadata.artists.any { it.name.isNotBlank() }) {
                     Text(
                         text = metadata.artists.joinToString { it.name },
-                        color = onSurfaceColor.copy(alpha = 0.86f),
-                        fontSize = 12.sp,
+                        color = onSurfaceColor.copy(alpha = 0.72f),
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
+                        letterSpacing = 0.06.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1410,19 +1437,24 @@ private fun SubscribeButton(
     val isSubscribed = libraryArtist?.artist?.bookmarkedAt != null
     
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val primaryColor = if (isDark) Color.White else Color.Black
-    val onSurfaceColor = if (isDark) Color.White else Color.Black
-    val iconTint = com.nanzbeatles.nanas.ui.utils.editorialPillContentColor(
-        isSelected = isSubscribed,
-        defaultColor = if (isSubscribed) primaryColor else onSurfaceColor.copy(alpha = 0.8f),
-        isDark = isDark
-    )
+    val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
+    val convxAccent = if (isEditorial) {
+        if (isDark) Color(0xFFF5F2EB) else Color(0xFF111111)
+    } else {
+        Color(0xFFFA2D48)
+    }
+    val onSurfaceColor = if (isDark) Color.White else Color(0xFF1C1C1E)
+    val iconTint = if (isSubscribed) convxAccent else onSurfaceColor.copy(alpha = 0.84f)
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(40.dp)
-            .crystalLiquidGlassPill(isSelected = isSubscribed, shape = CircleShape)
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(
+                if (isSubscribed) convxAccent.copy(alpha = if (isDark) 0.16f else 0.12f)
+                else Color.Transparent
+            )
             .clickable {
                 database.transaction {
                     val artist = libraryArtist?.artist
@@ -1477,17 +1509,16 @@ private fun NewMiniPlayerPlayPauseButton(
         else -> R.drawable.play to "Play"
     }
 
-    val iconTint = com.nanzbeatles.nanas.ui.utils.editorialPillContentColor(
-        isSelected = effectiveIsPlaying,
-        defaultColor = onSurfaceColor,
-        isDark = isDark
-    )
+    val iconTint = if (isListenTogetherGuest && isMuted) primaryColor else onSurfaceColor
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(40.dp)
-            .crystalLiquidGlassPill(isSelected = effectiveIsPlaying, shape = CircleShape)
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(
+                if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+            )
             .clickable {
                 if (isListenTogetherGuest) {
                     playerConnection.toggleMute()
@@ -1521,19 +1552,19 @@ private fun FavoriteButton(songId: String) {
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val isEditorial = com.nanzbeatles.nanas.ui.theme.LocalAppVisualStyle.current == "EDITORIAL"
-    val errorColor = if (isEditorial) Color(0xFFE03E2D) else MaterialTheme.colorScheme.error
-    val onSurfaceColor = if (isDark) Color.White else Color.Black
-    val unlikedTint = com.nanzbeatles.nanas.ui.utils.editorialPillContentColor(
-        isSelected = false,
-        defaultColor = onSurfaceColor.copy(alpha = 0.8f),
-        isDark = isDark
-    )
+    val errorColor = if (isEditorial) Color(0xFFE03E2D) else Color(0xFFFA2D48)
+    val onSurfaceColor = if (isDark) Color.White else Color(0xFF1C1C1E)
+    val unlikedTint = onSurfaceColor.copy(alpha = 0.84f)
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(40.dp)
-            .crystalLiquidGlassPill(isSelected = isLiked, shape = CircleShape)
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(
+                if (isLiked) errorColor.copy(alpha = if (isDark) 0.16f else 0.12f)
+                else Color.Transparent
+            )
             .clickable { playerConnection.service.toggleLike() }
     ) {
         Icon(

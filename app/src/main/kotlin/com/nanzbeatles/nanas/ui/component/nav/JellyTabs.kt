@@ -79,7 +79,8 @@ internal fun Modifier.gradientMask(brush: Brush): Modifier =
         }
 
 private fun jellyTabLabelStyle(compactSize: Boolean, active: Boolean) = TextStyle(
-    fontSize = if (compactSize) 11.sp else 12.sp,
+    fontSize = 10.sp,
+    lineHeight = 12.sp,
     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
     textAlign = TextAlign.Center,
 )
