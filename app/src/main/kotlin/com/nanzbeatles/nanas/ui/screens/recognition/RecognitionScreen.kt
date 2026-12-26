@@ -50,10 +50,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.platform.LocalClipboardManager
+import com.nanzbeatles.nanas.recognition.TikTokMatchSource
+import com.nanzbeatles.nanas.recognition.TikTokMusicAnalyzer
+import com.nanzbeatles.nanas.utils.AppLocaleManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -124,13 +136,23 @@ fun RecognitionScreen(
                 == PackageManager.PERMISSION_GRANTED
         )
     }
-    var isHumMode by remember { mutableStateOf(false) }
+    // 0 = Mic/Listen, 1 = Hum, 2 = TikTok URL
+    var selectedMode by remember { mutableStateOf(0) }
+    val isHumMode = selectedMode == 1
+    val isTikTokMode = selectedMode == 2
+    var tikTokUrlInput by remember { mutableStateOf("") }
+    var tikTokStatus by remember { mutableStateOf<RecognitionStatus>(RecognitionStatus.Ready) }
+    var tikTokProgressText by remember { mutableStateOf("") }
+    var tikTokMatchSource by remember { mutableStateOf<TikTokMatchSource?>(null) }
+    var tikTokJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     
     // Observe recognition status from service for real-time updates (Listening -> Processing -> Result)
-    val recognitionStatus by if (isHumMode) {
-        HummingRecognitionService.recognitionStatus.collectAsState()
-    } else {
-        com.nanzbeatles.nanas.recognition.MusicRecognitionService.recognitionStatus.collectAsState()
+    val micStatus by com.nanzbeatles.nanas.recognition.MusicRecognitionService.recognitionStatus.collectAsState()
+    val humStatus by HummingRecognitionService.recognitionStatus.collectAsState()
+    val recognitionStatus = when (selectedMode) {
+        1 -> humStatus
+        2 -> tikTokStatus
+        else -> micStatus
     }
     
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -139,12 +161,62 @@ fun RecognitionScreen(
         hasPermission = isGranted
         if (isGranted) {
             coroutineScope.launch {
-                com.nanzbeatles.nanas.recognition.MusicRecognitionService.recognize(context)
+                if (selectedMode == 1) {
+                    HummingRecognitionService.recognize(context)
+                } else {
+                    com.nanzbeatles.nanas.recognition.MusicRecognitionService.recognize(context)
+                }
             }
+        }
+    }
+
+    fun startTikTokAnalysis() {
+        val raw = tikTokUrlInput.trim()
+        if (raw.isEmpty()) return
+        tikTokJob?.cancel()
+        tikTokMatchSource = null
+        tikTokStatus = RecognitionStatus.Processing
+        tikTokProgressText = AppLocaleManager.localized(
+            "Preparing TikTok link...",
+            "Menyiapkan link TikTok..."
+        )
+        tikTokJob = coroutineScope.launch {
+            val res = TikTokMusicAnalyzer.analyzeFromTikTokUrl(
+                context = context,
+                rawInput = raw,
+                onProgress = { msg ->
+                    coroutineScope.launch(Dispatchers.Main) {
+                        tikTokProgressText = msg
+                    }
+                },
+            )
+            res.fold(
+                onSuccess = { outcome ->
+                    tikTokMatchSource = outcome.source
+                    tikTokProgressText = ""
+                    tikTokStatus = RecognitionStatus.Success(outcome.result)
+                },
+                onFailure = { err ->
+                    tikTokProgressText = ""
+                    val msg = err.message ?: AppLocaleManager.localized(
+                        "Failed to analyze TikTok link.",
+                        "Gagal menganalisis link TikTok."
+                    )
+                    tikTokStatus = if (err is NoSuchElementException) {
+                        RecognitionStatus.NoMatch(msg)
+                    } else {
+                        RecognitionStatus.Error(msg)
+                    }
+                }
+            )
         }
     }
     
     fun startRecognition() {
+        if (isTikTokMode) {
+            startTikTokAnalysis()
+            return
+        }
         if (hasPermission) {
             coroutineScope.launch {
                 if (isHumMode) {
@@ -159,6 +231,11 @@ fun RecognitionScreen(
     }
     
     fun resetToReady() {
+        tikTokJob?.cancel()
+        tikTokJob = null
+        tikTokProgressText = ""
+        tikTokMatchSource = null
+        tikTokStatus = RecognitionStatus.Ready
         com.nanzbeatles.nanas.recognition.MusicRecognitionService.reset()
         HummingRecognitionService.reset()
     }
@@ -205,24 +282,6 @@ fun RecognitionScreen(
                     }
                 },
                 actions = {
-                    FilledTonalButton(
-                        onClick = {
-                            isHumMode = !isHumMode
-                            resetToReady()
-                        },
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(if (isHumMode) R.drawable.mic else R.drawable.music_note),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isHumMode) stringResource(R.string.switch_to_listen) else stringResource(R.string.switch_to_hum),
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
                     IconButton(onClick = { navController.navigate("recognition_history") }) {
                         Icon(
                             painter = painterResource(R.drawable.history),
@@ -239,63 +298,303 @@ fun RecognitionScreen(
                 .padding(paddingValues)
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
         ) {
-            AnimatedContent(
-                targetState = recognitionStatus,
-                transitionSpec = {
-                    (fadeIn() + scaleIn()).togetherWith(fadeOut() + scaleOut())
-                },
-                label = "recognition_content"
-            ) { status ->
-                when (status) {
-                    is RecognitionStatus.Ready -> {
-                        ReadyState(onStartRecognition = ::startRecognition, isHumMode = isHumMode)
-                    }
-                    is RecognitionStatus.Listening -> {
-                        ListeningState(
-                            onCancel = {
-                                com.nanzbeatles.nanas.recognition.MusicRecognitionService.reset()
-                                HummingRecognitionService.reset()
-                            },
-                            isHumMode = isHumMode
-                        )
-                    }
-                    is RecognitionStatus.Processing -> {
-                        ProcessingState()
-                    }
-                    is RecognitionStatus.Success -> {
-                        SuccessState(
-                            result = status.result,
-                            onPlayOnApp = { result ->
-                                // Search for the track on YouTube Music
-                                val searchQuery = "${result.title} ${result.artist}"
-                                navController.navigate("search/${java.net.URLEncoder.encode(searchQuery, "UTF-8")}")
-                            },
-                            onTryAgain = {
-                                startRecognition()
-                            },
-                            onClose = ::resetToReady,
-                            onSaveToHistory = ::saveToHistory
-                        )
-                    }
-                    is RecognitionStatus.NoMatch -> {
-                        NoMatchState(
-                            message = status.message,
-                            onTryAgain = {
-                                startRecognition()
+            // Compact 3-mode selector: Mic / Hum / TikTok URL
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RecognitionModeChip(
+                    label = AppLocaleManager.localized("Listen", "Dengar"),
+                    icon = Icons.Rounded.Mic,
+                    selected = selectedMode == 0,
+                    onClick = {
+                        if (selectedMode != 0) {
+                            selectedMode = 0
+                            resetToReady()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                RecognitionModeChip(
+                    label = AppLocaleManager.localized("Hum", "Senandung"),
+                    icon = Icons.Rounded.MusicNote,
+                    selected = selectedMode == 1,
+                    onClick = {
+                        if (selectedMode != 1) {
+                            selectedMode = 1
+                            resetToReady()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                RecognitionModeChip(
+                    label = AppLocaleManager.localized("TikTok URL", "URL TikTok"),
+                    icon = Icons.Rounded.Link,
+                    selected = selectedMode == 2,
+                    onClick = {
+                        if (selectedMode != 2) {
+                            selectedMode = 2
+                            resetToReady()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                AnimatedContent(
+                    targetState = recognitionStatus,
+                    transitionSpec = {
+                        (fadeIn() + scaleIn()).togetherWith(fadeOut() + scaleOut())
+                    },
+                    label = "recognition_content"
+                ) { status ->
+                    when (status) {
+                        is RecognitionStatus.Ready -> {
+                            if (isTikTokMode) {
+                                TikTokInputState(
+                                    urlText = tikTokUrlInput,
+                                    onUrlChange = { tikTokUrlInput = it },
+                                    onAnalyze = ::startTikTokAnalysis,
+                                )
+                            } else {
+                                ReadyState(onStartRecognition = ::startRecognition, isHumMode = isHumMode)
                             }
+                        }
+                        is RecognitionStatus.Listening -> {
+                            ListeningState(
+                                onCancel = {
+                                    com.nanzbeatles.nanas.recognition.MusicRecognitionService.reset()
+                                    HummingRecognitionService.reset()
+                                },
+                                isHumMode = isHumMode
+                            )
+                        }
+                        is RecognitionStatus.Processing -> {
+                            ProcessingState(
+                                statusText = if (isTikTokMode && tikTokProgressText.isNotBlank()) {
+                                    tikTokProgressText
+                                } else {
+                                    stringResource(R.string.processing)
+                                }
+                            )
+                        }
+                        is RecognitionStatus.Success -> {
+                            SuccessState(
+                                result = status.result,
+                                sourceBadge = if (isTikTokMode) {
+                                    when (tikTokMatchSource) {
+                                        TikTokMatchSource.SHAZAM_FINGERPRINT -> AppLocaleManager.localized(
+                                            "Matched via TikTok MP3 • Shazam",
+                                            "Cocok dari MP3 TikTok • Shazam"
+                                        )
+                                        TikTokMatchSource.TIKWM_METADATA -> AppLocaleManager.localized(
+                                            "From TikTok Audio Info",
+                                            "Dari Metadata Audio TikTok"
+                                        )
+                                        null -> null
+                                    }
+                                } else null,
+                                onPlayOnApp = { result ->
+                                    // Search for the track on YouTube Music
+                                    val searchQuery = "${result.title} ${result.artist}"
+                                    navController.navigate("search/${java.net.URLEncoder.encode(searchQuery, "UTF-8")}")
+                                },
+                                onTryAgain = {
+                                    if (isTikTokMode) resetToReady() else startRecognition()
+                                },
+                                onClose = ::resetToReady,
+                                onSaveToHistory = ::saveToHistory
+                            )
+                        }
+                        is RecognitionStatus.NoMatch -> {
+                            NoMatchState(
+                                message = status.message,
+                                onTryAgain = {
+                                    if (isTikTokMode) resetToReady() else startRecognition()
+                                }
+                            )
+                        }
+                        is RecognitionStatus.Error -> {
+                            ErrorState(
+                                message = status.message,
+                                onTryAgain = {
+                                    if (isTikTokMode) resetToReady() else startRecognition()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecognitionModeChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.height(40.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TikTokInputState(
+    urlText: String,
+    onUrlChange: (String) -> Unit,
+    onAnalyze: () -> Unit,
+) {
+    val clipboardManager = LocalClipboardManager.current
+    val hasValidUrl = TikTokMusicAnalyzer.isValidTikTokUrl(urlText)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(92.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Link,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(44.dp),
+            )
+        }
+
+        Text(
+            text = AppLocaleManager.localized("Analyze Song from TikTok", "Analisis Lagu dari TikTok"),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
+
+        Text(
+            text = AppLocaleManager.localized(
+                "Paste a TikTok video URL. Beatles fetches its MP3 via TikWM and identifies the matching song.",
+                "Tempel link video TikTok. Beatles mengambil MP3 lewat TikWM lalu mencari lagu yang cocok."
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+
+        OutlinedTextField(
+            value = urlText,
+            onValueChange = onUrlChange,
+            placeholder = {
+                Text(
+                    AppLocaleManager.localized(
+                        "https://vt.tiktok.com/...",
+                        "https://vt.tiktok.com/..."
+                    )
+                )
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            leadingIcon = {
+                Icon(imageVector = Icons.Rounded.Link, contentDescription = null)
+            },
+            trailingIcon = {
+                if (urlText.isNotBlank()) {
+                    androidx.compose.material3.IconButton(onClick = { onUrlChange("") }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = AppLocaleManager.localized("Clear", "Hapus"),
                         )
                     }
-                    is RecognitionStatus.Error -> {
-                        ErrorState(
-                            message = status.message,
-                            onTryAgain = {
-                                startRecognition()
-                            }
+                } else {
+                    androidx.compose.material3.IconButton(
+                        onClick = {
+                            clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let(onUrlChange)
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = AppLocaleManager.localized("Paste", "Tempel"),
                         )
                     }
                 }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = {
+                    clipboardManager.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let(onUrlChange)
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentPaste,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(AppLocaleManager.localized("Paste Link", "Tempel Link"))
+            }
+
+            Button(
+                onClick = onAnalyze,
+                enabled = hasValidUrl,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(AppLocaleManager.localized("Analyze", "Analisis"))
             }
         }
     }
@@ -433,7 +732,7 @@ private fun ListeningState(
 }
 
 @Composable
-private fun ProcessingState() {
+private fun ProcessingState(statusText: String = stringResource(R.string.processing)) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(24.dp)
@@ -480,9 +779,11 @@ private fun ProcessingState() {
         }
         
         Text(
-            text = stringResource(R.string.processing),
+            text = statusText,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp),
         )
     }
 }
@@ -490,6 +791,7 @@ private fun ProcessingState() {
 @Composable
 private fun SuccessState(
     result: RecognitionResult,
+    sourceBadge: String? = null,
     onPlayOnApp: (RecognitionResult) -> Unit,
     onTryAgain: () -> Unit,
     onClose: () -> Unit,
@@ -551,6 +853,20 @@ private fun SuccessState(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+
+        if (!sourceBadge.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Text(
+                    text = sourceBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
         }
         
         Spacer(modifier = Modifier.height(16.dp))

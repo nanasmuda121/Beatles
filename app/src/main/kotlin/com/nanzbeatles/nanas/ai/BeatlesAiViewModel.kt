@@ -7,10 +7,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nanzbeatles.nanas.db.MusicDatabase
 import com.nanzbeatles.nanas.db.entities.PlaylistEntity
+import com.nanzbeatles.nanas.db.entities.RecognitionHistory
 import com.nanzbeatles.nanas.eq.data.BuiltInEQPresets
 import com.nanzbeatles.nanas.eq.data.EQProfileRepository
 import com.nanzbeatles.nanas.eq.data.GraphicEQBands
+import com.nanzbeatles.nanas.recognition.TikTokMatchSource
+import com.nanzbeatles.nanas.recognition.TikTokMusicAnalyzer
 import com.nanzbeatles.nanas.utils.AppLocaleManager
+import java.net.URLEncoder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -157,6 +161,111 @@ class BeatlesAiViewModel @Inject constructor(
             isUser = true,
             text = trimmed,
         )
+
+        val tikTokUrl = TikTokMusicAnalyzer.extractTikTokUrl(trimmed)
+        if (tikTokUrl != null) {
+            viewModelScope.launch {
+                _isThinking.value = true
+                val outcome = TikTokMusicAnalyzer.analyzeFromTikTokUrl(context, tikTokUrl)
+                _isThinking.value = false
+                outcome.fold(
+                    onSuccess = { match ->
+                        val r = match.result
+                        viewModelScope.launch(Dispatchers.IO) {
+                            runCatching {
+                                database.query {
+                                    insert(
+                                        RecognitionHistory(
+                                            trackId = r.trackId,
+                                            title = r.title,
+                                            artist = r.artist,
+                                            album = r.album,
+                                            coverArtUrl = r.coverArtUrl,
+                                            coverArtHqUrl = r.coverArtHqUrl,
+                                            genre = r.genre,
+                                            releaseDate = r.releaseDate,
+                                            label = r.label,
+                                            shazamUrl = r.shazamUrl,
+                                            appleMusicUrl = r.appleMusicUrl,
+                                            spotifyUrl = r.spotifyUrl,
+                                            isrc = r.isrc,
+                                            youtubeVideoId = r.youtubeVideoId,
+                                            recognizedAt = LocalDateTime.now(),
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        val query = "${r.title} ${r.artist}".trim()
+                        val encoded = runCatching { URLEncoder.encode(query, "UTF-8") }.getOrDefault(query)
+                        val sourceLabel = when (match.source) {
+                            TikTokMatchSource.SHAZAM_FINGERPRINT -> AppLocaleManager.localized(
+                                "Matched from TikTok MP3 via audio fingerprint",
+                                "Cocok dari MP3 TikTok lewat analisis sidik jari audio"
+                            )
+                            TikTokMatchSource.TIKWM_METADATA -> AppLocaleManager.localized(
+                                "Detected from TikTok audio metadata",
+                                "Dideteksi dari metadata audio TikTok"
+                            )
+                        }
+                        val albumLine = r.album?.takeIf { it.isNotBlank() }?.let {
+                            "\n**${AppLocaleManager.localized("Album", "Album")}:** $it"
+                        }.orEmpty()
+                        val reply = if (AppLocaleManager.isIndonesianActive()) {
+                            "Ketemu! Ini lagu dari link TikTok tersebut:\n\n" +
+                                "**Judul:** ${r.title}\n" +
+                                "**Artis:** ${r.artist}$albumLine\n\n" +
+                                "_${sourceLabel}_"
+                        } else {
+                            "Found it! Here's the song from that TikTok link:\n\n" +
+                                "**Title:** ${r.title}\n" +
+                                "**Artist:** ${r.artist}$albumLine\n\n" +
+                                "_${sourceLabel}_"
+                        }
+                        appendBotMessage(
+                            text = reply,
+                            chips = listOf(
+                                BeatlesAiChip(
+                                    AppLocaleManager.localized("Find & Play", "Cari & Putar"),
+                                    BeatlesAiAction.Navigate("search/$encoded"),
+                                ),
+                                BeatlesAiChip(
+                                    AppLocaleManager.localized("Open Recognition", "Buka Analisis Lagu"),
+                                    BeatlesAiAction.Navigate("recognition"),
+                                ),
+                                BeatlesAiChip(
+                                    AppLocaleManager.localized("Open TikTok", "Buka TikTok"),
+                                    BeatlesAiAction.OpenExternalUrl(tikTokUrl),
+                                ),
+                            ),
+                            intentTag = "TIKTOK_ANALYZE",
+                        )
+                    },
+                    onFailure = { err ->
+                        val reason = err.message ?: AppLocaleManager.localized(
+                            "Unable to identify the song.",
+                            "Lagu belum berhasil dikenali."
+                        )
+                        val reply = if (AppLocaleManager.isIndonesianActive()) {
+                            "Maaf, aku gagal menganalisis link TikTok itu.\n\n**Alasan:** $reason\n\nPastikan video bersifat publik dan punya audio musik yang jelas."
+                        } else {
+                            "Sorry, I couldn't analyze that TikTok link.\n\n**Reason:** $reason\n\nMake sure the video is public and contains clear music audio."
+                        }
+                        appendBotMessage(
+                            text = reply,
+                            chips = listOf(
+                                BeatlesAiChip(
+                                    AppLocaleManager.localized("Open Recognition", "Buka Analisis Lagu"),
+                                    BeatlesAiAction.Navigate("recognition"),
+                                ),
+                            ),
+                            intentTag = "TIKTOK_ANALYZE_ERROR",
+                        )
+                    },
+                )
+            }
+            return
+        }
 
         val liveState = BeatlesAiLiveState(
             bassBoostPercent = eqProfileRepository.bassBoostPercent.value,
