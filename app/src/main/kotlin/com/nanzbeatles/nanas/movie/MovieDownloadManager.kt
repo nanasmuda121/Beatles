@@ -110,8 +110,8 @@ object MovieDownloadManager {
             setAllowedOverMetered(true)
             setAllowedOverRoaming(true)
             setDestinationInExternalFilesDir(appCtx, Environment.DIRECTORY_MOVIES, "$SUBFOLDER/${videoFile.name}")
-            addRequestHeader("Referer", "https://themoviebox.xyz/")
-            addRequestHeader("Origin", "https://themoviebox.xyz")
+            addRequestHeader("Referer", "https://movieboxwatch.com/")
+            addRequestHeader("Origin", "https://movieboxwatch.com")
             addRequestHeader("User-Agent", MovieRepository.DESKTOP_USER_AGENT)
         }
 
@@ -297,8 +297,8 @@ object MovieDownloadManager {
                 .url(url)
                 .get()
                 .header("User-Agent", MovieRepository.DESKTOP_USER_AGENT)
-                .header("Referer", "https://themoviebox.xyz/")
-                .header("Origin", "https://themoviebox.xyz")
+                .header("Referer", "https://movieboxwatch.com/")
+                .header("Origin", "https://movieboxwatch.com")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching false

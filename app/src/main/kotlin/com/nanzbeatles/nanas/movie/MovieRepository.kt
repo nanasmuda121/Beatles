@@ -14,6 +14,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
+import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -37,7 +38,8 @@ class MovieRepository @Inject constructor() {
 
     companion object {
         private const val BASE_URL = "https://h5-api.aoneroom.com/wefeed-h5api-bff"
-        private const val ORIGIN_URL = "https://themoviebox.xyz"
+        private const val FALLBACK_BASE_URL = "https://movieboxwatch.com/wefeed-h5api-bff"
+        private const val ORIGIN_URL = "https://movieboxwatch.com"
         private const val DEFAULT_LANG = "id"
         private const val CACHE_TTL_MS = 10 * 60 * 1000L
         private const val DISK_HOME_CACHE_FILE = "movie_home_compact_v1.json"
@@ -562,6 +564,9 @@ class MovieRepository @Inject constructor() {
         val hasResource: Boolean,
     )
 
+    private fun isDecoyUpdateStream(url: String): Boolean =
+        url.contains("macdn.aoneroom.com/other/", ignoreCase = true)
+
     private fun fetchPlayInternal(
         subjectId: String,
         se: Int,
@@ -569,55 +574,89 @@ class MovieRepository @Inject constructor() {
         cleanDetailPath: String,
         lang: String,
     ): InternalPlayResult {
-        val playUrl = "$BASE_URL/subject/play" +
-            "?subjectId=${URLEncoder.encode(subjectId, "UTF-8")}" +
-            "&se=$se&ep=$ep" +
-            "&detailPath=${URLEncoder.encode(cleanDetailPath, "UTF-8")}" +
-            "&streamSignType=1"
-
+        val nbsp = 0xA0.toChar()
         val headers = mapOf(
             "X-Request-Lang" to lang,
             "Origin" to ORIGIN_URL,
             "Referer" to "$ORIGIN_URL/$lang/spa/videoPlayPage/movies/$cleanDetailPath",
+            "X-Client-Info" to """{"timezone":"Asia/Jakarta"}""",
+            "X-Source" to "",
         )
-        val json = runCatching { getJson(playUrl, headers) }.getOrDefault(JSONObject())
-        val dataObj = json.optJSONObject("data") ?: JSONObject()
-        val rawStreams = dataObj.optJSONArray("streams") ?: JSONArray()
-        val rawDash = dataObj.optJSONArray("dash") ?: JSONArray()
-        val rawHls = dataObj.optJSONArray("hls") ?: JSONArray()
-        val hasResource = dataObj.optBoolean("hasResource", false)
+        // MovieBox BFF enforces trailing NBSP (0xA0) on these headers; otherwise it returns an 825KB "update app" decoy MP4.
+        val unsafeHeaders = mapOf(
+            "x-fetc-url" to "h5sec$nbsp",
+            "x-fetch-thief" to "everyday$nbsp",
+        )
 
-        val streams = mutableListOf<MovieStream>()
-        for (i in 0 until rawStreams.length()) {
-            val s = rawStreams.optJSONObject(i) ?: continue
-            val url = s.optString("url", "")
-            if (url.isBlank()) continue
-            val resNum = s.optString("resolutions", "0").toIntOrNull()
-                ?: s.optInt("resolutions", 0)
-            val sizeBytes = s.optLong("size", 0L)
-            val durSec = s.optInt("duration", 0)
-            val quality = if (resNum > 0) "${resNum}p" else s.optString("format", "MP4")
-            streams.add(
-                MovieStream(
-                    format = s.optString("format", "MP4"),
-                    id = s.optString("id", ""),
-                    quality = quality,
-                    resolution = resNum,
-                    url = url,
-                    size = sizeBytes,
-                    sizeFormatted = formatBytes(sizeBytes),
-                    durationSec = durSec,
-                    durationFormatted = formatDuration(durSec),
-                    codec = s.optString("codecName", "h264"),
-                    vipLocked = s.optBoolean("vipLocked", false),
-                    isHls = url.contains(".m3u8", ignoreCase = true),
+        val encodedSubjectId = URLEncoder.encode(subjectId, "UTF-8")
+        val encodedDetailPath = URLEncoder.encode(cleanDetailPath, "UTF-8")
+        val attempts = listOf(
+            BASE_URL to 1,
+            FALLBACK_BASE_URL to 1,
+            FALLBACK_BASE_URL to 0,
+        )
+
+        var lastHasResource = false
+        var lastDash = ""
+        var lastHls = ""
+        for ((base, signType) in attempts) {
+            val playUrl = "$base/subject/play" +
+                "?subjectId=$encodedSubjectId" +
+                "&se=$se&ep=$ep" +
+                "&detailPath=$encodedDetailPath" +
+                "&streamSignType=$signType"
+
+            val json = runCatching { getJson(playUrl, headers, unsafeHeaders) }.getOrDefault(JSONObject())
+            val dataObj = json.optJSONObject("data") ?: JSONObject()
+            val rawStreams = dataObj.optJSONArray("streams") ?: JSONArray()
+            val rawDash = dataObj.optJSONArray("dash") ?: JSONArray()
+            val rawHls = dataObj.optJSONArray("hls") ?: JSONArray()
+            val hasResource = dataObj.optBoolean("hasResource", false)
+            if (hasResource) lastHasResource = true
+
+            val parsedStreams = mutableListOf<MovieStream>()
+            for (i in 0 until rawStreams.length()) {
+                val s = rawStreams.optJSONObject(i) ?: continue
+                val url = s.optString("url", "")
+                if (url.isBlank() || isDecoyUpdateStream(url)) continue
+                val resNum = s.optString("resolutions", "0").toIntOrNull()
+                    ?: s.optInt("resolutions", 0)
+                val sizeBytes = s.optLong("size", 0L)
+                val durSec = s.optInt("duration", 0)
+                val quality = if (resNum > 0) "${resNum}p" else s.optString("format", "MP4")
+                parsedStreams.add(
+                    MovieStream(
+                        format = s.optString("format", "MP4"),
+                        id = s.optString("id", ""),
+                        quality = quality,
+                        resolution = resNum,
+                        url = url,
+                        size = sizeBytes,
+                        sizeFormatted = formatBytes(sizeBytes),
+                        durationSec = durSec,
+                        durationFormatted = formatDuration(durSec),
+                        codec = s.optString("codecName", "h264"),
+                        vipLocked = s.optBoolean("vipLocked", false),
+                        isHls = url.contains(".m3u8", ignoreCase = true),
+                    )
                 )
-            )
+            }
+
+            val dashUrl = if (rawDash.length() > 0) {
+                rawDash.optJSONObject(0)?.optString("url").orEmpty().takeUnless { isDecoyUpdateStream(it) }.orEmpty()
+            } else ""
+            val hlsUrl = if (rawHls.length() > 0) {
+                rawHls.optJSONObject(0)?.optString("url").orEmpty().takeUnless { isDecoyUpdateStream(it) }.orEmpty()
+            } else ""
+            if (dashUrl.isNotBlank()) lastDash = dashUrl
+            if (hlsUrl.isNotBlank()) lastHls = hlsUrl
+
+            if (parsedStreams.isNotEmpty() || hlsUrl.isNotBlank() || dashUrl.isNotBlank()) {
+                return InternalPlayResult(parsedStreams, dashUrl, hlsUrl, hasResource)
+            }
         }
 
-        val dashUrl = if (rawDash.length() > 0) rawDash.optJSONObject(0)?.optString("url").orEmpty() else ""
-        val hlsUrl = if (rawHls.length() > 0) rawHls.optJSONObject(0)?.optString("url").orEmpty() else ""
-        return InternalPlayResult(streams, dashUrl, hlsUrl, hasResource)
+        return InternalPlayResult(emptyList(), lastDash, lastHls, lastHasResource)
     }
 
     private fun fetchCaptionsInternal(
@@ -702,15 +741,24 @@ class MovieRepository @Inject constructor() {
         return cachedToken.orEmpty()
     }
 
-    private fun getJson(urlStr: String, headers: Map<String, String>): JSONObject {
-        val builder = Request.Builder()
+    private fun getJson(
+        urlStr: String,
+        headers: Map<String, String>,
+        unsafeHeaders: Map<String, String> = emptyMap(),
+    ): JSONObject {
+        val headerBuilder = Headers.Builder()
+            .add("User-Agent", DESKTOP_USER_AGENT)
+            .add("Accept", "application/json")
+        headers.forEach { (k, v) -> headerBuilder.set(k, v) }
+        unsafeHeaders.forEach { (k, v) -> headerBuilder.addUnsafeNonAscii(k, v) }
+
+        val req = Request.Builder()
             .url(urlStr)
             .get()
-            .header("User-Agent", DESKTOP_USER_AGENT)
-            .header("Accept", "application/json")
-        headers.forEach { (k, v) -> builder.header(k, v) }
+            .headers(headerBuilder.build())
+            .build()
 
-        client.newCall(builder.build()).execute().use { resp ->
+        client.newCall(req).execute().use { resp ->
             val rawBody = resp.body.string()
             if (!resp.isSuccessful) {
                 throw IOException("HTTP ${resp.code}: ${rawBody.take(180)}")
