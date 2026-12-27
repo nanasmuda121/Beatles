@@ -14,22 +14,32 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
-import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
 import java.net.URLEncoder
 import java.text.DecimalFormat
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import kotlin.math.log10
 import kotlin.math.pow
 
@@ -574,16 +584,16 @@ class MovieRepository @Inject constructor() {
         cleanDetailPath: String,
         lang: String,
     ): InternalPlayResult {
-        val nbsp = 0xA0.toChar()
-        val headers = mapOf(
+        // Sent over raw TLS HTTP/1.1 because OkHttp 5.3.2 calls Kotlin String.trim(),
+        // which treats U+00A0 (NBSP) as whitespace and strips it before sending on the wire.
+        // Without the trailing 0xA0 byte on x-fetch-thief, MovieBox BFF returns an 825KB "update app" decoy MP4.
+        val nbsp = String(byteArrayOf(0xA0.toByte()), Charsets.ISO_8859_1)
+        val rawHeaders = listOf(
             "X-Request-Lang" to lang,
             "Origin" to ORIGIN_URL,
             "Referer" to "$ORIGIN_URL/$lang/spa/videoPlayPage/movies/$cleanDetailPath",
             "X-Client-Info" to """{"timezone":"Asia/Jakarta"}""",
             "X-Source" to "",
-        )
-        // MovieBox BFF enforces trailing NBSP (0xA0) on these headers; otherwise it returns an 825KB "update app" decoy MP4.
-        val unsafeHeaders = mapOf(
             "x-fetc-url" to "h5sec$nbsp",
             "x-fetch-thief" to "everyday$nbsp",
         )
@@ -592,6 +602,7 @@ class MovieRepository @Inject constructor() {
         val encodedDetailPath = URLEncoder.encode(cleanDetailPath, "UTF-8")
         val attempts = listOf(
             BASE_URL to 1,
+            BASE_URL to 0,
             FALLBACK_BASE_URL to 1,
             FALLBACK_BASE_URL to 0,
         )
@@ -606,7 +617,7 @@ class MovieRepository @Inject constructor() {
                 "&detailPath=$encodedDetailPath" +
                 "&streamSignType=$signType"
 
-            val json = runCatching { getJson(playUrl, headers, unsafeHeaders) }.getOrDefault(JSONObject())
+            val json = runCatching { getJsonRawHttp1(playUrl, rawHeaders) }.getOrDefault(JSONObject())
             val dataObj = json.optJSONObject("data") ?: JSONObject()
             val rawStreams = dataObj.optJSONArray("streams") ?: JSONArray()
             val rawDash = dataObj.optJSONArray("dash") ?: JSONArray()
@@ -741,30 +752,178 @@ class MovieRepository @Inject constructor() {
         return cachedToken.orEmpty()
     }
 
-    private fun getJson(
-        urlStr: String,
-        headers: Map<String, String>,
-        unsafeHeaders: Map<String, String> = emptyMap(),
-    ): JSONObject {
-        val headerBuilder = Headers.Builder()
-            .add("User-Agent", DESKTOP_USER_AGENT)
-            .add("Accept", "application/json")
-        headers.forEach { (k, v) -> headerBuilder.set(k, v) }
-        unsafeHeaders.forEach { (k, v) -> headerBuilder.addUnsafeNonAscii(k, v) }
-
-        val req = Request.Builder()
+    private fun getJson(urlStr: String, headers: Map<String, String>): JSONObject {
+        val builder = Request.Builder()
             .url(urlStr)
             .get()
-            .headers(headerBuilder.build())
-            .build()
+            .header("User-Agent", DESKTOP_USER_AGENT)
+            .header("Accept", "application/json")
+        headers.forEach { (k, v) -> builder.header(k, v) }
 
-        client.newCall(req).execute().use { resp ->
+        client.newCall(builder.build()).execute().use { resp ->
             val rawBody = resp.body.string()
             if (!resp.isSuccessful) {
                 throw IOException("HTTP ${resp.code}: ${rawBody.take(180)}")
             }
             return JSONObject(rawBody)
         }
+    }
+
+    private fun getJsonRawHttp1(
+        urlStr: String,
+        rawHeaders: List<Pair<String, String>>,
+        redirectsLeft: Int = 3,
+    ): JSONObject {
+        val url = URL(urlStr)
+        if (!url.protocol.equals("https", ignoreCase = true)) {
+            throw IOException("Unsupported scheme: ${url.protocol}")
+        }
+        val host = url.host
+        val port = if (url.port > 0) url.port else 443
+        val pathAndQuery = url.file.ifEmpty { "/" }
+        val hostHeader = if (port == 443) host else "$host:$port"
+
+        fun stripCrLf(s: String): String = s.replace("\r", "").replace("\n", "")
+
+        val requestBytes = StringBuilder().apply {
+            append("GET ").append(pathAndQuery).append(" HTTP/1.1\r\n")
+            append("Host: ").append(stripCrLf(hostHeader)).append("\r\n")
+            append("User-Agent: ").append(DESKTOP_USER_AGENT).append("\r\n")
+            append("Accept: application/json\r\n")
+            append("Accept-Encoding: identity\r\n")
+            append("Connection: close\r\n")
+            rawHeaders.forEach { (k, v) ->
+                append(stripCrLf(k)).append(": ").append(stripCrLf(v)).append("\r\n")
+            }
+            append("\r\n")
+        }.toString().toByteArray(Charsets.ISO_8859_1)
+
+        val tcpSocket = Socket()
+        try {
+            tcpSocket.connect(InetSocketAddress(host, port), 10_000)
+            tcpSocket.soTimeout = 15_000
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            val sslSocket = factory.createSocket(tcpSocket, host, port, true) as SSLSocket
+            sslSocket.use { sock ->
+                sock.soTimeout = 15_000
+                if (!host.contains(':')) {
+                    val params = sock.sslParameters
+                    params.serverNames = listOf(SNIHostName(host))
+                    params.endpointIdentificationAlgorithm = "HTTPS"
+                    sock.sslParameters = params
+                }
+                sock.startHandshake()
+
+                val out = sock.outputStream
+                out.write(requestBytes)
+                out.flush()
+
+                val input = BufferedInputStream(sock.inputStream, 8192)
+                val statusLine = readAsciiLine(input) ?: throw IOException("Empty HTTP response")
+                val statusCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull()
+                    ?: throw IOException("Invalid HTTP status: $statusLine")
+
+                val respHeaders = mutableMapOf<String, String>()
+                while (true) {
+                    val line = readAsciiLine(input) ?: break
+                    if (line.isEmpty()) break
+                    val idx = line.indexOf(':')
+                    if (idx > 0) {
+                        respHeaders[line.substring(0, idx).trim().lowercase(Locale.ROOT)] =
+                            line.substring(idx + 1).trim()
+                    }
+                }
+
+                if (statusCode in listOf(301, 302, 303, 307, 308)) {
+                    val location = respHeaders["location"]
+                    if (!location.isNullOrBlank() && redirectsLeft > 0) {
+                        val nextUrl = URL(url, location).toString()
+                        return getJsonRawHttp1(nextUrl, rawHeaders, redirectsLeft - 1)
+                    }
+                }
+
+                val transferEncoding = respHeaders["transfer-encoding"].orEmpty()
+                val contentLength = respHeaders["content-length"]?.toIntOrNull()
+                val contentEncoding = respHeaders["content-encoding"].orEmpty()
+
+                val bodyBytes = when {
+                    transferEncoding.contains("chunked", ignoreCase = true) -> readChunkedBody(input)
+                    contentLength != null && contentLength >= 0 -> readFixedBody(input, contentLength)
+                    else -> readAllBytes(input)
+                }
+                val decodedBytes = if (contentEncoding.equals("gzip", ignoreCase = true) && bodyBytes.isNotEmpty()) {
+                    GZIPInputStream(ByteArrayInputStream(bodyBytes)).use { readAllBytes(it) }
+                } else {
+                    bodyBytes
+                }
+                val rawBody = String(decodedBytes, Charsets.UTF_8)
+                if (statusCode !in 200..299) {
+                    throw IOException("HTTP $statusCode: ${rawBody.take(180)}")
+                }
+                return JSONObject(rawBody)
+            }
+        } finally {
+            runCatching { tcpSocket.close() }
+        }
+    }
+
+    private fun readAsciiLine(input: InputStream): String? {
+        val buf = ByteArrayOutputStream()
+        var sawAny = false
+        while (true) {
+            val b = input.read()
+            if (b == -1) {
+                return if (sawAny) String(buf.toByteArray(), Charsets.ISO_8859_1) else null
+            }
+            sawAny = true
+            if (b == '\n'.code) break
+            if (b != '\r'.code) buf.write(b)
+        }
+        return String(buf.toByteArray(), Charsets.ISO_8859_1)
+    }
+
+    private fun readFixedBody(input: InputStream, contentLength: Int): ByteArray {
+        val out = ByteArrayOutputStream(contentLength.coerceAtLeast(0))
+        var remaining = contentLength
+        val buffer = ByteArray(minOf(remaining.coerceAtLeast(1), 8192))
+        while (remaining > 0) {
+            val read = input.read(buffer, 0, minOf(remaining, buffer.size))
+            if (read == -1) break
+            out.write(buffer, 0, read)
+            remaining -= read
+        }
+        return out.toByteArray()
+    }
+
+    private fun readChunkedBody(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val sizeLine = readAsciiLine(input)?.substringBefore(';')?.trim() ?: break
+            if (sizeLine.isEmpty()) continue
+            val chunkSize = sizeLine.toIntOrNull(16) ?: throw IOException("Invalid chunk size: $sizeLine")
+            if (chunkSize == 0) break
+            var remaining = chunkSize
+            val buffer = ByteArray(minOf(remaining, 8192))
+            while (remaining > 0) {
+                val read = input.read(buffer, 0, minOf(remaining, buffer.size))
+                if (read == -1) throw IOException("Unexpected EOF in chunked body")
+                out.write(buffer, 0, read)
+                remaining -= read
+            }
+            readAsciiLine(input)
+        }
+        return out.toByteArray()
+    }
+
+    private fun readAllBytes(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     private fun postJson(urlStr: String, jsonBody: String, headers: Map<String, String>): JSONObject {
