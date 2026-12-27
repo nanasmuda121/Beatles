@@ -12,20 +12,30 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,8 +89,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import com.nanzbeatles.nanas.ui.theme.LocalExtendedThemeColors
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -447,12 +470,48 @@ private fun RecognitionModeChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val extColors = LocalExtendedThemeColors.current
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) extColors.glassAccent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "recogChipBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) extColors.onGlassAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "recogChipFg",
+    )
+    val chipScale by animateFloatAsState(
+        targetValue = if (selected) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "recogChipScale",
+    )
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.height(40.dp),
+        color = bgColor,
+        contentColor = contentColor,
+        modifier = modifier
+            .height(42.dp)
+            .graphicsLayer {
+                scaleX = chipScale
+                scaleY = chipScale
+            }
+            .then(
+                if (selected) {
+                    Modifier.border(
+                        width = 0.85.dp,
+                        color = Color.White.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(50),
+                    )
+                } else {
+                    Modifier.border(
+                        width = 0.75.dp,
+                        color = extColors.glassBorder.copy(alpha = 0.30f),
+                        shape = RoundedCornerShape(50),
+                    )
+                }
+            ),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp),
@@ -483,6 +542,21 @@ private fun TikTokInputState(
 ) {
     val clipboardManager = LocalClipboardManager.current
     val hasValidUrl = TikTokMusicAnalyzer.isValidTikTokUrl(urlText)
+    val accent = LocalExtendedThemeColors.current.glassAccent
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val infinite = rememberInfiniteTransition(label = "tiktokAura")
+    val auraPulse by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
+        label = "tiktokAuraPulse",
+    )
+    val iconFloat by infinite.animateFloat(
+        initialValue = -3f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "tiktokIconFloat",
+    )
 
     Column(
         modifier = Modifier
@@ -492,18 +566,55 @@ private fun TikTokInputState(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Box(
-            modifier = Modifier
-                .size(92.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+            modifier = Modifier.size(144.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Link,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(44.dp),
-            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = center
+                val baseR = size.minDimension * 0.30f
+                val maxR = size.minDimension * 0.49f
+                for (i in 0 until 2) {
+                    val p = (auraPulse + i * 0.5f) % 1f
+                    val r = baseR + (maxR - baseR) * p
+                    val alpha = (1f - p) * (if (hasValidUrl) 0.42f else 0.24f)
+                    drawCircle(
+                        color = (if (i == 0) accent else tertiary).copy(alpha = alpha),
+                        radius = r,
+                        center = c,
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .graphicsLayer { translationY = iconFloat.dp.toPx() }
+                    .shadow(
+                        elevation = if (hasValidUrl) 18.dp else 10.dp,
+                        shape = CircleShape,
+                        ambientColor = accent.copy(alpha = 0.5f),
+                        spotColor = accent.copy(alpha = 0.5f),
+                    )
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                lerp(accent, Color.White, 0.18f),
+                                accent,
+                                lerp(accent, tertiary, 0.45f),
+                            )
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.42f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Link,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(42.dp),
+                )
+            }
         }
 
         Text(
@@ -605,56 +716,143 @@ private fun ReadyState(
     onStartRecognition: () -> Unit,
     isHumMode: Boolean = false
 ) {
+    val accent = LocalExtendedThemeColors.current.glassAccent
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "readyPressScale",
+    )
+    val infinite = rememberInfiniteTransition(label = "readyOrb")
+    val wavePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing)),
+        label = "readyWavePhase",
+    )
+    val breathe by infinite.animateFloat(
+        initialValue = 0.97f,
+        targetValue = 1.035f,
+        animationSpec = infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "readyBreathe",
+    )
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(200.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .clickable { onStartRecognition() },
-            contentAlignment = Alignment.Center
+                .size(276.dp)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onStartRecognition,
+                ),
+            contentAlignment = Alignment.Center,
         ) {
+            // Two staggered breathing halo rings
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = center
+                val innerR = size.minDimension * 0.28f
+                val outerR = size.minDimension * 0.49f
+                for (i in 0 until 2) {
+                    val p = (wavePhase + i * 0.5f) % 1f
+                    val radius = innerR + (outerR - innerR) * p
+                    val alpha = (1f - p) * (1f - p) * 0.46f
+                    drawCircle(
+                        color = (if (i == 0) accent else tertiary).copy(alpha = alpha),
+                        radius = radius,
+                        center = c,
+                        style = Stroke(width = (2.2f * (1f - p * 0.45f)).dp.toPx()),
+                    )
+                }
+                // Soft ambient radial glow behind orb
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(
+                            accent.copy(alpha = 0.28f),
+                            accent.copy(alpha = 0.08f),
+                            Color.Transparent,
+                        ),
+                        center = c,
+                        radius = size.minDimension * 0.46f,
+                    ),
+                    radius = size.minDimension * 0.46f,
+                    center = c,
+                )
+            }
+
+            // Glassy 3D center orb
             Box(
                 modifier = Modifier
-                    .size(160.dp)
+                    .size(162.dp)
+                    .graphicsLayer {
+                        val s = breathe * pressScale
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .shadow(
+                        elevation = 24.dp,
+                        shape = CircleShape,
+                        ambientColor = accent.copy(alpha = 0.55f),
+                        spotColor = accent.copy(alpha = 0.55f),
+                    )
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                lerp(accent, Color.White, 0.32f),
+                                accent,
+                                lerp(accent, tertiary, 0.40f),
+                            ),
+                            center = Offset(120f, 95f),
+                            radius = 360f,
+                        )
+                    )
+                    .border(
+                        width = 1.4.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.65f),
+                                Color.White.copy(alpha = 0.14f),
+                            )
+                        ),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(if (isHumMode) R.drawable.music_note else R.drawable.mic),
                     contentDescription = null,
                     modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onPrimary
+                    tint = Color.White,
                 )
             }
         }
-        
+
         Text(
             text = stringResource(if (isHumMode) R.string.tap_to_hum else R.string.tap_to_recognize),
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
         )
-        if (isHumMode) {
-            Text(
-                text = stringResource(R.string.hum_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 32.dp)
-            )
-        }
+        Text(
+            text = if (isHumMode) {
+                stringResource(R.string.hum_description)
+            } else {
+                AppLocaleManager.localized(
+                    "Tap the orb to start listening around you",
+                    "Ketuk lingkaran untuk mulai mengenali lagu di sekitar"
+                )
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 32.dp),
+        )
     }
 }
 
@@ -663,69 +861,158 @@ private fun ListeningState(
     onCancel: () -> Unit,
     isHumMode: Boolean = false
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "scale"
+    val accent = LocalExtendedThemeColors.current.glassAccent
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val infinite = rememberInfiniteTransition(label = "listenSonar")
+    val wavePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing)),
+        label = "listenWavePhase",
     )
-    
+    val eqPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1700, easing = LinearEasing)),
+        label = "listenEqPhase",
+    )
+    val corePulse by infinite.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(tween(680, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "listenCorePulse",
+    )
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        // Container large enough for scaled animation (200dp * 1.2 = 240dp)
         Box(
-            modifier = Modifier.size(260.dp),
-            contentAlignment = Alignment.Center
+            modifier = Modifier.size(300.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            // Outer pulsing ring
+            // 3 staggered sonar radar ripples + 24-bar circular audio spectrum ring
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = center
+                val orbR = 76.dp.toPx()
+                val maxRippleR = size.minDimension * 0.49f
+
+                // Sonar ripples
+                for (i in 0 until 3) {
+                    val p = (wavePhase + i / 3f) % 1f
+                    val r = orbR + (maxRippleR - orbR) * p
+                    val alpha = (1f - p) * (1f - p) * 0.62f
+                    drawCircle(
+                        color = lerp(accent, tertiary, p * 0.6f).copy(alpha = alpha),
+                        radius = r,
+                        center = c,
+                        style = Stroke(width = (3.5f * (1f - p * 0.55f)).dp.toPx()),
+                    )
+                }
+
+                // Ambient glow
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(
+                            accent.copy(alpha = 0.36f),
+                            tertiary.copy(alpha = 0.14f),
+                            Color.Transparent,
+                        ),
+                        center = c,
+                        radius = maxRippleR * 0.85f,
+                    ),
+                    radius = maxRippleR * 0.85f,
+                    center = c,
+                )
+
+                // Circular 24-bar live spectrum equalizer ring
+                val bars = 24
+                val baseBarR = orbR + 12.dp.toPx()
+                val strokePx = 3.2.dp.toPx()
+                for (b in 0 until bars) {
+                    val angle = (b.toFloat() / bars.toFloat()) * (2f * PI.toFloat())
+                    val harmonic =
+                        (sin(eqPhase * 2f + b * 0.85f) * 0.5f + 0.5f) * 0.65f +
+                            (cos(eqPhase * 3f - b * 1.3f) * 0.5f + 0.5f) * 0.35f
+                    val barLen = (6f + harmonic * 20f).dp.toPx()
+                    val sx = c.x + cos(angle) * baseBarR
+                    val sy = c.y + sin(angle) * baseBarR
+                    val ex = c.x + cos(angle) * (baseBarR + barLen)
+                    val ey = c.y + sin(angle) * (baseBarR + barLen)
+                    drawLine(
+                        color = lerp(accent, Color.White, 0.30f).copy(alpha = 0.45f + harmonic * 0.5f),
+                        start = Offset(sx, sy),
+                        end = Offset(ex, ey),
+                        strokeWidth = strokePx,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+
+            // Pulsing main orb (tap to cancel)
             Box(
                 modifier = Modifier
-                    .size(200.dp)
-                    .scale(scale)
+                    .size(148.dp)
+                    .graphicsLayer {
+                        scaleX = corePulse
+                        scaleY = corePulse
+                    }
+                    .shadow(
+                        elevation = 26.dp,
+                        shape = CircleShape,
+                        ambientColor = accent.copy(alpha = 0.65f),
+                        spotColor = accent.copy(alpha = 0.65f),
+                    )
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
-            )
-            
-            // Inner pulsing ring
-            Box(
-                modifier = Modifier
-                    .size(180.dp)
-                    .scale(scale * 0.9f)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
-            )
-            
-            // Main button
-            Box(
-                modifier = Modifier
-                    .size(160.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                lerp(accent, Color.White, 0.35f),
+                                accent,
+                                lerp(accent, tertiary, 0.48f),
+                            ),
+                            center = Offset(110f, 88f),
+                            radius = 330f,
+                        )
+                    )
+                    .border(
+                        width = 1.6.dp,
+                        color = Color.White.copy(alpha = 0.65f),
+                        shape = CircleShape,
+                    )
                     .clickable { onCancel() },
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(if (isHumMode) R.drawable.music_note else R.drawable.mic),
                     contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onPrimary
+                    modifier = Modifier.size(60.dp),
+                    tint = Color.White,
                 )
             }
         }
-        
-        Text(
-            text = stringResource(if (isHumMode) R.string.humming else R.string.listening),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
-        
-        OutlinedButton(onClick = onCancel) {
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(if (isHumMode) R.string.humming else R.string.listening),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+            )
+            Text(
+                text = AppLocaleManager.localized(
+                    "Keep audio clear near your microphone",
+                    "Pastikan suara musik terdengar jelas"
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        OutlinedButton(onClick = onCancel, shape = RoundedCornerShape(50)) {
             Text(stringResource(R.string.cancel))
         }
     }
@@ -733,58 +1020,201 @@ private fun ListeningState(
 
 @Composable
 private fun ProcessingState(statusText: String = stringResource(R.string.processing)) {
+    val accent = LocalExtendedThemeColors.current.glassAccent
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val infinite = rememberInfiniteTransition(label = "processingOrb")
+    val spinCw by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing)),
+        label = "spinCw",
+    )
+    val spinCcw by infinite.animateFloat(
+        initialValue = 360f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
+        label = "spinCcw",
+    )
+    val barPhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing)),
+        label = "barPhase",
+    )
+    val shimmerX by infinite.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing)),
+        label = "shimmerX",
+    )
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        val infiniteTransition = rememberInfiniteTransition(label = "rotate")
-        val rotation by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(2000, easing = LinearEasing)
-            ),
-            label = "rotation"
-        )
-        
         Box(
-            modifier = Modifier.size(160.dp),
-            contentAlignment = Alignment.Center
+            modifier = Modifier.size(210.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(160.dp)
-                    .clip(CircleShape)
-                    .border(
-                        width = 4.dp,
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = center
+                val outerD = size.minDimension - 16.dp.toPx()
+                val outerTL = Offset((size.width - outerD) / 2f, (size.height - outerD) / 2f)
+                val innerD = outerD - 28.dp.toPx()
+                val innerTL = Offset((size.width - innerD) / 2f, (size.height - innerD) / 2f)
+
+                // Soft glowing aura
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(
+                            accent.copy(alpha = 0.28f),
+                            tertiary.copy(alpha = 0.10f),
+                            Color.Transparent,
+                        ),
+                        center = c,
+                        radius = size.minDimension * 0.48f,
+                    ),
+                    radius = size.minDimension * 0.48f,
+                    center = c,
+                )
+
+                // Static subtle track ring
+                drawArc(
+                    color = accent.copy(alpha = 0.14f),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = outerTL,
+                    size = Size(outerD, outerD),
+                    style = Stroke(width = 4.5.dp.toPx()),
+                )
+
+                // Primary clockwise sweeping arc + glowing orbital dot
+                rotate(degrees = spinCw, pivot = c) {
+                    drawArc(
                         brush = Brush.sweepGradient(
                             colors = listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                                 Color.Transparent,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                                MaterialTheme.colorScheme.primary
-                            )
+                                accent.copy(alpha = 0.35f),
+                                accent,
+                                lerp(accent, Color.White, 0.55f),
+                            ),
+                            center = c,
                         ),
-                        shape = CircleShape
+                        startAngle = 0f,
+                        sweepAngle = 210f,
+                        useCenter = false,
+                        topLeft = outerTL,
+                        size = Size(outerD, outerD),
+                        style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round),
                     )
-            )
-            
-            Icon(
-                painter = painterResource(R.drawable.music_note),
-                contentDescription = null,
-                modifier = Modifier.size(48.dp),
-                tint = MaterialTheme.colorScheme.primary
+                    val headAngle = 210.0 * PI / 180.0
+                    val dotR = outerD / 2f
+                    val dotPos = Offset(
+                        c.x + (cos(headAngle) * dotR).toFloat(),
+                        c.y + (sin(headAngle) * dotR).toFloat(),
+                    )
+                    drawCircle(color = accent.copy(alpha = 0.45f), radius = 10.dp.toPx(), center = dotPos)
+                    drawCircle(color = Color.White, radius = 4.5.dp.toPx(), center = dotPos)
+                }
+
+                // Secondary counter-rotating dotted/dashed arc
+                rotate(degrees = spinCcw, pivot = c) {
+                    for (seg in 0 until 6) {
+                        drawArc(
+                            color = tertiary.copy(alpha = if (seg % 2 == 0) 0.72f else 0.25f),
+                            startAngle = seg * 60f,
+                            sweepAngle = 32f,
+                            useCenter = false,
+                            topLeft = innerTL,
+                            size = Size(innerD, innerD),
+                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                    }
+                }
+            }
+
+            // Center animated 5-bar waveform inside glass medallion
+            Box(
+                modifier = Modifier
+                    .size(112.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                lerp(accent, Color.White, 0.16f).copy(alpha = 0.22f),
+                                accent.copy(alpha = 0.10f),
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.30f),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.size(56.dp)) {
+                    val barCount = 5
+                    val barW = 6.dp.toPx()
+                    val gap = (size.width - barCount * barW) / (barCount - 1)
+                    val maxH = size.height * 0.88f
+                    val minH = size.height * 0.22f
+                    for (i in 0 until barCount) {
+                        val amp = (sin(barPhase + i * 0.9f) * 0.5f + 0.5f)
+                        val h = minH + (maxH - minH) * amp
+                        val x = i * (barW + gap)
+                        val y = (size.height - h) / 2f
+                        drawRoundRect(
+                            color = if (i == 2) lerp(accent, Color.White, 0.45f) else accent,
+                            topLeft = Offset(x, y),
+                            size = Size(barW, h),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Smooth crossfade for live step text (e.g. TikWM -> Decode -> Shazam)
+        AnimatedContent(
+            targetState = statusText,
+            transitionSpec = {
+                (fadeIn(tween(220)) + slideInVertically { it / 3 }) togetherWith fadeOut(tween(150))
+            },
+            label = "processingStepText",
+        ) { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 24.dp),
             )
         }
-        
-        Text(
-            text = statusText,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
+
+        // Sleek indeterminate shimmer progress pill
+        Canvas(
+            modifier = Modifier
+                .width(160.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(50))
+        ) {
+            drawRect(color = accent.copy(alpha = 0.16f))
+            val segW = size.width * 0.36f
+            val left = shimmerX * size.width - segW / 2f
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color.Transparent, accent, lerp(accent, Color.White, 0.45f), Color.Transparent),
+                    startX = left,
+                    endX = left + segW,
+                ),
+                topLeft = Offset(left, 0f),
+                size = Size(segW, size.height),
+                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+            )
+        }
     }
 }
 
@@ -797,84 +1227,145 @@ private fun SuccessState(
     onClose: () -> Unit,
     onSaveToHistory: (RecognitionResult) -> Unit
 ) {
-    // Save to history when success is shown
+    val accent = LocalExtendedThemeColors.current.glassAccent
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val popScale = remember { Animatable(0.74f) }
+    val contentAlpha = remember { Animatable(0f) }
+    val infinite = rememberInfiniteTransition(label = "successHalo")
+    val haloSpin by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)),
+        label = "successHaloSpin",
+    )
+
+    // Save to history & trigger reveal animation when success is shown
     LaunchedEffect(result) {
         onSaveToHistory(result)
+        popScale.snapTo(0.74f)
+        contentAlpha.snapTo(0f)
+        popScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        )
     }
-    
+    LaunchedEffect(result) {
+        contentAlpha.animateTo(1f, tween(380, delayMillis = 120, easing = FastOutSlowInEasing))
+    }
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier.padding(horizontal = 16.dp)
+        modifier = Modifier.padding(horizontal = 16.dp),
     ) {
-        // Album art
-        Card(
-            modifier = Modifier
-                .size(180.dp)
-                .aspectRatio(1f),
-            shape = RoundedCornerShape(com.nanzbeatles.nanas.constants.ThumbnailCornerRadius),
-            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+        // Album art with blooming halo glint
+        Box(
+            modifier = Modifier.size(216.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            AsyncImage(
-                model = result.coverArtHqUrl ?: result.coverArtUrl,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        }
-        
-        Spacer(modifier = Modifier.height(8.dp))
-        
-        // Track info
-        Text(
-            text = result.title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        
-        Text(
-            text = result.artist,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        
-        result.album?.let { album ->
-            Text(
-                text = album,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        if (!sourceBadge.isNullOrBlank()) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationZ = haloSpin }
             ) {
-                Text(
-                    text = sourceBadge,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            accent.copy(alpha = 0.45f),
+                            Color.Transparent,
+                            tertiary.copy(alpha = 0.40f),
+                            Color.Transparent,
+                            accent.copy(alpha = 0.45f),
+                        )
+                    ),
+                    radius = size.minDimension * 0.47f,
+                    style = Stroke(width = 3.dp.toPx()),
+                )
+            }
+            Card(
+                modifier = Modifier
+                    .size(182.dp)
+                    .aspectRatio(1f)
+                    .graphicsLayer {
+                        scaleX = popScale.value
+                        scaleY = popScale.value
+                    },
+                shape = RoundedCornerShape(com.nanzbeatles.nanas.constants.ThumbnailCornerRadius),
+                elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
+            ) {
+                AsyncImage(
+                    model = result.coverArtHqUrl ?: result.coverArtUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
                 )
             }
         }
-        
-        Spacer(modifier = Modifier.height(16.dp))
-        
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.graphicsLayer {
+                alpha = contentAlpha.value
+                translationY = (1f - contentAlpha.value) * 18.dp.toPx()
+            },
+        ) {
+            // Track info
+            Text(
+                text = result.title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Text(
+                text = result.artist,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            result.album?.let { album ->
+                Text(
+                    text = album,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (!sourceBadge.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ) {
+                    Text(
+                        text = sourceBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
         // Action buttons - stacked vertically
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = contentAlpha.value
+                    translationY = (1f - contentAlpha.value) * 24.dp.toPx()
+                },
         ) {
             Button(
                 onClick = { onPlayOnApp(result) },
