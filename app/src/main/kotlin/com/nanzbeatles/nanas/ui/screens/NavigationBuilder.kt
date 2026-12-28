@@ -80,6 +80,8 @@ import com.nanzbeatles.nanas.ui.screens.movie.MovieHomeScreen
 import com.nanzbeatles.nanas.ui.screens.movie.MovieLibraryScreen
 import com.nanzbeatles.nanas.ui.screens.movie.MoviePlayerScreen
 import com.nanzbeatles.nanas.ui.screens.movie.MovieSearchScreen
+import com.nanzbeatles.nanas.ui.screens.template.LyricTemplateEditorScreen
+import com.nanzbeatles.nanas.ui.screens.template.LyricTemplateGalleryScreen
 import com.nanzbeatles.nanas.ui.screens.game.BeatCatcherScreen
 import com.nanzbeatles.nanas.ui.screens.game.BeatDodgerScreen
 import com.nanzbeatles.nanas.ui.screens.game.ChordMasterScreen
@@ -767,6 +769,35 @@ fun NavGraphBuilder.navigationBuilder(
             season = se,
             episode = ep,
             playTrailerOnly = isTrailer,
+            navController = navController,
+        )
+    }
+
+    // Mode Template Lirik (CapCut-style video templates)
+    composable(
+        route = "lyric_templates",
+        enterTransition = { fadeIn(tween(180)) },
+        exitTransition = { fadeOut(tween(140)) },
+        popEnterTransition = { fadeIn(tween(160)) },
+        popExitTransition = { fadeOut(tween(140)) },
+    ) {
+        LyricTemplateGalleryScreen(navController = navController)
+    }
+
+    composable(
+        route = "lyric_template_editor/{templateId}",
+        enterTransition = { fadeIn(tween(180)) },
+        exitTransition = { fadeOut(tween(140)) },
+        popEnterTransition = { fadeIn(tween(160)) },
+        popExitTransition = { fadeOut(tween(140)) },
+        arguments = listOf(
+            navArgument("templateId") { type = NavType.StringType },
+        ),
+    ) { backStackEntry ->
+        val rawId = backStackEntry.arguments?.getString("templateId").orEmpty()
+        val decodedId = runCatching { URLDecoder.decode(rawId, "UTF-8") }.getOrDefault(rawId)
+        LyricTemplateEditorScreen(
+            templateId = decodedId,
             navController = navController,
         )
     }

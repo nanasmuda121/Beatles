@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -250,6 +251,23 @@ fun AppModeSwitcherDialog(
                     onClick = {
                         onDismiss()
                         onSelectMode(AppExperienceMode.MOVIE)
+                    },
+                )
+
+                ModeChoiceCard(
+                    title = AppLocaleManager.localized("Lyric Templates", "Template Lirik"),
+                    subtitle = AppLocaleManager.localized(
+                        "CapCut-style video templates with your photos",
+                        "Tonton template video & buat dengan fotomu sendiri",
+                    ),
+                    icon = Icons.Rounded.VideoLibrary,
+                    selected = false,
+                    primaryBg = primaryBg,
+                    primaryFg = primaryFg,
+                    surfaceFg = surfaceFg,
+                    onClick = {
+                        onDismiss()
+                        navController.navigate("lyric_templates")
                     },
                 )
             }

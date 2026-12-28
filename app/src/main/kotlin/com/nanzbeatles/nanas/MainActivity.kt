@@ -910,11 +910,12 @@ class MainActivity : ComponentActivity() {
                 val isInPipMode by com.nanzbeatles.nanas.movie.MoviePipController.isInPipMode.collectAsState()
                 val isGameRoute = currentRoute?.startsWith("game_") == true
                 val isMovieRoute = currentRoute?.startsWith("movie_") == true
+                val isTemplateRoute = currentRoute?.startsWith("lyric_template") == true
                 val isMovieViewerRoute = currentRoute?.startsWith("movie_player") == true ||
                     currentRoute?.startsWith("movie_detail") == true
                 val isImmersiveGameRoute = currentRoute in Screens.ImmersiveGameRoutes
-                val shouldShowNavigationBar = remember(currentRoute, navigationItemRoutes, isGameRoute, isInPipMode) {
-                    !isGameRoute && !isInPipMode && (
+                val shouldShowNavigationBar = remember(currentRoute, navigationItemRoutes, isGameRoute, isTemplateRoute, isInPipMode) {
+                    !isGameRoute && !isTemplateRoute && !isInPipMode && (
                         currentRoute == null ||
                             navigationItemRoutes.contains(currentRoute) ||
                             currentRoute!!.startsWith("search/") ||
@@ -924,6 +925,7 @@ class MainActivity : ComponentActivity() {
                 val isBeatlesAiRoute = currentRoute == "beatles_ai"
                 val isStoryViewerRoute = currentRoute?.startsWith("story_viewer") == true ||
                     isMovieRoute ||
+                    isTemplateRoute ||
                     isImmersiveGameRoute ||
                     isBeatlesAiRoute ||
                     isInPipMode
