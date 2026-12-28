@@ -134,6 +134,206 @@ class VintagePolaroidTemplateRenderer(
 
     private val paperBasePixels: IntArray by lazy { buildPaperBasePixels() }
 
+    val videoWidth: Int get() = width
+    val videoHeight: Int get() = height
+    val videoFps: Float get() = fps
+    val totalFrameCount: Int get() = expectedFrameCount
+    val durationMs: Long get() = ((expectedFrameCount.toDouble() / fps.toDouble()) * 1000.0).toLong().coerceAtLeast(1000L)
+
+    /**
+     * Reusable reference frames for instant real-time preview inside the editor.
+     * Decoded once per template pack (~8 MB RAM) instead of buffering all 921 frames.
+     */
+    class PreviewReferences(
+        val bgClean493: Bitmap,
+        val stackRefFrames: Map<String, Bitmap>,
+    ) {
+        fun release() {
+            if (!bgClean493.isRecycled) bgClean493.recycle()
+            stackRefFrames.values.forEach { if (!it.isRecycled) it.recycle() }
+        }
+    }
+
+    /**
+     * Immutable snapshot of prepared user tiles and Polaroid sprites for lock-free UI drawing.
+     */
+    class PreviewSnapshot(
+        val slotTiles: Map<String, Bitmap>,
+        val cleanSprites: Map<String, Bitmap>,
+    )
+
+    fun loadPreviewReferences(isCancelled: () -> Boolean = { false }): PreviewReferences {
+        val stackSlots = listOf("p2", "p3", "p4", "p5", "p6")
+        val neededFrames = buildSet {
+            add(493)
+            stackSlots.forEach { slot -> refFrames[slot]?.let { add(it) } }
+        }
+        val captured = HashMap<Int, Bitmap>()
+        decodeVideoFrames(
+            videoFile = baseVideoFile,
+            stopAfterFrame = neededFrames.maxOrNull() ?: 560,
+            isCancelled = isCancelled,
+        ) { idx, bmp ->
+            if (idx in neededFrames) {
+                captured[idx] = bmp.copy(Bitmap.Config.ARGB_8888, false)
+            }
+        }
+        val bg = captured.remove(493)
+            ?: error("Frame latar 493 tidak ditemukan di template.")
+        val stackRefs = HashMap<String, Bitmap>()
+        for (slot in stackSlots) {
+            val rf = refFrames[slot] ?: continue
+            captured[rf]?.let { stackRefs[slot] = it }
+        }
+        captured.values.forEach { bmp ->
+            if (bmp !in stackRefs.values && !bmp.isRecycled) bmp.recycle()
+        }
+        return PreviewReferences(bgClean493 = bg, stackRefFrames = stackRefs)
+    }
+
+    fun buildPreviewSnapshot(
+        refs: PreviewReferences,
+        slotPhotos: Map<String, SlotPhotoInput>,
+        vintageTone: Boolean,
+    ): PreviewSnapshot {
+        val tileCache = HashMap<String, Bitmap>()
+        val slotTiles = HashMap<String, Bitmap>()
+        val fallback = slotPhotos["default"] ?: slotPhotos.values.first()
+        for ((slotName, internalId) in SLOT_TO_INTERNAL) {
+            val input = slotPhotos[slotName] ?: fallback
+            val key = "${input.file.absolutePath}|${input.transform.scale}|${input.transform.offsetX}|${input.transform.offsetY}|${input.transform.containMode}|$vintageTone"
+            val tile = tileCache.getOrPut(key) {
+                prepareSquarePhoto(input.file, PHOTO_TILE_SIZE, input.transform, vintageTone)
+            }
+            slotTiles[internalId] = tile
+        }
+        val cleanSprites = HashMap<String, Bitmap>()
+        for (slot in listOf("p2", "p3", "p4", "p5", "p6")) {
+            val refBmp = refs.stackRefFrames[slot] ?: continue
+            val outer = outerRef[slot] ?: continue
+            val tile = slotTiles[slot] ?: continue
+            cleanSprites[slot] = buildPolaroidSprite(
+                photoTile512 = tile,
+                srcFrameImg = refBmp,
+                srcOuterQuad = outer,
+                stampRed10From = null,
+            )
+        }
+        return PreviewSnapshot(slotTiles = slotTiles, cleanSprites = cleanSprites)
+    }
+
+    /**
+     * Draws ONLY the live composited user-photo overlay for the given `frameIdx` on top of a
+     * `TextureView` playing `base_template.mp4` underneath. Thread-safe against `render()`
+     * because all Canvas/Matrix/Path/Paint state here is local.
+     */
+    fun drawRealtimeOverlay(
+        canvas: Canvas,
+        viewWidth: Float,
+        viewHeight: Float,
+        frameIdx: Int,
+        refs: PreviewReferences,
+        snapshot: PreviewSnapshot,
+    ) {
+        if (viewWidth <= 0f || viewHeight <= 0f) return
+        val sx = viewWidth / width.toFloat()
+        val sy = viewHeight / height.toFloat()
+        val pPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val aPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val pMatrix = Matrix()
+        val pPath = Path()
+
+        fun drawQuad(tile: Bitmap, dstQuad: FloatArray) {
+            if (!pMatrix.setPolyToPoly(srcLogoPts, 0, dstQuad, 0, 4)) return
+            pPath.reset()
+            pPath.moveTo(dstQuad[0], dstQuad[1])
+            pPath.lineTo(dstQuad[2], dstQuad[3])
+            pPath.lineTo(dstQuad[4], dstQuad[5])
+            pPath.lineTo(dstQuad[6], dstQuad[7])
+            pPath.close()
+            canvas.save()
+            canvas.clipPath(pPath)
+            canvas.drawBitmap(tile, pMatrix, pPaint)
+            canvas.restore()
+        }
+
+        canvas.save()
+        canvas.scale(sx, sy)
+        when (frameIdx) {
+            in 261..360 -> {
+                val H = tracks["p1"]?.get(frameIdx)
+                val inner = innerRef["p1"]
+                val tile = snapshot.slotTiles["p1"]
+                if (H != null && inner != null && tile != null) {
+                    drawQuad(tile, warpPts(inner, H))
+                }
+            }
+
+            in 494..582 -> {
+                val xmRaw = maroonX[frameIdx] ?: 0
+                val xm = if (xmRaw > 0) (xmRaw + 1).coerceAtMost(width) else 0
+
+                // Right portion: rebuilt clean vinyl background + Polaroid 02-06 stack
+                canvas.save()
+                if (xm > 0) {
+                    canvas.clipRect(xm.toFloat(), 0f, width.toFloat(), height.toFloat())
+                }
+                val cH = cameraStack[frameIdx]
+                if (cH != null) {
+                    pMatrix.setValues(cH)
+                    canvas.drawColor(Color.BLACK)
+                    canvas.drawBitmap(refs.bgClean493, pMatrix, pPaint)
+                } else {
+                    canvas.drawBitmap(refs.bgClean493, 0f, 0f, null)
+                }
+                for (spec in STACK_SPECS) {
+                    if (frameIdx < spec.fadeFrame) continue
+                    val outer = outerRef[spec.slot] ?: continue
+                    val H = tracks[spec.slot]?.get(frameIdx) ?: continue
+                    val sprite = snapshot.cleanSprites[spec.slot] ?: continue
+                    val dstOuter = warpPts(outer, H)
+                    if (pMatrix.setPolyToPoly(cardOuterCanonical, 0, dstOuter, 0, 4)) {
+                        aPaint.alpha = ((if (frameIdx == spec.fadeFrame) 0.52f else 1.0f) * 255f).roundToInt()
+                        canvas.drawBitmap(sprite, pMatrix, aPaint)
+                    }
+                }
+                canvas.restore()
+
+                // Left wipe panel: TextureView shows live maroon panel underneath; overlay cassette A photo
+                if (xm > 0 && frameIdx >= 575) {
+                    val caH = tracks["ca"]?.get(frameIdx)
+                    val caInner = innerRef["ca"]
+                    val caTile = snapshot.slotTiles["ca"]
+                    if (caH != null && caInner != null && caTile != null) {
+                        canvas.save()
+                        canvas.clipRect(0f, 0f, xm.toFloat(), height.toFloat())
+                        drawQuad(caTile, warpPts(caInner, caH))
+                        canvas.restore()
+                    }
+                }
+            }
+
+            in 583..645 -> {
+                val H = tracks["ca"]?.get(frameIdx)
+                val inner = innerRef["ca"]
+                val tile = snapshot.slotTiles["ca"]
+                if (H != null && inner != null && tile != null) {
+                    drawQuad(tile, warpPts(inner, H))
+                }
+            }
+
+            in 647..707 -> {
+                val H = tracks["cb"]?.get(frameIdx)
+                val inner = innerRef["cb"]
+                val tile = snapshot.slotTiles["cb"]
+                if (H != null && inner != null && tile != null) {
+                    drawQuad(tile, warpPts(inner, H))
+                }
+            }
+        }
+        canvas.restore()
+    }
+
     private val filterPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val warpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val alphaPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
