@@ -988,10 +988,10 @@ class ScrapbookViewfinderRenderer(
         return sh
     }
 
-    private fun drawPushPin(c: Canvas, px: Float, py: Float, r: Float, color: Int) {
+    private fun drawPushPin(c: Canvas, px: Float, py: Float, r: Float, pinColor: Int) {
         c.drawOval(RectF(px - r * 0.7f, py - 4f, px + r * 1.15f, py + r * 1.3f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(88, 0, 0, 0) })
-        c.drawCircle(px, py, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
-        c.drawCircle(px, py, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f; this.color = Color.argb(180, 60, 20, 20) })
+        c.drawCircle(px, py, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pinColor })
+        c.drawCircle(px, py, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f; color = Color.argb(180, 60, 20, 20) })
         c.drawOval(RectF(px - r * 0.56f, py - r * 0.64f, px - r * 0.05f, py - r * 0.12f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(195, 255, 255, 255) })
     }
 

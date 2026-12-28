@@ -1245,11 +1245,12 @@ object LyricTemplateMediaUtil {
                 colorFmt == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420PackedPlanar
 
             muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            if (audioFile != null && audioFile.exists() && audioFile.length() > 0L) {
+            val aFile = audioFile
+            if (aFile != null && aFile.exists() && aFile.length() > 0L) {
                 val ext = MediaExtractor()
                 audioExtractor = ext
                 runCatching {
-                    ext.setDataSource(audioFile.absolutePath)
+                    ext.setDataSource(aFile.absolutePath)
                     for (i in 0 until ext.trackCount) {
                         val fmt = ext.getTrackFormat(i)
                         val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
