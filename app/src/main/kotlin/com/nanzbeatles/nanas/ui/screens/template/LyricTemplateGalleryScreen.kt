@@ -172,7 +172,7 @@ fun LyricTemplateGalleryScreen(
                 ) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     Text(
-                        text = AppLocaleManager.localized("Loading lyric templates...", "Memuat template lirik..."),
+                        text = AppLocaleManager.localized("Loading AM templates...", "Memuat Template AM..."),
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -285,7 +285,7 @@ fun LyricTemplateGalleryScreen(
                 Spacer(Modifier.width(6.dp))
                 Column {
                     Text(
-                        text = AppLocaleManager.localized("Lyric Templates", "Template Lirik"),
+                        text = AppLocaleManager.localized("AM Templates", "Template AM"),
                         color = Color.White,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                     )

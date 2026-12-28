@@ -913,7 +913,7 @@ fun LyricTemplateEditorScreen(
     if (readyFile != null && readyFile.exists()) {
         ExportResultDialog(
             videoFile = readyFile,
-            title = templateItem?.name ?: "Template Lirik",
+            title = templateItem?.name ?: "Template AM",
             onSave = {
                 scope.launch {
                     val saved = withContext(Dispatchers.IO) {
@@ -939,7 +939,7 @@ fun LyricTemplateEditorScreen(
                 LyricVideoShareUtils.shareLyricVideo(
                     context = context,
                     videoFile = readyFile,
-                    songTitle = templateItem?.name ?: "Template Lirik",
+                    songTitle = templateItem?.name ?: "Template AM",
                     songArtist = "Beatles",
                 )
             },
