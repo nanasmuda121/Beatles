@@ -773,7 +773,7 @@ fun NavGraphBuilder.navigationBuilder(
         )
     }
 
-    // Mode Template AM (CapCut-style video templates)
+    // Mode Template Lirik (CapCut-style video templates)
     composable(
         route = "lyric_templates",
         enterTransition = { fadeIn(tween(180)) },

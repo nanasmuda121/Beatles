@@ -6,14 +6,22 @@
 
 package com.nanzbeatles.nanas.ui.screens.template
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,6 +32,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -69,6 +78,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -95,7 +107,7 @@ import java.util.Locale
 
 /**
  * CapCut-style full-screen vertical Lyric Template feed.
- * Users preview looping template videos and tap "Gunakan template ini" to open the photo editor.
+ * Supports hybrid base-video templates, intro-video + audio templates, and pure Canvas audio+poster templates.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -172,7 +184,7 @@ fun LyricTemplateGalleryScreen(
                 ) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     Text(
-                        text = AppLocaleManager.localized("Loading AM templates...", "Memuat Template AM..."),
+                        text = AppLocaleManager.localized("Loading lyric templates...", "Memuat template lirik..."),
                         color = Color.White.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -285,12 +297,12 @@ fun LyricTemplateGalleryScreen(
                 Spacer(Modifier.width(6.dp))
                 Column {
                     Text(
-                        text = AppLocaleManager.localized("AM Templates", "Template AM"),
+                        text = AppLocaleManager.localized("Lyric Templates", "Template Lirik"),
                         color = Color.White,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                     )
                     Text(
-                        text = AppLocaleManager.localized("Create with your photos", "Buat dengan fotomu"),
+                        text = AppLocaleManager.localized("Swipe up for more templates", "Geser ke atas untuk template lain"),
                         color = Color.White.copy(alpha = 0.72f),
                         fontSize = 11.sp,
                     )
@@ -353,51 +365,108 @@ private fun TemplatePreviewPage(
     onUseTemplate: () -> Unit,
 ) {
     val context = LocalContext.current
-    val localPack = remember(item.id) { LyricTemplateRepository.localPack(context, item.id) }
-    val isCached = localPack.isReady
+    val localPack = remember(item.id, item.files.size) { LyricTemplateRepository.localPack(context, item.id, item) }
+    val isCached = localPack.isReadyFor(item)
     var userPaused by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
+    var posterBitmap by remember(item.id) { mutableStateOf<Bitmap?>(null) }
 
-    val exoPlayer = remember(item.id, isCached) {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
-            .setDefaultRequestProperties(LyricTemplateRepository.previewRequestHeaders(context))
-        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .build().apply {
-                repeatMode = Player.REPEAT_MODE_ALL
-                val uri = if (isCached) {
-                    Uri.fromFile(localPack.baseVideoFile)
-                } else {
-                    Uri.parse(LyricTemplateRepository.previewStreamUrl(item.id))
-                }
-                setMediaItem(MediaItem.fromUri(uri))
-                prepare()
-            }
+    val hasVideo = item.previewVideoFile.isNotBlank()
+    val hasSeparateAudio = item.previewAudioFile.isNotBlank()
+
+    LaunchedEffect(item.id, item.thumbFile) {
+        val posterName = item.thumbFile.ifBlank { if (item.previewMode == "audio_poster") "intro_card.png" else "" }
+        if (posterName.isNotBlank()) {
+            posterBitmap = LyricTemplateRepository.loadPosterBitmap(context, item.id, posterName)
+        }
     }
 
-    DisposableEffect(exoPlayer) {
+    val videoPlayer = if (hasVideo) {
+        remember(item.id, isCached) {
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(30_000)
+                .setDefaultRequestProperties(LyricTemplateRepository.previewRequestHeaders(context))
+            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+                .build().apply {
+                    repeatMode = Player.REPEAT_MODE_ALL
+                    val cachedFile = localPack.fileByName(item.previewVideoFile)
+                    val uri = if (cachedFile != null) {
+                        Uri.fromFile(cachedFile)
+                    } else {
+                        Uri.parse(LyricTemplateRepository.assetUrl(item.id, item.previewVideoFile))
+                    }
+                    setMediaItem(MediaItem.fromUri(uri))
+                    prepare()
+                }
+        }
+    } else null
+
+    val audioPlayer = if (hasSeparateAudio) {
+        remember(item.id, isCached) {
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(30_000)
+                .setDefaultRequestProperties(LyricTemplateRepository.previewRequestHeaders(context))
+            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+                .build().apply {
+                    repeatMode = Player.REPEAT_MODE_ALL
+                    val cachedFile = localPack.fileByName(item.previewAudioFile)
+                    val uri = if (cachedFile != null) {
+                        Uri.fromFile(cachedFile)
+                    } else {
+                        Uri.parse(LyricTemplateRepository.assetUrl(item.id, item.previewAudioFile))
+                    }
+                    setMediaItem(MediaItem.fromUri(uri))
+                    prepare()
+                }
+        }
+    } else null
+
+    DisposableEffect(videoPlayer, audioPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
             }
         }
-        exoPlayer.addListener(listener)
+        val primary = videoPlayer ?: audioPlayer
+        primary?.addListener(listener)
         onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
+            primary?.removeListener(listener)
+            videoPlayer?.release()
+            audioPlayer?.release()
         }
     }
 
     LaunchedEffect(isActive, userPaused) {
-        exoPlayer.playWhenReady = isActive && !userPaused
+        val play = isActive && !userPaused
+        videoPlayer?.playWhenReady = play
+        audioPlayer?.playWhenReady = play
     }
     LaunchedEffect(isMuted) {
-        exoPlayer.volume = if (isMuted) 0f else 1f
+        if (hasSeparateAudio) {
+            videoPlayer?.volume = 0f
+            audioPlayer?.volume = if (isMuted) 0f else 1f
+        } else {
+            videoPlayer?.volume = if (isMuted) 0f else 1f
+        }
     }
+
+    val breathe by rememberInfiniteTransition(label = "posterBreathe").animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.045f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "breathe",
+    )
 
     Box(
         modifier = Modifier
@@ -408,25 +477,66 @@ private fun TemplatePreviewPage(
                 indication = null,
             ) { userPaused = !userPaused },
     ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                }
-            },
-            update = { view ->
-                if (view.player !== exoPlayer) view.player = exoPlayer
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+        // Poster underneath while buffering or for audio_poster templates
+        posterBitmap?.let { bmp ->
+            val img = remember(bmp) { bmp.asImageBitmap() }
+            Image(
+                bitmap = img,
+                contentDescription = item.name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .aspectRatio(item.numericAspectRatio)
+                    .graphicsLayer {
+                        if (!hasVideo && isActive && !userPaused) {
+                            scaleX = breathe
+                            scaleY = breathe
+                        }
+                    },
+            )
+        }
 
-        if (isBuffering && isActive) {
+        if (videoPlayer != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = videoPlayer
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                    }
+                },
+                update = { view ->
+                    if (view.player !== videoPlayer) view.player = videoPlayer
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (isActive && !userPaused) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.Black.copy(alpha = 0.56f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 240.dp),
+            ) {
+                Text(
+                    text = AppLocaleManager.localized(
+                        "Live animated preview inside editor",
+                        "Pratinjau animasi penuh aktif di editor",
+                    ),
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        if (isBuffering && isActive && posterBitmap == null) {
             CircularProgressIndicator(
                 color = Color.White.copy(alpha = 0.85f),
                 strokeWidth = 3.dp,
@@ -536,10 +646,14 @@ private fun TemplatePreviewPage(
                 MetaPill(text = item.aspectRatio)
                 MetaPill(text = String.format(Locale.US, "%.1fs", item.durationSec))
                 MetaPill(
-                    text = AppLocaleManager.localized(
-                        "${item.minPhotos}-${item.maxPhotos} photos",
-                        "${item.minPhotos}-${item.maxPhotos} foto",
-                    )
+                    text = if (item.minPhotos == item.maxPhotos) {
+                        AppLocaleManager.localized("${item.maxPhotos} photos", "${item.maxPhotos} foto")
+                    } else {
+                        AppLocaleManager.localized(
+                            "${item.minPhotos}-${item.maxPhotos} photos",
+                            "${item.minPhotos}-${item.maxPhotos} foto",
+                        )
+                    }
                 )
                 if (isCached) {
                     Surface(

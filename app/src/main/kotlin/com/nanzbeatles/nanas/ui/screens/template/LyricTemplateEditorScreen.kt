@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.rounded.CopyAll
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -66,6 +68,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,6 +78,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -122,11 +126,15 @@ import androidx.navigation.NavController
 import com.nanzbeatles.nanas.lyricvideo.LyricVideoShareUtils
 import com.nanzbeatles.nanas.lyricvideo.template.LyricTemplateItem
 import com.nanzbeatles.nanas.lyricvideo.template.LyricTemplateLocalPack
+import com.nanzbeatles.nanas.lyricvideo.template.LyricTemplateRenderer
+import com.nanzbeatles.nanas.lyricvideo.template.LyricTemplateRendererFactory
 import com.nanzbeatles.nanas.lyricvideo.template.LyricTemplateRepository
 import com.nanzbeatles.nanas.lyricvideo.template.LyricTemplateSlot
 import com.nanzbeatles.nanas.lyricvideo.template.PhotoCropTransform
+import com.nanzbeatles.nanas.lyricvideo.template.SlotPhotoInput
 import com.nanzbeatles.nanas.lyricvideo.template.SlotPhotoSelection
-import com.nanzbeatles.nanas.lyricvideo.template.VintagePolaroidTemplateRenderer
+import com.nanzbeatles.nanas.lyricvideo.template.TemplateRenderOptions
+import com.nanzbeatles.nanas.lyricvideo.template.TemplateTextOption
 import com.nanzbeatles.nanas.utils.AppLocaleManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -134,16 +142,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * CapCut-style Lyric Template Editor.
- * - Downloads template assets on-demand with checksum verification
- * - Lets user insert 1 photo for all slots or separate photos per slot
- * - Interactive pinch-to-zoom + drag-to-pan + Cover/Contain crop preview matching the final render 1:1
- * - Exports MP4 natively on-device using MediaExtractor/MediaCodec/MediaMuxer (zero OpenCV/FFmpeg)
+ * Multi-template CapCut-style Lyric Template Editor.
+ * - Supports 1:1, 4:5, and 4:3 native Kotlin renderers via `LyricTemplateRendererFactory`
+ * - Interactive pinch-to-zoom, drag-to-pan, Cover/Contain, Replace/Remove per slot
+ * - Custom text option editor (e.g. IG profile name in Karna Kamu Cantiq, handle in Scrapbook)
+ * - Real-time preview synced to base video, intro+audio, or pure Canvas+audio
+ * - Native on-device MP4 export (zero OpenCV / FFmpeg / Python)
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -161,18 +171,20 @@ fun LyricTemplateEditorScreen(
 
     var templateItem by remember { mutableStateOf<LyricTemplateItem?>(null) }
     var localPack by remember { mutableStateOf<LyricTemplateLocalPack?>(null) }
+    var renderer by remember { mutableStateOf<LyricTemplateRenderer?>(null) }
+    var previewReady by remember { mutableStateOf(false) }
+    var previewRevision by remember { mutableIntStateOf(0) }
+    var isBuildingPreview by remember { mutableStateOf(false) }
 
     var activeSlotIndex by remember { mutableIntStateOf(0) }
     var showPreviewTab by remember { mutableStateOf(false) }
-    var selectedPreset by remember { mutableStateOf(VintagePolaroidTemplateRenderer.Preset.MOBILE) }
-    var vintageTone by remember { mutableStateOf(true) }
+    var selectedPresetIndex by remember { mutableIntStateOf(1) }
+    var vintageTone by remember { mutableStateOf(false) }
 
     val slotSelections = remember { mutableStateMapOf<String, SlotPhotoSelection>() }
     val bitmapCache = remember { mutableStateMapOf<String, Bitmap>() }
-    var previewRenderer by remember { mutableStateOf<VintagePolaroidTemplateRenderer?>(null) }
-    var previewRefs by remember { mutableStateOf<VintagePolaroidTemplateRenderer.PreviewReferences?>(null) }
-    var previewSnapshot by remember { mutableStateOf<VintagePolaroidTemplateRenderer.PreviewSnapshot?>(null) }
-    var isBuildingPreview by remember { mutableStateOf(false) }
+    val textOptionValues = remember { mutableStateMapOf<String, String>() }
+    var editingTextOption by remember { mutableStateOf<TemplateTextOption?>(null) }
 
     var isExporting by remember { mutableStateOf(false) }
     var exportPct by remember { mutableIntStateOf(0) }
@@ -182,10 +194,8 @@ fun LyricTemplateEditorScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            previewSnapshot = null
-            previewRefs?.release()
-            previewRefs = null
-            previewRenderer = null
+            renderer?.release()
+            renderer = null
             bitmapCache.values.forEach { if (!it.isRecycled) it.recycle() }
             bitmapCache.clear()
         }
@@ -195,6 +205,7 @@ fun LyricTemplateEditorScreen(
         isDownloading = true
         loadError = null
         downloadPct = 0
+        previewReady = false
         downloadStage = AppLocaleManager.localized("Loading catalog...", "Memuat katalog...")
         val catalogRes = LyricTemplateRepository.fetchCatalog(context)
         val item = catalogRes.getOrNull()?.firstOrNull { it.id == templateId }
@@ -208,6 +219,11 @@ fun LyricTemplateEditorScreen(
         }
         templateItem = item
         vintageTone = item.vintageTone
+        item.textOptions.forEach { opt ->
+            if (!textOptionValues.containsKey(opt.key)) {
+                textOptionValues[opt.key] = opt.defaultValue
+            }
+        }
 
         LyricTemplateRepository.ensureTemplateDownloaded(context, item) { pct, stage ->
             scope.launch(Dispatchers.Main) {
@@ -217,17 +233,23 @@ fun LyricTemplateEditorScreen(
         }.onSuccess { pack ->
             localPack = pack
             isDownloading = false
-            // Preload reference frames once for instant real-time preview inside the editor
-            runCatching {
+            val created = runCatching {
                 withContext(Dispatchers.Default) {
-                    val r = VintagePolaroidTemplateRenderer(pack.baseVideoFile, pack.trackingCacheFile)
-                    val refs = r.loadPreviewReferences()
-                    r to refs
+                    val r = LyricTemplateRendererFactory.create(context, item, pack)
+                    val ok = r.preparePreview()
+                    r to ok
                 }
-            }.onSuccess { (r, refs) ->
-                previewRefs?.release()
-                previewRenderer = r
-                previewRefs = refs
+            }
+            created.onSuccess { (r, ok) ->
+                renderer?.release()
+                renderer = r
+                selectedPresetIndex = r.defaultPresetIndex.coerceIn(0, (r.presets.size - 1).coerceAtLeast(0))
+                previewReady = ok
+            }.onFailure { err ->
+                loadError = err.message ?: AppLocaleManager.localized(
+                    "Failed to initialize renderer.",
+                    "Gagal menyiapkan mesin template.",
+                )
             }
         }.onFailure { err ->
             loadError = err.message ?: AppLocaleManager.localized(
@@ -242,38 +264,32 @@ fun LyricTemplateEditorScreen(
         loadTemplate()
     }
 
-    // Rebuild real-time preview snapshot whenever user photos, crop/zoom/pan, or vintage tone change
+    // Rebuild live preview snapshot whenever photos, crop, tone, or custom text change
     val selectionSignature = slotSelections.entries
         .sortedBy { it.key }
         .joinToString(";") { (k, v) ->
             "$k:${v.localFile.absolutePath}:${v.transform.scale}:${v.transform.offsetX}:${v.transform.offsetY}:${v.transform.containMode}"
         }
-    LaunchedEffect(showPreviewTab, selectionSignature, vintageTone, previewRenderer, previewRefs) {
-        val renderer = previewRenderer ?: return@LaunchedEffect
-        val refs = previewRefs ?: return@LaunchedEffect
-        if (slotSelections.isEmpty()) {
-            previewSnapshot = null
-            return@LaunchedEffect
-        }
-        if (!showPreviewTab) return@LaunchedEffect
+    val textSignature = textOptionValues.entries
+        .sortedBy { it.key }
+        .joinToString(";") { (k, v) -> "$k=$v" }
+
+    LaunchedEffect(showPreviewTab, selectionSignature, textSignature, vintageTone, renderer, previewReady) {
+        val activeRenderer = renderer ?: return@LaunchedEffect
+        if (!previewReady || !showPreviewTab || slotSelections.isEmpty()) return@LaunchedEffect
         delay(80L)
         isBuildingPreview = true
         val slots = templateItem?.slots.orEmpty()
         val firstSel = slots.firstNotNullOfOrNull { slotSelections[it.key] } ?: slotSelections.values.first()
-        val inputs = buildMap<String, VintagePolaroidTemplateRenderer.SlotPhotoInput> {
-            put("default", VintagePolaroidTemplateRenderer.SlotPhotoInput(firstSel.localFile, firstSel.transform))
-            slotSelections.forEach { (k, v) ->
-                put(k, VintagePolaroidTemplateRenderer.SlotPhotoInput(v.localFile, v.transform))
-            }
+        val inputs = buildMap<String, SlotPhotoInput> {
+            put("default", SlotPhotoInput(firstSel.localFile, firstSel.transform))
+            slotSelections.forEach { (k, v) -> put(k, SlotPhotoInput(v.localFile, v.transform)) }
         }
-        val built = runCatching {
-            withContext(Dispatchers.Default) {
-                renderer.buildPreviewSnapshot(refs, inputs, vintageTone)
-            }
-        }.getOrNull()
-        if (built != null) {
-            previewSnapshot = built
+        val extraCopy = textOptionValues.toMap()
+        withContext(Dispatchers.Default) {
+            activeRenderer.updatePreviewInputs(inputs, vintageTone, extraCopy)
         }
+        previewRevision++
         isBuildingPreview = false
     }
 
@@ -326,8 +342,9 @@ fun LyricTemplateEditorScreen(
         }
     }
 
+    val maxMultiItems = (templateItem?.maxPhotos ?: 3).coerceIn(2, 8)
     val multiSlotPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 8),
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = maxMultiItems),
     ) { uris ->
         val slots = templateItem?.slots.orEmpty()
         if (uris.isEmpty() || slots.isEmpty()) return@rememberLauncherForActivityResult
@@ -345,6 +362,10 @@ fun LyricTemplateEditorScreen(
 
     val statusPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val activeRenderer = renderer
+    val activePreset = activeRenderer?.presets?.getOrNull(
+        selectedPresetIndex.coerceIn(0, ((activeRenderer.presets.size) - 1).coerceAtLeast(0))
+    )
 
     Column(
         modifier = Modifier
@@ -380,10 +401,7 @@ fun LyricTemplateEditorScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = AppLocaleManager.localized(
-                            "Tap a slot to crop, zoom & move photo",
-                            "Pilih slot untuk crop, zoom & geser foto",
-                        ),
+                        text = "${templateItem?.aspectRatio ?: "1:1"} • ${AppLocaleManager.localized("Tap slot to crop/replace", "Pilih slot untuk crop/ganti foto")}",
                         color = Color.White.copy(alpha = 0.6f),
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -392,27 +410,27 @@ fun LyricTemplateEditorScreen(
                 }
             }
 
-            if (localPack?.isReady == true) {
+            if (activeRenderer != null && activePreset != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(
                         selected = true,
                         onClick = {
-                            val presets = VintagePolaroidTemplateRenderer.Preset.entries
-                            val nextIdx = (presets.indexOf(selectedPreset) + 1) % presets.size
-                            selectedPreset = presets[nextIdx]
+                            selectedPresetIndex = (selectedPresetIndex + 1) % activeRenderer.presets.size
                         },
-                        label = { Text(selectedPreset.label, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text(activePreset.label, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     )
-                    FilterChip(
-                        selected = vintageTone,
-                        onClick = { vintageTone = !vintageTone },
-                        label = {
-                            Text(
-                                text = AppLocaleManager.localized("Tone", "Vintage"),
-                                fontSize = 11.sp,
-                            )
-                        },
-                    )
+                    if (activeRenderer.supportsVintageTone) {
+                        FilterChip(
+                            selected = vintageTone,
+                            onClick = { vintageTone = !vintageTone },
+                            label = {
+                                Text(
+                                    text = AppLocaleManager.localized("Tone", "Vintage"),
+                                    fontSize = 11.sp,
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -459,19 +477,19 @@ fun LyricTemplateEditorScreen(
                 }
             }
 
-            else -> {
+            templateItem != null && localPack != null && activeRenderer != null && activePreset != null -> {
                 val item = templateItem!!
                 val pack = localPack!!
-                val slots = item.slots.ifEmpty { listOf(LyricTemplateSlot("polaroid_01", "Slot 1")) }
+                val slots = item.slots.ifEmpty { listOf(LyricTemplateSlot("photo1", "Foto 1")) }
                 val safeActiveIdx = activeSlotIndex.coerceIn(0, slots.lastIndex)
                 val activeSlot = slots[safeActiveIdx]
                 val activeSelection = slotSelections[activeSlot.key]
 
-                // Editor / Preview mode switch
+                // Editor / Preview mode switch + optional custom text option chip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -494,6 +512,33 @@ fun LyricTemplateEditorScreen(
                             )
                         }
                     }
+                    if (item.textOptions.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        val opt = item.textOptions.first()
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.1f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { editingTextOption = opt },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                Text(
+                                    text = textOptionValues[opt.key].orEmpty().ifBlank { opt.defaultValue }.take(12),
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Main Center Canvas
@@ -501,27 +546,31 @@ fun LyricTemplateEditorScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (showPreviewTab) {
-                        val r = previewRenderer
-                        val refs = previewRefs
-                        val snap = previewSnapshot
-                        if (r != null && refs != null && snap != null) {
+                        if (previewReady && slotSelections.isNotEmpty()) {
                             RealtimeTemplatePreviewCard(
-                                videoFile = pack.baseVideoFile,
-                                renderer = r,
-                                refs = refs,
-                                snapshot = snap,
+                                renderer = activeRenderer,
+                                aspectRatio = item.numericAspectRatio,
+                                previewRevision = previewRevision,
                                 isUpdating = isBuildingPreview,
                             )
                         } else {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                LocalVideoPreviewCard(videoFile = pack.baseVideoFile)
+                                val fallbackVideo = activeRenderer.previewUnderlayVideoFile
+                                if (fallbackVideo != null && fallbackVideo.exists()) {
+                                    LocalVideoPreviewCard(
+                                        videoFile = fallbackVideo,
+                                        aspectRatio = item.numericAspectRatio,
+                                    )
+                                } else {
+                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                }
                                 Text(
                                     text = if (slotSelections.isEmpty()) {
                                         AppLocaleManager.localized(
@@ -535,7 +584,7 @@ fun LyricTemplateEditorScreen(
                                         )
                                     },
                                     color = Color.White.copy(alpha = 0.72f),
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     textAlign = TextAlign.Center,
                                 )
                             }
@@ -551,7 +600,7 @@ fun LyricTemplateEditorScreen(
                                 color = Color.White.copy(alpha = 0.1f),
                             ) {
                                 Text(
-                                    text = "${shortSlotCode(safeActiveIdx)} • ${activeSlot.label}",
+                                    text = "${shortSlotCode(safeActiveIdx, item.id)} • ${activeSlot.label}",
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -579,13 +628,13 @@ fun LyricTemplateEditorScreen(
                                     { slotSelections.remove(activeSlot.key) }
                                 } else null,
                                 modifier = Modifier
-                                    .fillMaxWidth(0.88f)
+                                    .fillMaxWidth(0.86f)
+                                    .heightIn(max = 320.dp)
                                     .aspectRatio(1f),
                             )
 
                             if (activeSelection != null) {
                                 val t = activeSelection.transform
-                                // Zoom slider
                                 Row(
                                     modifier = Modifier.fillMaxWidth(0.92f),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -610,7 +659,6 @@ fun LyricTemplateEditorScreen(
                                     )
                                 }
 
-                                // Quick edit action buttons (horizontally scrollable so nothing clips on small phones)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -736,7 +784,7 @@ fun LyricTemplateEditorScreen(
                             val sel = slotSelections[slot.key]
                             val thumbBmp = sel?.let { bitmapCache[it.localFile.absolutePath] }
                             SlotThumbnailCard(
-                                code = shortSlotCode(index),
+                                code = shortSlotCode(index, item.id),
                                 label = slot.label,
                                 bitmap = thumbBmp,
                                 transform = sel?.transform ?: PhotoCropTransform(),
@@ -745,7 +793,6 @@ fun LyricTemplateEditorScreen(
                                     val wasAlreadyActive = index == safeActiveIdx && !showPreviewTab
                                     activeSlotIndex = index
                                     showPreviewTab = false
-                                    // Open photo picker if empty OR when tapping the active filled slot again to replace
                                     if (sel == null || wasAlreadyActive) {
                                         singleSlotPicker.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -776,38 +823,41 @@ fun LyricTemplateEditorScreen(
                             exportPct = 1
                             exportStage = AppLocaleManager.localized("Starting export...", "Memulai ekspor...")
 
-                            val inputs = buildMap<String, VintagePolaroidTemplateRenderer.SlotPhotoInput> {
-                                val firstSel = slots.firstNotNullOfOrNull { slotSelections[it.key] }
-                                    ?: slotSelections.values.first()
-                                put("default", VintagePolaroidTemplateRenderer.SlotPhotoInput(firstSel.localFile, firstSel.transform))
+                            val firstSel = slots.firstNotNullOfOrNull { slotSelections[it.key] }
+                                ?: slotSelections.values.first()
+                            val inputs = buildMap<String, SlotPhotoInput> {
+                                put("default", SlotPhotoInput(firstSel.localFile, firstSel.transform))
                                 slotSelections.forEach { (k, v) ->
-                                    put(k, VintagePolaroidTemplateRenderer.SlotPhotoInput(v.localFile, v.transform))
+                                    put(k, SlotPhotoInput(v.localFile, v.transform))
                                 }
                             }
+                            val extraCopy = textOptionValues.toMap()
                             val outDir = File(context.cacheDir, "lyric_videos").apply { mkdirs() }
                             val outFile = File(outDir, "Beatles_${item.id}_${System.currentTimeMillis()}.mp4")
 
                             scope.launch {
                                 val renderRes = withContext(Dispatchers.Default) {
-                                    val renderer = VintagePolaroidTemplateRenderer(
-                                        baseVideoFile = pack.baseVideoFile,
-                                        trackingCacheFile = pack.trackingCacheFile,
-                                    )
-                                    renderer.render(
-                                        slotPhotos = inputs,
-                                        outputFile = outFile,
-                                        options = VintagePolaroidTemplateRenderer.RenderOptions(
-                                            preset = selectedPreset,
-                                            vintageTone = vintageTone,
-                                            onProgress = { pct, stage ->
-                                                scope.launch(Dispatchers.Main) {
-                                                    exportPct = pct
-                                                    exportStage = stage
-                                                }
-                                            },
-                                            isCancelled = { cancelFlag.get() },
-                                        ),
-                                    )
+                                    val exportRenderer = LyricTemplateRendererFactory.create(context, item, pack)
+                                    try {
+                                        exportRenderer.render(
+                                            slotPhotos = inputs,
+                                            outputFile = outFile,
+                                            options = TemplateRenderOptions(
+                                                preset = activePreset,
+                                                vintageTone = vintageTone,
+                                                extraText = extraCopy,
+                                                onProgress = { pct, stage ->
+                                                    scope.launch(Dispatchers.Main) {
+                                                        exportPct = pct
+                                                        exportStage = stage
+                                                    }
+                                                },
+                                                isCancelled = { cancelFlag.get() },
+                                            ),
+                                        )
+                                    } finally {
+                                        exportRenderer.release()
+                                    }
                                 }
                                 isExporting = false
                                 renderRes.onSuccess { mp4 ->
@@ -844,8 +894,8 @@ fun LyricTemplateEditorScreen(
                                 AppLocaleManager.localized("Add photos to start", "Masukkan foto untuk mulai")
                             } else {
                                 AppLocaleManager.localized(
-                                    "Export Video (${selectedPreset.label})",
-                                    "Ekspor Video (${selectedPreset.label})",
+                                    "Export Video (${activePreset.label})",
+                                    "Ekspor Video (${activePreset.label})",
                                 )
                             },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -854,6 +904,37 @@ fun LyricTemplateEditorScreen(
                 }
             }
         }
+    }
+
+    // Custom Text Option Dialog (e.g. IG profile name / handle)
+    val textOpt = editingTextOption
+    if (textOpt != null) {
+        var draft by remember(textOpt.key) { mutableStateOf(textOptionValues[textOpt.key] ?: textOpt.defaultValue) }
+        AlertDialog(
+            onDismissRequest = { editingTextOption = null },
+            title = { Text(textOpt.label) },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { if (it.length <= 28) draft = it },
+                    singleLine = true,
+                    placeholder = { Text(textOpt.defaultValue) },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        textOptionValues[textOpt.key] = draft.trim().ifEmpty { textOpt.defaultValue }
+                        editingTextOption = null
+                    },
+                ) { Text(AppLocaleManager.localized("Save", "Simpan")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingTextOption = null }) {
+                    Text(AppLocaleManager.localized("Cancel", "Batal"))
+                }
+            },
+        )
     }
 
     // Export Progress Overlay
@@ -913,7 +994,8 @@ fun LyricTemplateEditorScreen(
     if (readyFile != null && readyFile.exists()) {
         ExportResultDialog(
             videoFile = readyFile,
-            title = templateItem?.name ?: "Template AM",
+            title = templateItem?.name ?: "Template Lirik",
+            aspectRatio = templateItem?.numericAspectRatio ?: 1f,
             onSave = {
                 scope.launch {
                     val saved = withContext(Dispatchers.IO) {
@@ -939,7 +1021,7 @@ fun LyricTemplateEditorScreen(
                 LyricVideoShareUtils.shareLyricVideo(
                     context = context,
                     videoFile = readyFile,
-                    songTitle = templateItem?.name ?: "Template AM",
+                    songTitle = templateItem?.name ?: "Template Lirik",
                     songArtist = "Beatles",
                 )
             },
@@ -1044,7 +1126,6 @@ private fun InteractiveSquareCropBox(
                         dstSize = IntSize(drawW.roundToInt().coerceAtLeast(1), drawH.roundToInt().coerceAtLeast(1)),
                     )
 
-                    // Subtle rule-of-thirds crop guide
                     val guideColor = Color.White.copy(alpha = 0.28f)
                     drawLine(guideColor, Offset(boxW / 3f, 0f), Offset(boxW / 3f, boxH), strokeWidth = 1f)
                     drawLine(guideColor, Offset(boxW * 2f / 3f, 0f), Offset(boxW * 2f / 3f, boxH), strokeWidth = 1f)
@@ -1052,7 +1133,6 @@ private fun InteractiveSquareCropBox(
                     drawLine(guideColor, Offset(0f, boxH * 2f / 3f), Offset(boxW, boxH * 2f / 3f), strokeWidth = 1f)
                 }
 
-                // Always-visible top-right Replace & Remove pills right over the crop frame
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -1205,13 +1285,18 @@ private fun SlotThumbnailCard(
     }
 }
 
+/**
+ * Unified real-time preview supporting:
+ * 1) Full base-video underlay + Canvas overlay (Vintage Polaroid, Dangdut)
+ * 2) Intro video segment underlay + separate audio master clock + Canvas (Scrapbook)
+ * 3) Pure 60 FPS procedural Canvas + audio master clock (Karna Kamu Cantiq)
+ */
 @OptIn(UnstableApi::class)
 @Composable
 private fun RealtimeTemplatePreviewCard(
-    videoFile: File,
-    renderer: VintagePolaroidTemplateRenderer,
-    refs: VintagePolaroidTemplateRenderer.PreviewReferences,
-    snapshot: VintagePolaroidTemplateRenderer.PreviewSnapshot,
+    renderer: LyricTemplateRenderer,
+    aspectRatio: Float,
+    previewRevision: Int,
     isUpdating: Boolean,
 ) {
     val context = LocalContext.current
@@ -1221,41 +1306,74 @@ private fun RealtimeTemplatePreviewCard(
     var currentFrameIdx by remember { mutableIntStateOf(0) }
     val totalDurationMs = renderer.durationMs
 
-    val exoPlayer = remember(videoFile.absolutePath) {
+    val hasSeparateAudio = renderer.previewAudioFile != null
+    val underlayVideo = renderer.previewUnderlayVideoFile
+
+    val masterPlayer = remember(renderer.templateId) {
+        val mediaFile = renderer.previewAudioFile ?: renderer.previewUnderlayVideoFile
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_ALL
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(videoFile)))
-            prepare()
+            if (mediaFile != null && mediaFile.exists()) {
+                setMediaItem(MediaItem.fromUri(Uri.fromFile(mediaFile)))
+                prepare()
+            }
             playWhenReady = true
         }
     }
 
-    DisposableEffect(exoPlayer) {
+    // Optional muted intro-video player when master clock is a separate audio track (Scrapbook)
+    val introVideoPlayer = if (hasSeparateAudio && underlayVideo != null && underlayVideo.exists()) {
+        remember(renderer.templateId) {
+            ExoPlayer.Builder(context).build().apply {
+                volume = 0f
+                repeatMode = Player.REPEAT_MODE_OFF
+                setMediaItem(MediaItem.fromUri(Uri.fromFile(underlayVideo)))
+                prepare()
+                playWhenReady = true
+            }
+        }
+    } else null
+
+    val videoSurfacePlayer = introVideoPlayer ?: if (!hasSeparateAudio && underlayVideo != null) masterPlayer else null
+
+    DisposableEffect(masterPlayer, introVideoPlayer) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
             }
         }
-        exoPlayer.addListener(listener)
+        masterPlayer.addListener(listener)
         onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
+            masterPlayer.removeListener(listener)
+            masterPlayer.release()
+            introVideoPlayer?.release()
         }
     }
 
     LaunchedEffect(muted) {
-        exoPlayer.volume = if (muted) 0f else 1f
+        masterPlayer.volume = if (muted) 0f else 1f
     }
 
-    // Vsync-locked position poll so the homography Canvas overlay stays tightly synced to video frames
-    LaunchedEffect(exoPlayer) {
+    // Vsync-locked position poll so Canvas stays tightly synced to master audio/video clock
+    LaunchedEffect(masterPlayer, introVideoPlayer) {
         while (true) {
             withFrameNanos {
-                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val pos = masterPlayer.currentPosition.coerceAtLeast(0L)
                 currentPosMs = pos
                 currentFrameIdx = ((pos.toFloat() * renderer.videoFps) / 1000f)
                     .toInt()
                     .coerceIn(0, (renderer.totalFrameCount - 1).coerceAtLeast(0))
+
+                if (introVideoPlayer != null) {
+                    val inIntro = pos < 5_000L
+                    if (inIntro) {
+                        val drift = abs(introVideoPlayer.currentPosition - pos)
+                        if (drift > 220L) introVideoPlayer.seekTo(pos)
+                        introVideoPlayer.playWhenReady = masterPlayer.playWhenReady
+                    } else if (introVideoPlayer.playWhenReady) {
+                        introVideoPlayer.playWhenReady = false
+                    }
+                }
             }
         }
     }
@@ -1267,43 +1385,45 @@ private fun RealtimeTemplatePreviewCard(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.86f)
-                .aspectRatio(1f)
+                .heightIn(max = 360.dp)
+                .aspectRatio(aspectRatio)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color.Black)
                 .clickable {
-                    exoPlayer.playWhenReady = !exoPlayer.playWhenReady
+                    masterPlayer.playWhenReady = !masterPlayer.playWhenReady
                 },
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    TextureView(ctx).also { tv ->
-                        tv.tag = exoPlayer
-                        exoPlayer.setVideoTextureView(tv)
-                    }
-                },
-                update = { tv ->
-                    if (tv.tag !== exoPlayer) {
-                        tv.tag = exoPlayer
-                        exoPlayer.setVideoTextureView(tv)
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            // Live perspective-warped user photo overlay synced frame-by-frame
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                renderer.drawRealtimeOverlay(
-                    canvas = drawContext.canvas.nativeCanvas,
-                    viewWidth = size.width,
-                    viewHeight = size.height,
-                    frameIdx = currentFrameIdx,
-                    refs = refs,
-                    snapshot = snapshot,
+            if (videoSurfacePlayer != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).also { tv ->
+                            tv.tag = videoSurfacePlayer
+                            videoSurfacePlayer.setVideoTextureView(tv)
+                        }
+                    },
+                    update = { tv ->
+                        if (tv.tag !== videoSurfacePlayer) {
+                            tv.tag = videoSurfacePlayer
+                            videoSurfacePlayer.setVideoTextureView(tv)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
 
-            // LIVE badge
+            // Reading both `currentFrameIdx` and `previewRevision` triggers live redraws cleanly
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val frame = currentFrameIdx
+                @Suppress("UNUSED_VARIABLE")
+                val rev = previewRevision
+                renderer.drawRealtimeFrame(
+                    canvas = drawContext.canvas.nativeCanvas,
+                    viewWidth = size.width,
+                    viewHeight = size.height,
+                    frameIdx = frame,
+                )
+            }
+
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = Color(0xFFDC2626).copy(alpha = 0.86f),
@@ -1332,7 +1452,7 @@ private fun RealtimeTemplatePreviewCard(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .clickable { exoPlayer.playWhenReady = !exoPlayer.playWhenReady },
+                        .clickable { masterPlayer.playWhenReady = !masterPlayer.playWhenReady },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -1378,7 +1498,9 @@ private fun RealtimeTemplatePreviewCard(
             Slider(
                 value = (currentPosMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f),
                 onValueChange = { frac ->
-                    exoPlayer.seekTo((frac * totalDurationMs).toLong())
+                    val target = (frac * totalDurationMs).toLong()
+                    masterPlayer.seekTo(target)
+                    if (introVideoPlayer != null && target < 5_000L) introVideoPlayer.seekTo(target)
                 },
                 modifier = Modifier.weight(1f),
             )
@@ -1390,33 +1512,27 @@ private fun RealtimeTemplatePreviewCard(
             )
         }
 
-        // Quick jump chips straight to each user-photo scene
+        // Quick jump chips straight to each scene defined by the renderer
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
-            val jumps = listOf(
-                AppLocaleManager.localized("Start", "Awal") to 0L,
-                "Polaroid 1" to ((265L * 1000L) / 30L),
-                "Stack 2-6" to ((500L * 1000L) / 30L),
-                AppLocaleManager.localized("Cassette A", "Kaset A") to ((590L * 1000L) / 30L),
-                AppLocaleManager.localized("Cassette B", "Kaset B") to ((655L * 1000L) / 30L),
-            )
-            jumps.forEach { (label, ms) ->
+            renderer.sceneJumps.forEach { jump ->
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = Color.White.copy(alpha = 0.12f),
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .clickable {
-                            exoPlayer.seekTo(ms)
-                            exoPlayer.playWhenReady = true
+                            masterPlayer.seekTo(jump.timeMs)
+                            if (introVideoPlayer != null && jump.timeMs < 5_000L) introVideoPlayer.seekTo(jump.timeMs)
+                            masterPlayer.playWhenReady = true
                         },
                 ) {
                     Text(
-                        text = label,
+                        text = AppLocaleManager.localized(jump.labelEn, jump.labelId),
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1437,7 +1553,10 @@ private fun formatSec(ms: Long): String {
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun LocalVideoPreviewCard(videoFile: File) {
+private fun LocalVideoPreviewCard(
+    videoFile: File,
+    aspectRatio: Float = 1f,
+) {
     val context = LocalContext.current
     var muted by remember { mutableStateOf(false) }
     val exoPlayer = remember(videoFile.absolutePath) {
@@ -1457,8 +1576,8 @@ private fun LocalVideoPreviewCard(videoFile: File) {
 
     Box(
         modifier = Modifier
-            .fillMaxWidth(0.92f)
-            .aspectRatio(1f)
+            .heightIn(max = 360.dp)
+            .aspectRatio(aspectRatio)
             .clip(RoundedCornerShape(18.dp))
             .background(Color.Black)
             .clickable { muted = !muted },
@@ -1502,6 +1621,7 @@ private fun LocalVideoPreviewCard(videoFile: File) {
 private fun ExportResultDialog(
     videoFile: File,
     title: String,
+    aspectRatio: Float,
     onSave: () -> Unit,
     onShare: () -> Unit,
     onDismiss: () -> Unit,
@@ -1535,7 +1655,7 @@ private fun ExportResultDialog(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                LocalVideoPreviewCard(videoFile = videoFile)
+                LocalVideoPreviewCard(videoFile = videoFile, aspectRatio = aspectRatio)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1627,12 +1747,17 @@ private fun QuickActionChip(
     }
 }
 
-private fun shortSlotCode(index: Int): String = when (index) {
-    in 0..5 -> String.format("%02d", index + 1)
-    6 -> "A"
-    7 -> "B"
-    else -> "${index + 1}"
-}
+private fun shortSlotCode(index: Int, templateId: String): String =
+    if (templateId == "vintage_polaroid_cassette_1x1") {
+        when (index) {
+            in 0..5 -> String.format("%02d", index + 1)
+            6 -> "A"
+            7 -> "B"
+            else -> "${index + 1}"
+        }
+    } else {
+        String.format("%02d", index + 1)
+    }
 
 private fun clampTransform(transform: PhotoCropTransform, bitmap: Bitmap?): PhotoCropTransform {
     val scale = transform.scale.coerceIn(1f, 4f)
@@ -1677,7 +1802,7 @@ private fun decodePreviewBitmap(file: File, maxDimTarget: Int): Bitmap? {
         ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
         ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
         ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
-        ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(-1f, 1f)
         else -> return raw
     }
     val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)

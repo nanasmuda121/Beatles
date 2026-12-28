@@ -255,10 +255,10 @@ fun AppModeSwitcherDialog(
                 )
 
                 ModeChoiceCard(
-                    title = AppLocaleManager.localized("AM Templates", "Template AM"),
+                    title = AppLocaleManager.localized("Lyric Templates", "Template Lirik"),
                     subtitle = AppLocaleManager.localized(
-                        "Preview AM templates & create with your photos",
-                        "Tonton preview Template AM & buat dengan fotomu sendiri",
+                        "CapCut-style video templates with your photos",
+                        "Tonton template video & buat dengan fotomu sendiri",
                     ),
                     icon = Icons.Rounded.VideoLibrary,
                     selected = false,

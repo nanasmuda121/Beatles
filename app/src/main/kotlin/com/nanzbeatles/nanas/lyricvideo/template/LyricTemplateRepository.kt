@@ -44,23 +44,71 @@ object LyricTemplateRepository {
     fun templateDir(context: Context, templateId: String): File =
         File(rootDir(context), templateId)
 
-    fun localPack(context: Context, templateId: String): LyricTemplateLocalPack {
+    fun localPack(context: Context, templateId: String, item: LyricTemplateItem? = null): LyricTemplateLocalPack {
         val dir = templateDir(context, templateId)
+        val byKey = if (item != null && item.files.isNotEmpty()) {
+            buildMap {
+                item.files.forEach { (key, ref) ->
+                    if (key == "thumb") return@forEach
+                    val name = ref.path.substringAfterLast('/').trim()
+                    if (name.isNotEmpty()) put(key, File(dir, name))
+                }
+            }
+        } else {
+            emptyMap()
+        }
         return LyricTemplateLocalPack(
             templateId = templateId,
             directory = dir,
+            filesByKey = byKey,
             configFile = File(dir, "config.json"),
             baseVideoFile = File(dir, "base_template.mp4"),
             trackingCacheFile = File(dir, "tracking_cache.json"),
         )
     }
 
+    fun assetUrl(templateId: String, fileName: String): String =
+        "${SecurityGuard.cloudBaseUrl}/v1/lyric-templates/$templateId/$fileName"
+
     fun previewStreamUrl(templateId: String): String =
-        "${SecurityGuard.cloudBaseUrl}/v1/lyric-templates/$templateId/base_template.mp4"
+        assetUrl(templateId, "base_template.mp4")
 
     fun previewRequestHeaders(context: Context): Map<String, String> = mapOf(
         "X-Device-Id" to BeatlesCloudRepository.deviceFingerprintHash(context),
     )
+
+    suspend fun loadPosterBitmap(
+        context: Context,
+        templateId: String,
+        fileName: String,
+    ): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        if (fileName.isBlank()) return@withContext null
+        runCatching {
+            val dir = templateDir(context, templateId).apply { mkdirs() }
+            val localFile = File(dir, fileName)
+            if (!localFile.exists() || localFile.length() == 0L) {
+                val devHash = BeatlesCloudRepository.deviceFingerprintHash(context)
+                val req = Request.Builder()
+                    .url(assetUrl(templateId, fileName))
+                    .header("X-Device-Id", devHash)
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext null
+                    val tmp = File(dir, "$fileName.part")
+                    resp.body.byteStream().use { inp ->
+                        FileOutputStream(tmp).use { out -> inp.copyTo(out) }
+                    }
+                    if (localFile.exists()) localFile.delete()
+                    if (!tmp.renameTo(localFile)) {
+                        tmp.copyTo(localFile, overwrite = true)
+                        tmp.delete()
+                    }
+                }
+            }
+            android.graphics.BitmapFactory.decodeFile(localFile.absolutePath)
+        }.getOrNull()
+    }
 
     fun cacheSizeBytes(context: Context): Long =
         folderSize(rootDir(context))
@@ -116,14 +164,17 @@ object LyricTemplateRepository {
         onProgress: (percent: Int, stage: String) -> Unit,
     ): Result<LyricTemplateLocalPack> = withContext(Dispatchers.IO) {
         runCatching {
-            val pack = localPack(context, item.id)
+            val pack = localPack(context, item.id, item)
             pack.directory.mkdirs()
 
-            val targets = listOfNotNull(
-                item.files["config"]?.let { Triple("config.json", pack.configFile, it) },
-                item.files["tracking_cache"]?.let { Triple("tracking_cache.json", pack.trackingCacheFile, it) },
-                item.files["base_video"]?.let { Triple("base_template.mp4", pack.baseVideoFile, it) },
-            )
+            val targets = item.files.entries
+                .filter { (key, ref) -> key != "thumb" && ref.path.isNotBlank() }
+                .map { (_, ref) ->
+                    val remoteName = ref.path.substringAfterLast('/').trim()
+                    Triple(remoteName, File(pack.directory, remoteName), ref)
+                }
+                .filter { (name, _, _) -> name.isNotEmpty() && !name.contains("..") }
+
             if (targets.isEmpty()) {
                 throw IOException("Metadata file template kosong.")
             }
@@ -148,7 +199,7 @@ object LyricTemplateRepository {
                     continue
                 }
                 val tmp = File(pack.directory, "$remoteName.part")
-                val url = "${SecurityGuard.cloudBaseUrl}/v1/lyric-templates/${item.id}/$remoteName"
+                val url = assetUrl(item.id, remoteName)
                 val req = Request.Builder()
                     .url(url)
                     .header("X-Device-Id", devHash)
@@ -273,6 +324,22 @@ object LyricTemplateRepository {
                         }
                     }
                 }
+                val textOptsArr = o.optJSONArray("text_options") ?: JSONArray()
+                val textOpts = buildList {
+                    for (j in 0 until textOptsArr.length()) {
+                        val t = textOptsArr.optJSONObject(j) ?: continue
+                        val k = t.optString("key").trim()
+                        if (k.isNotEmpty()) {
+                            add(
+                                TemplateTextOption(
+                                    key = k,
+                                    label = t.optString("label", k),
+                                    defaultValue = t.optString("default", ""),
+                                )
+                            )
+                        }
+                    }
+                }
                 val filesObj = o.optJSONObject("files") ?: JSONObject()
                 val files = buildMap {
                     filesObj.keys().forEach { key ->
@@ -287,6 +354,7 @@ object LyricTemplateRepository {
                         )
                     }
                 }
+                val vintageTone = o.optBoolean("vintage_tone", false)
                 add(
                     LyricTemplateItem(
                         id = id,
@@ -300,8 +368,14 @@ object LyricTemplateRepository {
                         durationSec = o.optDouble("duration_sec", 30.0),
                         minPhotos = o.optInt("min_photos", 1),
                         maxPhotos = o.optInt("max_photos", slots.size.coerceAtLeast(1)),
-                        vintageTone = o.optBoolean("vintage_tone", true),
+                        vintageTone = vintageTone,
+                        supportsVintageTone = o.optBoolean("supports_vintage_tone", vintageTone),
+                        previewMode = o.optString("preview_mode", if (files.containsKey("base_video")) "base_video" else "audio_poster"),
+                        previewVideoFile = o.optString("preview_video", if (files.containsKey("base_video")) "base_template.mp4" else ""),
+                        previewAudioFile = o.optString("preview_audio", ""),
+                        thumbFile = o.optString("thumb", ""),
                         slots = slots,
+                        textOptions = textOpts,
                         files = files,
                         totalBytes = o.optLong("total_bytes", 0L),
                         rendererClass = o.optString("renderer_class", ""),
