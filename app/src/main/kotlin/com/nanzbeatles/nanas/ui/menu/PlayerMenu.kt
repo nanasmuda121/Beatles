@@ -267,6 +267,36 @@ fun PlayerMenu(
         )
     }
 
+    val (advancedPlayerEnabled, onAdvancedPlayerEnabledChange) = rememberPreference(
+        com.nanzbeatles.nanas.constants.AdvancedPlayerEnabledKey,
+        defaultValue = false
+    )
+    val (advancedConfigJson, onAdvancedConfigJsonChange) = rememberPreference(
+        com.nanzbeatles.nanas.constants.AdvancedPlayerConfigJsonKey,
+        defaultValue = ""
+    )
+    val (advancedPresetsJson, onAdvancedPresetsJsonChange) = rememberPreference(
+        com.nanzbeatles.nanas.constants.AdvancedPlayerPresetsJsonKey,
+        defaultValue = ""
+    )
+    var showAdvancedEditorDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    if (showAdvancedEditorDialog) {
+        com.nanzbeatles.nanas.ui.player.AdvancedPlayerEditorDialog(
+            initialConfig = com.nanzbeatles.nanas.ui.player.AdvancedPlayerConfig.decode(advancedConfigJson),
+            customPresets = com.nanzbeatles.nanas.ui.player.AdvancedPlayerPresetStore.decodeCustomPresets(advancedPresetsJson),
+            onConfigChange = { next -> onAdvancedConfigJsonChange(next.encode()) },
+            onCustomPresetsChange = { next ->
+                onAdvancedPresetsJsonChange(
+                    com.nanzbeatles.nanas.ui.player.AdvancedPlayerPresetStore.encodeCustomPresets(next)
+                )
+            },
+            onDismiss = { showAdvancedEditorDialog = false },
+        )
+    }
+
     var showCrossfadeDialog by rememberSaveable {
         mutableStateOf(false)
     }
@@ -895,6 +925,66 @@ fun PlayerMenu(
                                 }
                             )
                         )
+                        add(
+                            Material3MenuItemData(
+                                title = { Text(text = "Advanced Player") },
+                                description = {
+                                    Text(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "Theme effects & 3D landscape mode",
+                                            "Efek tema & mode landscape 3D",
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.discover_tune),
+                                        contentDescription = null,
+                                        tint = if (advancedPlayerEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                },
+                                onClick = {
+                                    onAdvancedPlayerEnabledChange(!advancedPlayerEnabled)
+                                },
+                                trailingContent = {
+                                    MinimalGlassPillBadge(
+                                        text = if (advancedPlayerEnabled) {
+                                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("On", "Aktif")
+                                        } else {
+                                            com.nanzbeatles.nanas.utils.AppLocaleManager.localized("Off", "Mati")
+                                        },
+                                        highlighted = advancedPlayerEnabled
+                                    )
+                                }
+                            )
+                        )
+                        if (advancedPlayerEnabled) {
+                            add(
+                                Material3MenuItemData(
+                                    title = {
+                                        Text(
+                                            text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                                "Edit Advanced Player",
+                                                "Atur Advanced Player",
+                                            )
+                                        )
+                                    },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.fullscreen),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        showAdvancedEditorDialog = true
+                                    }
+                                )
+                            )
+                        }
                         add(
                             Material3MenuItemData(
                                 title = { Text(text = "Dynamic Island") },
