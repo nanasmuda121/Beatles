@@ -20,6 +20,17 @@ object LyricTemplateRendererFactory {
         pack: LyricTemplateLocalPack,
     ): LyricTemplateRenderer {
         return when (item.id) {
+            RetroArcade3dRenderer.ID -> {
+                val audio = pack.fileByName("audio.m4a")
+                    ?: error("Aset audio.m4a belum diunduh.")
+                RetroArcade3dRenderer(
+                    context = context.applicationContext,
+                    audioFile = audio,
+                    configFile = pack.fileByName("config.json"),
+                    antonFontFile = pack.fileByName("Anton-Regular.ttf"),
+                )
+            }
+
             Dangdut3PhotoV4Renderer.ID -> {
                 val baseVideo = pack.fileByName("base_template.mp4") ?: pack.baseVideoFile
                 val chassis = pack.fileByName("camera_chassis_rgba.png")
