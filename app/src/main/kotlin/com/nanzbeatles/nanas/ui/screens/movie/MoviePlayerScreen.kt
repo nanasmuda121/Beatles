@@ -480,7 +480,7 @@ fun MoviePlayerScreen(
                     },
             )
 
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = isHold2xActive && !isInPipMode,
                 enter = fadeIn(),
                 exit = fadeOut(),
