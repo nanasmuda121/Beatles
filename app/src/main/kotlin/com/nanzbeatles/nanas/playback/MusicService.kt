@@ -45,6 +45,7 @@ import androidx.media3.common.Player.REPEAT_MODE_OFF
 import androidx.media3.common.Player.REPEAT_MODE_ONE
 import androidx.media3.common.Player.STATE_IDLE
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -3407,9 +3408,27 @@ class MusicService :
         }
     }
 
+    private fun createVideoDataSourceFactory(): DataSource.Factory {
+        val okHttpClient = OkHttpClient
+            .Builder()
+            .proxy(YouTube.proxy)
+            .proxyAuthenticator { _, response ->
+                YouTube.proxyAuth?.let { auth ->
+                    response.request.newBuilder()
+                        .header("Proxy-Authorization", auth)
+                        .build()
+                } ?: response.request
+            }
+            .build()
+        return DefaultDataSource.Factory(this, OkHttpDataSource.Factory(okHttpClient))
+    }
+
     private fun createDataSourceFactory(): DataSource.Factory {
         return ResolvingDataSource.Factory(createCacheDataSource()) { dataSpec ->
-            val mediaId = (dataSpec.key ?: error("No media id")).removeSuffix("_video")
+            val mediaId = (dataSpec.key ?: error("No media id"))
+                .removeSuffix("_video_v")
+                .removeSuffix("_video_a")
+                .removeSuffix("_video")
 
             val requestedChunkLength = if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
                 CHUNK_LENGTH
@@ -4045,6 +4064,8 @@ class MusicService :
     private var currentVideoSourceMediaId: String? = null
     private var originalAudioMediaItem: MediaItem? = null
     private var videoSwitchJob: Job? = null
+    private var videoAudioCheckJob: Job? = null
+    private var videoAudioFallbackAttemptedMediaId: String? = null
     private var isInjectingVideoSource = false
     val isInjectingVideoSourcePublic: Boolean get() = isInjectingVideoSource
     // TV builds hold playback until the video's first frame is rendered so the
@@ -4101,8 +4122,13 @@ class MusicService :
         _selectedSubtitleIndex.value = index
     }
 
-    private fun resetVideoMode() {
-        videoSwitchJob?.cancel()
+    private fun clearVideoModeState(cancelSwitchJob: Boolean) {
+        if (cancelSwitchJob) {
+            videoSwitchJob?.cancel()
+        }
+        videoAudioCheckJob?.cancel()
+        videoAudioCheckJob = null
+        videoAudioFallbackAttemptedMediaId = null
         videoFirstFrameListener?.let { matchingListener ->
             runCatching { player.removeAnalyticsListener(matchingListener) }
         }
@@ -4118,6 +4144,57 @@ class MusicService :
         _videoModeMessage.value = null
         _availableSubtitles.value = emptyList()
         _selectedSubtitleIndex.value = -1
+    }
+
+    private fun resetVideoMode() {
+        clearVideoModeState(cancelSwitchJob = true)
+    }
+
+    private fun ensureAudioTrackEnabledAndVolumeRestored() {
+        runCatching {
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .build()
+        }
+        val fadeMult = sleepTimer.fadeVolumeMultiplierFlow.value
+        player.volume = if (isMuted.value) 0f else (playerVolume.value * fadeMult).coerceIn(0f, 1f)
+    }
+
+    override fun onTracksChanged(tracks: Tracks) {
+        if (!isVideoMode || _isVideoSwitching.value || isInjectingVideoSource || tracks.isEmpty) {
+            return
+        }
+        val hasVideoGroup = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+        val hasPlayableAudio = tracks.groups.any {
+            it.type == C.TRACK_TYPE_AUDIO && it.isSupported && it.isSelected
+        }
+        if (hasPlayableAudio) {
+            videoAudioCheckJob?.cancel()
+            videoAudioCheckJob = null
+            return
+        }
+        if (!hasVideoGroup) return
+
+        val mediaId = player.currentMediaItem?.mediaId ?: return
+        if (videoAudioFallbackAttemptedMediaId == mediaId) return
+
+        videoAudioCheckJob?.cancel()
+        videoAudioCheckJob = scope.launch {
+            delay(1500L)
+            if (!isVideoMode || _isVideoSwitching.value || isInjectingVideoSource) return@launch
+            if (player.currentMediaItem?.mediaId != mediaId) return@launch
+            val stillNoAudio = player.currentTracks.groups.none {
+                it.type == C.TRACK_TYPE_AUDIO && it.isSupported && it.isSelected
+            }
+            val stillHasVideo = player.currentTracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }
+            if (stillHasVideo && stillNoAudio) {
+                Timber.tag(TAG).w("onTracksChanged: Video mode has no playable audio track for $mediaId, falling back to audio")
+                videoAudioFallbackAttemptedMediaId = mediaId
+                _videoModeMessage.value = "Audio video tidak tersedia, memutar audio asli"
+                switchToAudioMode()
+            }
+        }
     }
 
     /**
@@ -4181,6 +4258,7 @@ class MusicService :
             val original = originalAudioMediaItem
             if (original != null) {
                 player.replaceMediaItem(index, original)
+                ensureAudioTrackEnabledAndVolumeRestored()
                 player.prepare()
                 if (position > 0) {
                     player.seekTo(index, position)
@@ -4405,7 +4483,15 @@ class MusicService :
                                     return@launch
                                 }
 
-                                val currentItem = player.getMediaItemAt(index)
+                                // Re-verify the queue item hasn't changed while fetching stream URLs
+                                if (player.currentMediaItem?.mediaId != mediaId) {
+                                    Timber.d("setVideoMode: Active media changed while resolving video for $mediaId, aborting switch")
+                                    return@launch
+                                }
+                                val currentIndex = player.currentMediaItemIndex
+                                val currentPos = player.currentPosition
+                                val currentlyPlaying = player.playWhenReady
+                                val currentItem = player.getMediaItemAt(currentIndex)
                                 Timber.d("setVideoMode: Current media item URI: ${currentItem.localConfiguration?.uri}")
 
                                 val readySubtitleConfigs = synchronized(subtitleConfigs) {
@@ -4415,7 +4501,7 @@ class MusicService :
                                 val videoMediaItemBuilder = currentItem.buildUpon()
                                     .setUri(primaryVideoUrl)
                                     .setMimeType(primaryMimeType)
-                                    .setCustomCacheKey(mediaId + "_video")
+                                    .setCustomCacheKey("${videoId}_video_v")
 
                                 if (ccEnabled && readySubtitleConfigs.isNotEmpty()) {
                                     videoMediaItemBuilder.setSubtitleConfigurations(readySubtitleConfigs)
@@ -4428,28 +4514,31 @@ class MusicService :
                                     player.trackSelectionParameters = player.trackSelectionParameters
                                         .buildUpon()
                                         .setPreferredTextLanguage("en")
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                                         .build()
                                 } else {
                                     player.trackSelectionParameters = player.trackSelectionParameters
                                         .buildUpon()
                                         .setPreferredTextLanguage(null)
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                                         .build()
                                 }
 
                                 // Pause before replacing so we don't briefly play from position 0
                                 player.playWhenReady = false
+                                var targetIndex = currentIndex
 
                                 when (streamSource) {
                                     is com.nanzbeatles.auravideo.BeatlesVideo.VideoStreamSource.Single -> {
-                                        Timber.d("setVideoMode: Replacing media item at index $index (single source)")
-                                        player.replaceMediaItem(index, videoMediaItem)
+                                        Timber.d("setVideoMode: Replacing media item at index $currentIndex (single source)")
+                                        player.replaceMediaItem(currentIndex, videoMediaItem)
                                     }
                                     is com.nanzbeatles.auravideo.BeatlesVideo.VideoStreamSource.Merged -> {
                                         // Build a MergingMediaSource of (video-only + audio-only)
-                                        // so we can actually expose 1080p+ — muxed YouTube
-                                        // streams cap below that.
+                                        // using a direct non-cached DataSourceFactory so video/audio
+                                        // streams never collide with stale audio cache entries.
                                         val factory = ProgressiveMediaSource.Factory(
-                                            createDataSourceFactory(),
+                                            createVideoDataSourceFactory(),
                                             ExtractorsFactory {
                                                 arrayOf(
                                                     MatroskaExtractor(),
@@ -4462,43 +4551,45 @@ class MusicService :
                                         val audioMediaItem = MediaItem.Builder()
                                             .setUri(streamSource.audioUrl)
                                             .setMimeType(streamSource.audioMimeType)
-                                            .setCustomCacheKey(mediaId + "_video_audio")
                                             .build()
                                         val audioSource = factory.createMediaSource(audioMediaItem)
                                         val merged = MergingMediaSource(true, true, videoSource, audioSource)
 
-                                        Timber.d("setVideoMode: Injecting MergingMediaSource at index $index (${streamSource.height}p video + audio)")
+                                        Timber.d("setVideoMode: Injecting MergingMediaSource at index $currentIndex (${streamSource.height}p video + audio)")
                                         // Insert the merged source AFTER the current item, then remove the
                                         // current (audio) item. ExoPlayer advances onto the merged source —
                                         // same mediaId, so NO onMediaItemTransition fires and no re-entrant
                                         // video switch is triggered. Removing the current item FIRST makes
                                         // ExoPlayer auto-advance to the NEXT song, firing a real transition
                                         // that races this job and ends up playing the wrong song or crashing.
-                                        val insertIndex = (index + 1).coerceAtMost(player.mediaItemCount)
+                                        val insertIndex = (currentIndex + 1).coerceAtMost(player.mediaItemCount)
                                         isInjectingVideoSource = true
                                         try {
                                             player.addMediaSource(insertIndex, merged)
-                                            player.removeMediaItem(index)
+                                            player.removeMediaItem(currentIndex)
+                                            targetIndex = (insertIndex - 1).coerceIn(0, (player.mediaItemCount - 1).coerceAtLeast(0))
                                         } finally {
                                             isInjectingVideoSource = false
                                         }
                                     }
                                 }
+                                ensureAudioTrackEnabledAndVolumeRestored()
                                 player.prepare()
                                 Timber.d("setVideoMode: Called prepare(), player state: ${player.playbackState}")
 
                                 // Seek BEFORE restoring playWhenReady to avoid playing from 0
-                                if (position > 0) {
-                                    player.seekTo(index, position)
-                                    Timber.d("setVideoMode: Seeked to position $position")
+                                if (currentPos > 0) {
+                                    player.seekTo(targetIndex, currentPos)
+                                    Timber.d("setVideoMode: Seeked to index=$targetIndex position=$currentPos")
                                 }
-                                if (isTvDevice && wasPlaying) {
+                                if (isTvDevice && currentlyPlaying) {
                                     // TV: hold playback silent until the first frame is actually
                                     // rendered, so we never hear the audio before the video shows.
-                                    waitForFirstVideoFrameThenResume(wasPlaying)
+                                    waitForFirstVideoFrameThenResume(currentlyPlaying)
                                 } else {
-                                    player.playWhenReady = wasPlaying
+                                    player.playWhenReady = currentlyPlaying
                                 }
+                                videoAudioFallbackAttemptedMediaId = null
                                 isVideoMode = true
                                 _videoModeEnabled.value = true
                                 currentVideoSourceMediaId = mediaId
@@ -4535,14 +4626,14 @@ class MusicService :
                     if (original != null) {
                         // Replace current item with original audio item without clearing queue
                         player.replaceMediaItem(index, original)
-                        player.seekTo(index, position)
+                        ensureAudioTrackEnabledAndVolumeRestored()
+                        player.prepare()
+                        if (position > 0) {
+                            player.seekTo(index, position)
+                        }
                         player.playWhenReady = wasPlaying
                     }
-                    isVideoMode = false
-                    _videoModeEnabled.value = false
-                    currentVideoUrl = null
-                    currentVideoSourceMediaId = null
-                    originalAudioMediaItem = null
+                    clearVideoModeState(cancelSwitchJob = false)
                     Timber.d("setVideoMode: Switched back to audio")
                 }
             } catch (e: Exception) {

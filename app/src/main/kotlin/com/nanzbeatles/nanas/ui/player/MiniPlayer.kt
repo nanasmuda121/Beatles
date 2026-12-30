@@ -925,18 +925,24 @@ private fun NewMiniPlayer(
                     mediaMetadata?.artists?.firstOrNull()?.id?.let { artistId ->
                         SubscribeButton(artistId = artistId, metadata = mediaMetadata!!)
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
                 }
 
                 // Favorite button - Beatles button preserved
                 if (showFavorite) {
                     mediaMetadata?.let { FavoriteButton(songId = it.id) }
-                    if (showPlayPause) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
+                    Spacer(modifier = Modifier.width(2.dp))
                 }
 
-                // Dedicated Play/Pause button - Beatles button preserved
+                // Compact < = > playback controls (previous, play/pause, next)
+                NewMiniPlayerSkipButton(
+                    iconRes = R.drawable.skip_previous,
+                    contentDesc = "Previous",
+                    enabled = (canSkipPrevious || playbackState != Player.STATE_IDLE) && !isListenTogetherGuest,
+                    onSurfaceColor = onSurfaceColor,
+                    onClick = { playerConnection.seekToPrevious() },
+                )
+
                 if (showPlayPause) {
                     NewMiniPlayerPlayPauseButton(
                         playbackState = playbackState,
@@ -949,6 +955,14 @@ private fun NewMiniPlayer(
                         onSurfaceColor = onSurfaceColor
                     )
                 }
+
+                NewMiniPlayerSkipButton(
+                    iconRes = R.drawable.skip_next,
+                    contentDesc = "Next",
+                    enabled = canSkipNext && !isListenTogetherGuest,
+                    onSurfaceColor = onSurfaceColor,
+                    onClick = { playerConnection.seekToNext() },
+                )
             }
         }
     }
@@ -1308,6 +1322,20 @@ private fun LegacyMiniPlayer(
                 }
             }
 
+            IconButton(
+                enabled = (canSkipPrevious || playbackState != Player.STATE_IDLE) && !isListenTogetherGuest,
+                onClick = if (isListenTogetherGuest) ({}) else ({ playerConnection.seekToPrevious() }),
+                modifier = Modifier.size(38.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.skip_previous),
+                    contentDescription = "Previous",
+                    tint = (if (isDark) Color.White else Color.Black).copy(
+                        alpha = if ((canSkipPrevious || playbackState != Player.STATE_IDLE) && !isListenTogetherGuest) 1f else 0.35f
+                    ),
+                )
+            }
+
             LegacyPlayPauseButton(
                 playbackState = playbackState,
                 isCasting = isCasting,
@@ -1317,13 +1345,16 @@ private fun LegacyMiniPlayer(
             )
 
             IconButton(
-                    enabled = canSkipNext && !isListenTogetherGuest,
-                    onClick = if (isListenTogetherGuest) ({}) else ({ playerConnection.seekToNext() }),
+                enabled = canSkipNext && !isListenTogetherGuest,
+                onClick = if (isListenTogetherGuest) ({}) else ({ playerConnection.seekToNext() }),
+                modifier = Modifier.size(38.dp),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.skip_next),
-                    contentDescription = null,
-                    tint = if (isDark) Color.White else Color.Black
+                    contentDescription = "Next",
+                    tint = (if (isDark) Color.White else Color.Black).copy(
+                        alpha = if (canSkipNext && !isListenTogetherGuest) 1f else 0.35f
+                    ),
                 )
             }
         }
@@ -1509,7 +1540,7 @@ private fun SubscribeButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(34.dp)
+            .size(28.dp)
             .clip(CircleShape)
             .background(
                 if (isSubscribed) themedAccent.copy(alpha = if (isDark) 0.18f else 0.14f)
@@ -1539,7 +1570,31 @@ private fun SubscribeButton(
             painter = painterResource(if (isSubscribed) R.drawable.subscribed else R.drawable.subscribe),
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun NewMiniPlayerSkipButton(
+    iconRes: Int,
+    contentDesc: String,
+    enabled: Boolean,
+    onSurfaceColor: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDesc,
+            tint = onSurfaceColor.copy(alpha = if (enabled) 0.94f else 0.32f),
+            modifier = Modifier.size(19.dp)
         )
     }
 }
@@ -1574,7 +1629,7 @@ private fun NewMiniPlayerPlayPauseButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(34.dp)
+            .size(30.dp)
             .clip(CircleShape)
             .clickable {
                 if (isListenTogetherGuest) {
@@ -1621,7 +1676,7 @@ private fun FavoriteButton(songId: String) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(34.dp)
+            .size(28.dp)
             .clip(CircleShape)
             .background(
                 if (isLiked) errorColor.copy(alpha = if (isDark) 0.16f else 0.12f)
@@ -1633,7 +1688,7 @@ private fun FavoriteButton(songId: String) {
             painter = painterResource(if (isLiked) R.drawable.favorite else R.drawable.favorite_border),
             contentDescription = null,
             tint = if (isLiked) errorColor else unlikedTint,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }

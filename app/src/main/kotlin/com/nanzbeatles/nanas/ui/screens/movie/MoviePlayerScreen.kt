@@ -25,6 +25,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -66,9 +68,12 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VideoSettings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -80,6 +85,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +97,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -151,6 +158,9 @@ fun MoviePlayerScreen(
     var isControlsVisible by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
     var useZoomFill by rememberSaveable { mutableStateOf(false) }
+    var playbackSpeed by rememberSaveable { mutableFloatStateOf(1f) }
+    var isHold2xActive by remember { mutableStateOf(false) }
+    var showSpeedMenu by remember { mutableStateOf(false) }
 
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -326,9 +336,15 @@ fun MoviePlayerScreen(
         }
     }
 
+    // Apply selected or hold-to-2x playback speed continuously across episode/quality switches
+    val effectivePlaybackSpeed = if (isHold2xActive) 2f else playbackSpeed
+    LaunchedEffect(exoPlayer, effectivePlaybackSpeed) {
+        exoPlayer.setPlaybackSpeed(effectivePlaybackSpeed)
+    }
+
     // Auto-hide controls after 4 seconds while playing
-    LaunchedEffect(isControlsVisible, isPlaying, isLocked) {
-        if (isControlsVisible && isPlaying && !isLocked) {
+    LaunchedEffect(isControlsVisible, isPlaying, isLocked, showSpeedMenu) {
+        if (isControlsVisible && isPlaying && !isLocked && !showSpeedMenu) {
             delay(4000L)
             isControlsVisible = false
         }
@@ -445,13 +461,58 @@ fun MoviePlayerScreen(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        isControlsVisible = !isControlsVisible
+                    .pointerInput(isLocked) {
+                        detectTapGestures(
+                            onTap = { isControlsVisible = !isControlsVisible },
+                            onLongPress = {
+                                if (!isLocked) {
+                                    isHold2xActive = true
+                                }
+                            },
+                            onPress = {
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    isHold2xActive = false
+                                }
+                            },
+                        )
                     },
             )
+
+            AnimatedVisibility(
+                visible = isHold2xActive && !isInPipMode,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 18.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, CinemaPalette.AccentRed.copy(alpha = 0.7f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "2x",
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.FastForward,
+                            contentDescription = null,
+                            tint = CinemaPalette.AccentRed,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
 
             if (!isInPipMode) {
                 val overlayModel = OverlayUiModel(
@@ -469,6 +530,8 @@ fun MoviePlayerScreen(
                     inWatchlist = uiState.inWatchlist,
                     hasPrevEpisode = prevPair != null && !uiState.isPlayingTrailer,
                     hasNextEpisode = nextPair != null && !uiState.isPlayingTrailer,
+                    playbackSpeed = playbackSpeed,
+                    showSpeedMenu = showSpeedMenu,
                 )
                 val overlayActions = OverlayActions(
                     onBack = {
@@ -507,6 +570,12 @@ fun MoviePlayerScreen(
                     onRetry = {
                         viewModel.start(detailPath, subjectId, uiState.currentSeason, uiState.currentEpisode, playTrailerOnly)
                     },
+                    onToggleSpeedMenu = { showSpeedMenu = !showSpeedMenu },
+                    onDismissSpeedMenu = { showSpeedMenu = false },
+                    onSelectSpeed = { speed ->
+                        playbackSpeed = speed
+                        showSpeedMenu = false
+                    },
                 )
                 PlayerControlsOverlay(model = overlayModel, actions = overlayActions)
             }
@@ -541,10 +610,12 @@ fun MoviePlayerScreen(
                 currentEpisode = uiState.currentEpisode,
                 hasPrevEpisode = prevPair != null && !uiState.isPlayingTrailer,
                 hasNextEpisode = nextPair != null && !uiState.isPlayingTrailer,
+                playbackSpeed = playbackSpeed,
             )
             val sheetActions = SheetActions(
                 onSelectStream = viewModel::selectStream,
                 onSelectSubtitle = viewModel::selectSubtitle,
+                onSelectSpeed = { playbackSpeed = it },
                 onDownloadOffline = {
                     val target = selectedStream ?: uiState.streamResult?.streams?.firstOrNull()
                     if (target != null) viewModel.downloadCurrentEpisode(target)
@@ -564,6 +635,17 @@ fun MoviePlayerScreen(
     }
 }
 
+private val movieSpeedOptions = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+
+private fun formatMovieSpeed(speed: Float): String {
+    return when {
+        speed == 1f -> "1x"
+        speed == 2f -> "2x"
+        speed == 1.5f -> "1.5x"
+        else -> "${speed}x"
+    }
+}
+
 private data class OverlayUiModel(
     val visible: Boolean,
     val isLocked: Boolean,
@@ -579,6 +661,8 @@ private data class OverlayUiModel(
     val inWatchlist: Boolean,
     val hasPrevEpisode: Boolean,
     val hasNextEpisode: Boolean,
+    val playbackSpeed: Float,
+    val showSpeedMenu: Boolean,
 )
 
 private data class OverlayActions(
@@ -594,6 +678,9 @@ private data class OverlayActions(
     val onPrevEpisode: () -> Unit,
     val onNextEpisode: () -> Unit,
     val onRetry: () -> Unit,
+    val onToggleSpeedMenu: () -> Unit,
+    val onDismissSpeedMenu: () -> Unit,
+    val onSelectSpeed: (Float) -> Unit,
 )
 
 private data class SheetUiModel(
@@ -612,11 +699,13 @@ private data class SheetUiModel(
     val currentEpisode: Int,
     val hasPrevEpisode: Boolean,
     val hasNextEpisode: Boolean,
+    val playbackSpeed: Float,
 )
 
 private data class SheetActions(
     val onSelectStream: (MovieStream) -> Unit,
     val onSelectSubtitle: (MovieSubtitle?) -> Unit,
+    val onSelectSpeed: (Float) -> Unit,
     val onDownloadOffline: () -> Unit,
     val onPrevEpisode: () -> Unit,
     val onNextEpisode: () -> Unit,
@@ -823,6 +912,51 @@ private fun PlayerControlsOverlay(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
+                Box {
+                    Surface(
+                        onClick = actions.onToggleSpeedMenu,
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (model.playbackSpeed != 1f) {
+                            CinemaPalette.AccentRed
+                        } else {
+                            Color.Black.copy(alpha = 0.50f)
+                        },
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (model.playbackSpeed != 1f) CinemaPalette.AccentRed else Color.White.copy(alpha = 0.30f),
+                        ),
+                    ) {
+                        Text(
+                            text = formatMovieSpeed(model.playbackSpeed),
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = model.showSpeedMenu,
+                        onDismissRequest = actions.onDismissSpeedMenu,
+                    ) {
+                        movieSpeedOptions.forEach { speed ->
+                            val selected = speed == model.playbackSpeed
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (speed == 1f) {
+                                            AppLocaleManager.localized("1x (Normal)", "1x (Normal)")
+                                        } else {
+                                            formatMovieSpeed(speed)
+                                        },
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) CinemaPalette.AccentRed else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                },
+                                onClick = { actions.onSelectSpeed(speed) },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1050,6 +1184,24 @@ private fun PlayerDetailsAndControlsSheet(
                                 onClick = { actions.onSelectStream(s) },
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        item(key = "speed_row") {
+            SelectorChipGroup(
+                icon = Icons.Rounded.Speed,
+                title = AppLocaleManager.localized("Playback Speed", "Kecepatan Putar"),
+            ) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(movieSpeedOptions, key = { it.toString() }) { speed ->
+                        val active = speed == model.playbackSpeed
+                        ChoicePill(
+                            label = if (speed == 1f) "1x" else formatMovieSpeed(speed),
+                            active = active,
+                            onClick = { actions.onSelectSpeed(speed) },
+                        )
                     }
                 }
             }

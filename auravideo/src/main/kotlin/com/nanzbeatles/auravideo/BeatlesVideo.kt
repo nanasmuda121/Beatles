@@ -130,11 +130,12 @@ object BeatlesVideo {
             }
         }
 
-        // Fallback: if no quality at or below preferred found, find any quality
-        return if (requireAudio && filteredStreams.isNotEmpty()) {
+        // Fallback: if no quality at or below preferred found, find any quality matching audio requirement.
+        // Never return a video-only stream when requireAudio is true.
+        return if (requireAudio) {
             filteredStreams.maxByOrNull { it.height }
         } else {
-            streams.maxByOrNull { it.height }
+            filteredStreams.maxByOrNull { it.height } ?: streams.maxByOrNull { it.height }
         }
     }
 
@@ -516,20 +517,103 @@ object BeatlesVideo {
         return base == "video/mp4" || base == "video/3gpp"
     }
 
+    private val muxedVideoItags = setOf(17, 18, 22, 37, 38, 43, 44, 45, 46)
+
+    private fun hasMuxedAudio(
+        format: com.nanzbeatles.innertube.models.response.PlayerResponse.StreamingData.Format
+    ): Boolean =
+        format.audioQuality != null ||
+            format.audioSampleRate != null ||
+            format.audioChannels != null ||
+            format.itag in muxedVideoItags
+
     /**
      * Pick the best audio-only stream — prefer the highest-bitrate MP4/M4A
-     * (AAC) for ExoPlayer compatibility, falling back to anything else.
+     * (AAC) for broad Android ExoPlayer compatibility (e.g. Exynos/MediaTek),
+     * falling back to anything else with a non-blank URL.
      */
     private fun pickBestAudioStream(
         audioStreams: List<org.schabi.newpipe.extractor.stream.AudioStream>
     ): org.schabi.newpipe.extractor.stream.AudioStream? {
-        if (audioStreams.isEmpty()) return null
-        val mp4Audios = audioStreams.filter {
+        val valid = audioStreams.filter { !(it.content ?: it.url).isNullOrBlank() }
+        if (valid.isEmpty()) return null
+        val mp4Audios = valid.filter {
             val mime = it.format?.mimeType?.split(";")?.first()?.trim()
             mime == "audio/mp4" || mime == "audio/m4a"
         }
         return mp4Audios.maxByOrNull { it.averageBitrate }
-            ?: audioStreams.maxByOrNull { it.averageBitrate }
+            ?: valid.maxByOrNull { it.averageBitrate }
+    }
+
+    private fun pickBestAudioFormat(
+        adaptiveFormats: List<com.nanzbeatles.innertube.models.response.PlayerResponse.StreamingData.Format>
+    ): com.nanzbeatles.innertube.models.response.PlayerResponse.StreamingData.Format? {
+        val audioOnly = adaptiveFormats.filter { it.isAudio && !it.isVideo }
+        if (audioOnly.isEmpty()) return null
+        val originals = audioOnly.filter { it.isOriginal }.ifEmpty { audioOnly }
+        val mp4Audios = originals.filter {
+            val mime = sanitizeMimeType(it.mimeType)
+            mime == "audio/mp4" || mime == "audio/m4a"
+        }
+        return mp4Audios.maxByOrNull { it.averageBitrate ?: it.bitrate }
+            ?: originals.maxByOrNull { it.averageBitrate ?: it.bitrate }
+    }
+
+    private suspend fun getFallbackVideoStreamSource(videoId: String): VideoStreamSource? {
+        Log.d(TAG, "getFallbackVideoStreamSource: NewPipe unavailable, trying YouTube player API")
+        val fallbackClients = listOf(VISIONOS, ANDROID_VR_1_65_10, IPADOS, WEB_REMIX)
+        for (client in fallbackClients) {
+            val playerResponse = YouTube.player(videoId, client = client, setLogin = client == WEB_REMIX).getOrNull() ?: continue
+            if (playerResponse.playabilityStatus.status != "OK") continue
+            val streamingData = playerResponse.streamingData ?: continue
+
+            val needsDeobfuscation = streamingData.formats?.any { it.signatureCipher != null || it.cipher != null } == true ||
+                streamingData.adaptiveFormats.any { it.signatureCipher != null || it.cipher != null }
+
+            val muxedFormats = streamingData.formats ?: emptyList()
+            val mp4MuxedFormats = muxedFormats.filter { isMp4Format(it.mimeType) }
+
+            for (formats in listOf(mp4MuxedFormats, muxedFormats)) {
+                val bestFormat = findBestFormat(formats, currentPreferredQuality, requireAudio = true)
+                var url = bestFormat?.url
+                if (url == null && bestFormat != null && needsDeobfuscation) {
+                    url = NewPipeExtractor.getStreamUrl(bestFormat, videoId)
+                }
+                if (!url.isNullOrBlank() && bestFormat != null) {
+                    Log.d(TAG, "getFallbackVideoStreamSource: Using YouTube (${client.clientName}) muxed ${bestFormat.height}p")
+                    return VideoStreamSource.Single(url, sanitizeMimeType(bestFormat.mimeType))
+                }
+            }
+
+            // Never return a video-only adaptive stream as Single — pair it with an audio-only track.
+            val adaptiveFormats = streamingData.adaptiveFormats
+            val mp4AdaptiveFormats = adaptiveFormats.filter { isMp4Format(it.mimeType) }
+            val bestAudio = pickBestAudioFormat(adaptiveFormats)
+            var audioUrl = bestAudio?.url
+            if (audioUrl == null && bestAudio != null && needsDeobfuscation) {
+                audioUrl = NewPipeExtractor.getStreamUrl(bestAudio, videoId)
+            }
+            if (!audioUrl.isNullOrBlank() && bestAudio != null) {
+                for (formats in listOf(mp4AdaptiveFormats, adaptiveFormats)) {
+                    val bestVideo = findBestFormat(formats, currentPreferredQuality, requireAudio = false)
+                    var videoUrl = bestVideo?.url
+                    if (videoUrl == null && bestVideo != null && needsDeobfuscation) {
+                        videoUrl = NewPipeExtractor.getStreamUrl(bestVideo, videoId)
+                    }
+                    if (!videoUrl.isNullOrBlank() && bestVideo != null) {
+                        Log.d(TAG, "getFallbackVideoStreamSource: Using YouTube (${client.clientName}) MERGED ${bestVideo.height}p + audio")
+                        return VideoStreamSource.Merged(
+                            videoUrl = videoUrl,
+                            videoMimeType = sanitizeMimeType(bestVideo.mimeType),
+                            audioUrl = audioUrl,
+                            audioMimeType = sanitizeMimeType(bestAudio.mimeType),
+                            height = bestVideo.height ?: 0,
+                        )
+                    }
+                }
+            }
+        }
+        return null
     }
 
     /**
@@ -575,7 +659,7 @@ object BeatlesVideo {
                         videoUrl = videoUrl,
                         videoMimeType = sanitizeMimeTypeForExoPlayer(videoOnly.format?.mimeType),
                         audioUrl = audioUrl,
-                        audioMimeType = sanitizeMimeType(audioOnly.format?.mimeType),
+                        audioMimeType = sanitizeMimeType(audioOnly.format?.mimeType ?: "audio/mp4"),
                         height = videoOnly.height,
                     )
                 }
@@ -615,13 +699,10 @@ object BeatlesVideo {
             mergedSource()?.let { return@runCatching it }
         }
 
-        // Fall back to the older resolver, which includes the YouTube player API
-        // fallback if NewPipe cannot extract stream info at all.
-        val singleResult = runCatching { getVideoStreamUrl(videoId).getOrThrow() }
-            .getOrNull()
-            ?: throw Exception("No playable video stream found")
-
-        VideoStreamSource.Single(singleResult.url, singleResult.mimeType)
+        // Fall back to YouTube player API while strictly keeping audio (either muxed
+        // Single or video+audio Merged). Never return a silent video-only stream as Single.
+        getFallbackVideoStreamSource(videoId)
+            ?: throw Exception("No playable video stream with audio found")
     }
 
     /**
@@ -763,8 +844,10 @@ object BeatlesVideo {
     ): com.nanzbeatles.innertube.models.response.PlayerResponse.StreamingData.Format? {
         if (formats.isEmpty()) return null
 
-        // Filter to video formats
-        val videoFormats = formats.filter { it.isVideo && it.height != null }
+        // Filter to video formats (and require embedded audio when requested)
+        val videoFormats = formats.filter {
+            it.isVideo && it.height != null && (!requireAudio || hasMuxedAudio(it))
+        }
 
         // Try to find exact quality match first
         val targetHeight = quality.height
