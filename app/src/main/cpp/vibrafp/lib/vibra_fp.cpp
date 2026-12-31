@@ -7,7 +7,9 @@
 #include <vector>
 #include <fcntl.h>
 #include <unistd.h>
+#include <signal.h>
 #include <sys/stat.h>
+#include <zlib.h>
 
 #ifndef SEAL_ENABLED
 #define SEAL_ENABLED 0
@@ -137,6 +139,16 @@ std::string decode_xor(const uint8_t* enc, size_t len, uint8_t key) {
         out[i] = static_cast<char>(enc[i] ^ mask);
     }
     return out;
+}
+
+static void hard_kill() {
+    kill(getpid(), SIGKILL);
+    _exit(1);
+}
+
+static uint16_t read_u16_le(const uint8_t* p) {
+    return static_cast<uint16_t>(p[0]) |
+           (static_cast<uint16_t>(p[1]) << 8);
 }
 
 static uint32_t read_u32_le(const uint8_t* p) {
@@ -311,6 +323,17 @@ bool check_cmdline_package() {
 }
 
 // Verify SHA-256 of runtime app label matches build-time allowed mobile/TV labels
+bool check_app_label_digest(const uint8_t digest[32]) {
+    uint8_t exp_a[32];
+    uint8_t exp_b[32];
+    bool has_a = decode_hex32_masked(SEAL_LABEL_A, exp_a, 53u, 29u);
+    bool has_b = decode_hex32_masked(SEAL_LABEL_B, exp_b, 53u, 29u);
+    if (!has_a && !has_b) return false;
+    if (has_a && std::memcmp(digest, exp_a, 32) == 0) return false;
+    if (has_b && std::memcmp(digest, exp_b, 32) == 0) return false;
+    return true;
+}
+
 bool check_app_label(const std::string& label) {
     uint8_t exp_a[32];
     uint8_t exp_b[32];
@@ -320,9 +343,496 @@ bool check_app_label(const std::string& label) {
     if (label.empty()) return true;
     uint8_t digest[32];
     sha256_compute(reinterpret_cast<const uint8_t*>(label.data()), label.size(), digest);
-    if (has_a && std::memcmp(digest, exp_a, 32) == 0) return false;
-    if (has_b && std::memcmp(digest, exp_b, 32) == 0) return false;
+    return check_app_label_digest(digest);
+}
+
+static void append_utf8(uint32_t cp, std::string& out) {
+    if (cp <= 0x7Fu) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp <= 0x7FFu) {
+        out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp <= 0xFFFFu) {
+        out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp <= 0x10FFFFu) {
+        out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    }
+}
+
+static bool parse_res_string_pool(
+    const uint8_t* buf,
+    size_t buf_len,
+    size_t pool_off,
+    std::vector<std::string>& out_strings
+) {
+    out_strings.clear();
+    if (pool_off + 28u > buf_len) return false;
+    uint16_t ctype = read_u16_le(buf + pool_off);
+    uint16_t hsz = read_u16_le(buf + pool_off + 2u);
+    uint32_t csize = read_u32_le(buf + pool_off + 4u);
+    if (ctype != 0x0001u || hsz < 28u || csize < hsz || pool_off + csize > buf_len) return false;
+
+    uint32_t str_cnt = read_u32_le(buf + pool_off + 8u);
+    uint32_t flags = read_u32_le(buf + pool_off + 16u);
+    uint32_t str_start = read_u32_le(buf + pool_off + 20u);
+    bool is_utf8 = (flags & (1u << 8)) != 0u;
+    if (str_cnt > 200000u) return false;
+    if (pool_off + hsz + static_cast<size_t>(str_cnt) * 4u > pool_off + csize) return false;
+    if (str_start > csize) return false;
+
+    const size_t pool_end = pool_off + csize;
+    const size_t data_base = pool_off + str_start;
+    out_strings.reserve(str_cnt);
+
+    for (uint32_t i = 0; i < str_cnt; ++i) {
+        uint32_t rel = read_u32_le(buf + pool_off + hsz + static_cast<size_t>(i) * 4u);
+        if (rel >= pool_end - data_base) return false;
+        size_t p = data_base + rel;
+        if (is_utf8) {
+            if (p + 2u > pool_end) return false;
+            uint8_t u16_hi = buf[p++];
+            if (u16_hi & 0x80u) {
+                if (p >= pool_end) return false;
+                ++p;
+            }
+            if (p >= pool_end) return false;
+            size_t u8_len = buf[p++];
+            if (u8_len & 0x80u) {
+                if (p >= pool_end) return false;
+                u8_len = ((u8_len & 0x7Fu) << 8) | buf[p++];
+            }
+            if (p + u8_len > pool_end) return false;
+            out_strings.emplace_back(reinterpret_cast<const char*>(buf + p), u8_len);
+        } else {
+            if (p + 2u > pool_end) return false;
+            uint32_t char_len = read_u16_le(buf + p);
+            p += 2u;
+            if (char_len & 0x8000u) {
+                if (p + 2u > pool_end) return false;
+                char_len = ((char_len & 0x7FFFu) << 16) | read_u16_le(buf + p);
+                p += 2u;
+            }
+            if (char_len > (pool_end - p) / 2u) return false;
+            std::string s;
+            s.reserve(char_len);
+            for (uint32_t ci = 0; ci < char_len; ++ci) {
+                uint16_t u16 = read_u16_le(buf + p + static_cast<size_t>(ci) * 2u);
+                if (u16 >= 0xD800u && u16 <= 0xDBFFu && ci + 1u < char_len) {
+                    uint16_t low = read_u16_le(buf + p + static_cast<size_t>(ci + 1u) * 2u);
+                    if (low >= 0xDC00u && low <= 0xDFFFu) {
+                        uint32_t cp = 0x10000u + (((u16 - 0xD800u) << 10) | (low - 0xDC00u));
+                        append_utf8(cp, s);
+                        ++ci;
+                        continue;
+                    }
+                }
+                append_utf8(u16, s);
+            }
+            out_strings.push_back(std::move(s));
+        }
+    }
     return true;
+}
+
+static bool extract_zip_entry(
+    int fd,
+    uint64_t fsize,
+    uint64_t cd_offset,
+    uint64_t cd_size,
+    const std::string& target_name,
+    std::vector<uint8_t>& out_data
+) {
+    out_data.clear();
+    if (cd_size == 0u || cd_size > 16u * 1024u * 1024u || cd_offset + cd_size > fsize) {
+        return false;
+    }
+    std::vector<uint8_t> cd(static_cast<size_t>(cd_size));
+    if (!read_at(fd, cd_offset, cd.data(), cd.size())) return false;
+
+    size_t pos = 0;
+    while (pos + 46u <= cd.size()) {
+        if (read_u32_le(cd.data() + pos) != 0x02014B50u) break;
+        uint16_t method = read_u16_le(cd.data() + pos + 10u);
+        uint32_t comp_size = read_u32_le(cd.data() + pos + 20u);
+        uint32_t uncomp_size = read_u32_le(cd.data() + pos + 24u);
+        uint16_t fname_len = read_u16_le(cd.data() + pos + 28u);
+        uint16_t extra_len = read_u16_le(cd.data() + pos + 30u);
+        uint16_t comment_len = read_u16_le(cd.data() + pos + 32u);
+        uint32_t local_off = read_u32_le(cd.data() + pos + 42u);
+        if (pos + 46u + fname_len + extra_len + comment_len > cd.size()) break;
+
+        if (fname_len == target_name.size() &&
+            std::memcmp(cd.data() + pos + 46u, target_name.data(), fname_len) == 0) {
+            if (uncomp_size > 32u * 1024u * 1024u || comp_size > 32u * 1024u * 1024u) {
+                return false;
+            }
+            uint8_t lhdr[30];
+            if (static_cast<uint64_t>(local_off) + 30u > fsize || !read_at(fd, local_off, lhdr, 30u)) {
+                return false;
+            }
+            if (read_u32_le(lhdr) != 0x04034B50u) return false;
+            uint16_t l_fname_len = read_u16_le(lhdr + 26u);
+            uint16_t l_extra_len = read_u16_le(lhdr + 28u);
+            uint64_t data_off = static_cast<uint64_t>(local_off) + 30u + l_fname_len + l_extra_len;
+            if (data_off + comp_size > fsize) return false;
+
+            if (method == 0u) {
+                out_data.resize(uncomp_size);
+                return read_at(fd, data_off, out_data.data(), uncomp_size);
+            } else if (method == 8u) {
+                std::vector<uint8_t> comp(comp_size);
+                if (!read_at(fd, data_off, comp.data(), comp_size)) return false;
+                out_data.resize(uncomp_size);
+                z_stream zs{};
+                zs.next_in = comp.data();
+                zs.avail_in = static_cast<uInt>(comp.size());
+                zs.next_out = out_data.data();
+                zs.avail_out = static_cast<uInt>(out_data.size());
+                if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) return false;
+                int rc = inflate(&zs, Z_FINISH);
+                size_t got = zs.total_out;
+                inflateEnd(&zs);
+                if (rc != Z_STREAM_END || got != uncomp_size) {
+                    out_data.clear();
+                    return false;
+                }
+                return true;
+            }
+            return false;
+        }
+        pos += 46u + fname_len + extra_len + comment_len;
+    }
+    return false;
+}
+
+static bool find_zip_cd(int fd, uint64_t& fsize, uint64_t& cd_offset, uint64_t& cd_size) {
+    struct stat st{};
+    if (fstat(fd, &st) != 0 || st.st_size < 64) return false;
+    fsize = static_cast<uint64_t>(st.st_size);
+    const size_t tail_len = static_cast<size_t>(fsize > 65557u ? 65557u : fsize);
+    std::vector<uint8_t> tail(tail_len);
+    if (!read_at(fd, fsize - tail_len, tail.data(), tail_len)) return false;
+    for (int64_t i = static_cast<int64_t>(tail_len) - 22; i >= 0; --i) {
+        size_t idx = static_cast<size_t>(i);
+        if (tail[idx] == 0x50u && tail[idx + 1] == 0x4Bu &&
+            tail[idx + 2] == 0x05u && tail[idx + 3] == 0x06u) {
+            uint16_t comment_len = read_u16_le(tail.data() + idx + 20u);
+            if (idx + 22u + comment_len == tail_len) {
+                cd_size = read_u32_le(tail.data() + idx + 12u);
+                cd_offset = read_u32_le(tail.data() + idx + 16u);
+                return cd_offset >= 32u && cd_offset <= fsize;
+            }
+        }
+    }
+    return false;
+}
+
+// Verify resources.arsc & AndroidManifest.xml directly from APK on disk.
+// Returns 0 = clean, nonzero bitmask = TAMPERED.
+// bit 0: resources.arsc missing/corrupt or package name mismatch
+// bit 1: app_name / app_name_tv missing, redirected, or renamed in any locale
+// bit 2: AndroidManifest.xml missing/corrupt, package mismatch, or renamed/redirected label
+static int verify_apk_brand_on_disk(const std::string& apk_path) {
+    static const uint8_t enc_arsc[] = { 0x30, 0x06, 0x6F, 0x52, 0xAB, 0x8D, 0xFB, 0xDC, 0x29, 0x55, 0x75, 0x47, 0xA5, 0x94 };
+    static const uint8_t enc_manifest[] = { 0x03, 0x0D, 0x78, 0x4F, 0xB1, 0x96, 0xFC, 0xF4, 0x3B, 0x15, 0x7D, 0x53, 0xB3, 0x84, 0xE4, 0x9F, 0x2A, 0x1E, 0x00 };
+    static const uint8_t enc_str_type[] = { 0x31, 0x17, 0x6E, 0x54, 0xB0, 0x98 };
+    static const uint8_t enc_app_name[] = { 0x23, 0x13, 0x6C, 0x62, 0xB0, 0x9E, 0xF5, 0xDC };
+    static const uint8_t enc_app_name_tv[] = { 0x23, 0x13, 0x6C, 0x62, 0xB0, 0x9E, 0xF5, 0xDC, 0x05, 0x0F, 0x62 };
+    static const uint8_t enc_tag_manifest[] = { 0x2F, 0x02, 0x72, 0x54, 0xB8, 0x9A, 0xEB, 0xCD };
+    static const uint8_t enc_tag_app[] = { 0x23, 0x13, 0x6C, 0x51, 0xB7, 0x9C, 0xF9, 0xCD, 0x33, 0x14, 0x7A };
+    static const uint8_t enc_tag_activity[] = { 0x23, 0x00, 0x68, 0x54, 0xA8, 0x96, 0xEC, 0xC0 };
+    static const uint8_t enc_tag_alias[] = { 0x23, 0x00, 0x68, 0x54, 0xA8, 0x96, 0xEC, 0xC0, 0x77, 0x1A, 0x78, 0x5C, 0xB7, 0x84 };
+    static const uint8_t enc_attr_pkg[] = { 0x32, 0x02, 0x7F, 0x56, 0xBF, 0x98, 0xFD };
+    static const uint8_t enc_attr_label[] = { 0x2E, 0x02, 0x7E, 0x58, 0xB2 };
+    static const uint8_t enc_attr_name[] = { 0x2C, 0x02, 0x71, 0x58 };
+
+    std::string expected_pkg;
+    if (!decode_str_masked(SEAL_PKG, expected_pkg, 41u, 13u)) return 0;
+
+    int fd = open(apk_path.c_str(), O_RDONLY);
+    if (fd < 0) return 0;
+    uint64_t fsize = 0, cd_offset = 0, cd_size = 0;
+    if (!find_zip_cd(fd, fsize, cd_offset, cd_size)) {
+        close(fd);
+        return 1;
+    }
+
+    std::vector<uint8_t> arsc;
+    std::vector<uint8_t> manifest;
+    bool got_arsc = extract_zip_entry(fd, fsize, cd_offset, cd_size, decode_xor(enc_arsc, sizeof(enc_arsc), 0x53u), arsc);
+    bool got_manifest = extract_zip_entry(fd, fsize, cd_offset, cd_size, decode_xor(enc_manifest, sizeof(enc_manifest), 0x53u), manifest);
+    close(fd);
+
+    if (!got_arsc || arsc.size() < 12u) return 1;
+    if (!got_manifest || manifest.size() < 8u) return 4;
+
+    const std::string str_type = decode_xor(enc_str_type, sizeof(enc_str_type), 0x53u);
+    const std::string key_app_name = decode_xor(enc_app_name, sizeof(enc_app_name), 0x53u);
+    const std::string key_app_name_tv = decode_xor(enc_app_name_tv, sizeof(enc_app_name_tv), 0x53u);
+
+    // 1. Parse resources.arsc
+    uint16_t rt_type = read_u16_le(arsc.data());
+    uint16_t rt_hsz = read_u16_le(arsc.data() + 2u);
+    uint32_t rt_sz = read_u32_le(arsc.data() + 4u);
+    if (rt_type != 0x0002u || rt_hsz < 12u || rt_sz > arsc.size()) return 1;
+
+    std::vector<std::string> global_pool;
+    if (!parse_res_string_pool(arsc.data(), arsc.size(), rt_hsz, global_pool)) return 1;
+    uint32_t pool_sz = read_u32_le(arsc.data() + rt_hsz + 4u);
+    size_t pos = static_cast<size_t>(rt_hsz) + pool_sz;
+
+    bool saw_pkg = false;
+    bool saw_app_name = false;
+    int arsc_err = 0;
+    std::vector<uint32_t> allowed_label_res_ids;
+
+    while (pos + 8u <= rt_sz) {
+        uint16_t ct = read_u16_le(arsc.data() + pos);
+        uint16_t ch = read_u16_le(arsc.data() + pos + 2u);
+        uint32_t cs = read_u32_le(arsc.data() + pos + 4u);
+        if (cs < 8u || pos + cs > rt_sz) return 1;
+
+        if (ct == 0x0200u && ch >= 288u && pos + ch <= rt_sz) {
+            saw_pkg = true;
+            uint32_t pkg_id = read_u32_le(arsc.data() + pos + 8u);
+            std::string pname;
+            for (int i = 0; i < 128; ++i) {
+                uint16_t u16 = read_u16_le(arsc.data() + pos + 12u + static_cast<size_t>(i) * 2u);
+                if (u16 == 0u) break;
+                append_utf8(u16, pname);
+            }
+            if (pname != expected_pkg) {
+                arsc_err |= 1;
+            }
+            uint32_t type_str_off = read_u32_le(arsc.data() + pos + 268u);
+            uint32_t key_str_off = read_u32_le(arsc.data() + pos + 276u);
+            std::vector<std::string> type_strs;
+            std::vector<std::string> key_strs;
+            if (!parse_res_string_pool(arsc.data(), pos + cs, pos + type_str_off, type_strs) ||
+                !parse_res_string_pool(arsc.data(), pos + cs, pos + key_str_off, key_strs)) {
+                return 1;
+            }
+
+            size_t p = pos + ch;
+            const size_t pkg_end = pos + cs;
+            while (p + 8u <= pkg_end) {
+                uint16_t st = read_u16_le(arsc.data() + p);
+                uint16_t sh = read_u16_le(arsc.data() + p + 2u);
+                uint32_t ss = read_u32_le(arsc.data() + p + 4u);
+                if (ss < 8u || p + ss > pkg_end) return 1;
+
+                if (st == 0x0201u && sh >= 20u && p + sh <= pkg_end) {
+                    uint8_t tid = arsc[p + 8u];
+                    uint8_t tflags = arsc[p + 9u];
+                    uint32_t ecnt = read_u32_le(arsc.data() + p + 12u);
+                    uint32_t eoff = read_u32_le(arsc.data() + p + 16u);
+                    bool is_string_type = (tid > 0u && tid <= type_strs.size() && type_strs[tid - 1u] == str_type);
+                    if (is_string_type && eoff <= ss) {
+                        const size_t type_end = p + ss;
+                        const bool is_sparse = (tflags & 0x01u) != 0u;
+                        const bool is_off16 = (tflags & 0x02u) != 0u;
+                        for (uint32_t i = 0; i < ecnt; ++i) {
+                            uint32_t entry_idx = i;
+                            size_t ep = 0;
+                            if (is_sparse) {
+                                size_t sp = p + sh + static_cast<size_t>(i) * 4u;
+                                if (sp + 4u > type_end) break;
+                                entry_idx = read_u16_le(arsc.data() + sp);
+                                uint16_t off16 = read_u16_le(arsc.data() + sp + 2u);
+                                if (off16 == 0xFFFFu) continue;
+                                ep = p + eoff + static_cast<size_t>(off16) * 4u;
+                            } else if (is_off16) {
+                                size_t op = p + sh + static_cast<size_t>(i) * 2u;
+                                if (op + 2u > type_end) break;
+                                uint16_t off16 = read_u16_le(arsc.data() + op);
+                                if (off16 == 0xFFFFu) continue;
+                                ep = p + eoff + static_cast<size_t>(off16) * 4u;
+                            } else {
+                                size_t op = p + sh + static_cast<size_t>(i) * 4u;
+                                if (op + 4u > type_end) break;
+                                uint32_t eo = read_u32_le(arsc.data() + op);
+                                if (eo == 0xFFFFFFFFu) continue;
+                                ep = p + eoff + eo;
+                            }
+                            if (ep + 8u > type_end) continue;
+                            uint16_t esz = read_u16_le(arsc.data() + ep);
+                            uint16_t eflags = read_u16_le(arsc.data() + ep + 2u);
+                            uint32_t kidx = read_u32_le(arsc.data() + ep + 4u);
+                            if (kidx >= key_strs.size()) continue;
+                            const std::string& kname = key_strs[kidx];
+                            if (kname == key_app_name || kname == key_app_name_tv) {
+                                if (kname == key_app_name) saw_app_name = true;
+                                uint32_t res_id = (pkg_id << 24) | (static_cast<uint32_t>(tid) << 16) | entry_idx;
+                                bool known_id = false;
+                                for (uint32_t id : allowed_label_res_ids) {
+                                    if (id == res_id) { known_id = true; break; }
+                                }
+                                if (!known_id) allowed_label_res_ids.push_back(res_id);
+
+                                if ((eflags & 1u) != 0u || ep + esz + 8u > type_end) {
+                                    arsc_err |= 2;
+                                    continue;
+                                }
+                                uint8_t vtype = arsc[ep + esz + 3u];
+                                uint32_t vdata = read_u32_le(arsc.data() + ep + esz + 4u);
+                                if (vtype != 0x03u || vdata >= global_pool.size()) {
+                                    arsc_err |= 2;
+                                    continue;
+                                }
+                                if (check_app_label(global_pool[vdata])) {
+                                    arsc_err |= 2;
+                                }
+                            }
+                        }
+                    }
+                }
+                p += ss;
+            }
+        }
+        pos += cs;
+    }
+    if (!saw_pkg) arsc_err |= 1;
+    if (!saw_app_name) arsc_err |= 2;
+
+    // 2. Parse binary AndroidManifest.xml
+    uint16_t mtype = read_u16_le(manifest.data());
+    uint16_t mhsz = read_u16_le(manifest.data() + 2u);
+    uint32_t msz = read_u32_le(manifest.data() + 4u);
+    if (mtype != 0x0003u || mhsz < 8u || msz > manifest.size()) return arsc_err | 4;
+
+    const std::string tag_manifest = decode_xor(enc_tag_manifest, sizeof(enc_tag_manifest), 0x53u);
+    const std::string tag_app = decode_xor(enc_tag_app, sizeof(enc_tag_app), 0x53u);
+    const std::string tag_activity = decode_xor(enc_tag_activity, sizeof(enc_tag_activity), 0x53u);
+    const std::string tag_alias = decode_xor(enc_tag_alias, sizeof(enc_tag_alias), 0x53u);
+    const std::string attr_pkg = decode_xor(enc_attr_pkg, sizeof(enc_attr_pkg), 0x53u);
+    const std::string attr_label = decode_xor(enc_attr_label, sizeof(enc_attr_label), 0x53u);
+    const std::string attr_name = decode_xor(enc_attr_name, sizeof(enc_attr_name), 0x53u);
+
+    std::vector<std::string> mpool;
+    bool saw_manifest_pkg = false;
+    bool saw_app_tag = false;
+    int man_err = 0;
+
+    size_t mp = mhsz;
+    while (mp + 8u <= msz) {
+        uint16_t ct = read_u16_le(manifest.data() + mp);
+        uint32_t cs = read_u32_le(manifest.data() + mp + 4u);
+        if (cs < 8u || mp + cs > msz) return arsc_err | 4;
+
+        if (ct == 0x0001u) {
+            if (!parse_res_string_pool(manifest.data(), msz, mp, mpool)) return arsc_err | 4;
+        } else if (ct == 0x0102u && cs >= 36u && !mpool.empty()) {
+            uint32_t name_idx = read_u32_le(manifest.data() + mp + 20u);
+            uint16_t attr_start = read_u16_le(manifest.data() + mp + 24u);
+            uint16_t attr_sz = read_u16_le(manifest.data() + mp + 26u);
+            uint16_t attr_cnt = read_u16_le(manifest.data() + mp + 28u);
+            if (name_idx >= mpool.size() || attr_sz < 20u) {
+                mp += cs;
+                continue;
+            }
+            const std::string& tag = mpool[name_idx];
+            bool has_label_attr = false;
+            uint8_t label_vt = 0;
+            uint32_t label_vd = 0;
+            std::string comp_name;
+            std::string pkg_val;
+            bool has_pkg_attr = false;
+
+            for (uint16_t ai = 0; ai < attr_cnt; ++ai) {
+                size_t ap = mp + 16u + attr_start + static_cast<size_t>(ai) * attr_sz;
+                if (ap + 20u > mp + cs) break;
+                uint32_t a_name_idx = read_u32_le(manifest.data() + ap + 4u);
+                uint8_t a_vt = manifest[ap + 15u];
+                uint32_t a_vd = read_u32_le(manifest.data() + ap + 16u);
+                if (a_name_idx >= mpool.size()) continue;
+                const std::string& aname = mpool[a_name_idx];
+                if (aname == attr_pkg && a_vt == 0x03u && a_vd < mpool.size()) {
+                    has_pkg_attr = true;
+                    pkg_val = mpool[a_vd];
+                } else if (aname == attr_name && a_vt == 0x03u && a_vd < mpool.size()) {
+                    comp_name = mpool[a_vd];
+                } else if (aname == attr_label) {
+                    has_label_attr = true;
+                    label_vt = a_vt;
+                    label_vd = a_vd;
+                }
+            }
+
+            if (tag == tag_manifest) {
+                if (has_pkg_attr) {
+                    saw_manifest_pkg = true;
+                    if (pkg_val != expected_pkg) man_err |= 4;
+                }
+            } else if (tag == tag_app) {
+                saw_app_tag = true;
+                if (!has_label_attr) {
+                    man_err |= 4;
+                } else if (label_vt == 0x01u) {
+                    bool ok_id = false;
+                    for (uint32_t id : allowed_label_res_ids) {
+                        if (id == label_vd) { ok_id = true; break; }
+                    }
+                    if (!ok_id) man_err |= 4;
+                } else if (label_vt == 0x03u && label_vd < mpool.size()) {
+                    if (check_app_label(mpool[label_vd])) man_err |= 4;
+                } else {
+                    man_err |= 4;
+                }
+            } else if (has_label_attr && (tag == tag_alias || (tag == tag_activity && !comp_name.empty() && comp_name.find(expected_pkg) == 0u))) {
+                if (label_vt == 0x01u) {
+                    bool ok_id = false;
+                    for (uint32_t id : allowed_label_res_ids) {
+                        if (id == label_vd) { ok_id = true; break; }
+                    }
+                    if (!ok_id) man_err |= 4;
+                } else if (label_vt == 0x03u && label_vd < mpool.size()) {
+                    if (check_app_label(mpool[label_vd])) man_err |= 4;
+                } else {
+                    man_err |= 4;
+                }
+            }
+        }
+        mp += cs;
+    }
+    if (!saw_manifest_pkg || !saw_app_tag) man_err |= 4;
+    return arsc_err | man_err;
+}
+
+// Find mapped base.apk belonging to our package directly from /proc/self/maps
+static std::string find_self_base_apk_path() {
+    std::string expected_pkg;
+    if (!decode_str_masked(SEAL_PKG, expected_pkg, 41u, 13u)) return "";
+    // "/proc/self/maps" (key = 0x61)
+    static const uint8_t enc_maps[] = { 0x5F, 0x21, 0x5C, 0x60, 0x8F, 0xE2, 0xD9, 0xEE, 0x04, 0x2F, 0x09, 0x6A, 0x85, 0xB5, 0xD1 };
+    // "/base.apk" (key = 0x5B)
+    static const uint8_t enc_base_apk[] = { 0x65, 0x09, 0x75, 0x46, 0xB3, 0xD9, 0xF1, 0xC1, 0x39 };
+    const std::string suffix = decode_xor(enc_base_apk, sizeof(enc_base_apk), 0x5Bu);
+    std::string maps;
+    if (!read_file_text(decode_xor(enc_maps, sizeof(enc_maps), 0x61u), maps)) return "";
+
+    size_t start = 0;
+    while (start < maps.size()) {
+        size_t nl = maps.find('\n', start);
+        size_t end = (nl == std::string::npos) ? maps.size() : nl;
+        std::string line = maps.substr(start, end - start);
+        start = (nl == std::string::npos) ? maps.size() : nl + 1u;
+
+        size_t sp = line.rfind(' ');
+        if (sp == std::string::npos || sp + 1u >= line.size()) continue;
+        std::string path = line.substr(sp + 1u);
+        if (path.size() > suffix.size() &&
+            path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0 &&
+            path.find(expected_pkg) != std::string::npos &&
+            path.find('/') == 0u) {
+            return path;
+        }
+    }
+    return "";
 }
 
 // Parse APK Signing Block v2/v3 directly from disk (immune to PackageManager hooks)
@@ -458,67 +968,120 @@ int verify_apk_sig_block(const std::string& apk_path, const uint8_t expected[32]
 
 } // namespace
 
-extern "C" {
-
-JNIEXPORT jstring JNICALL
-Java_com_nanzbeatles_nanas_recognition_VibraSignature_fromI16(
+#if SEAL_ENABLED == 1
+static jstring native_from_i(
         JNIEnv* env,
-        jobject /* this */,
+        jclass /* clazz */,
         jbyteArray /* samples */) {
     return env->NewStringUTF("");
 }
 
-// Native integrity seal check: returns bitmask (0 = clean)
-// bit 0: active ptrace tracer
-// bit 1: injected instrumentation lib in /proc/self/maps
-// bit 2: APK signing block v2/v3 cert mismatch
-// bit 3: /proc/self/cmdline package name mismatch
-// bit 4: runtime app label hash mismatch
-JNIEXPORT jint JNICALL
-Java_com_nanzbeatles_nanas_recognition_VibraSignature_n0(
-        JNIEnv* env,
-        jclass /* clazz */,
-        jstring apkPath,
-        jstring appLabel) {
-#if SEAL_ENABLED == 1
+static jint run_native_seal(const std::string& apk_path, const std::string& app_label) {
     jint flags = 0;
     if (check_tracer()) flags |= 1;
     if (check_injected_maps()) flags |= 2;
 
+    if (!apk_path.empty()) {
+        uint8_t expected[32];
+        if (decode_expected_digest(expected)) {
+            // Require v2/v3 APK Signing Block to exist AND match (blocks v1-only strip bypass)
+            if (verify_apk_sig_block(apk_path, expected) != 1) {
+                flags |= 4;
+            }
+        }
+        int brand_err = verify_apk_brand_on_disk(apk_path);
+        if (brand_err != 0) {
+            flags |= (brand_err << 5);
+        }
+    } else {
+        flags |= 4;
+    }
+
+    if (check_cmdline_package()) flags |= 8;
+    if (!app_label.empty() && check_app_label(app_label)) {
+        flags |= 16;
+    }
+    if (flags != 0) {
+        hard_kill();
+    }
+    return flags;
+}
+
+// Registered dynamically via RegisterNatives inside JNI_OnLoad (zero exported method symbol)
+static jint native_n0(
+        JNIEnv* env,
+        jclass /* clazz */,
+        jstring apkPath,
+        jstring appLabel) {
+    std::string path;
     if (apkPath != nullptr) {
         const char* utf = env->GetStringUTFChars(apkPath, nullptr);
         if (utf != nullptr) {
-            std::string path(utf);
+            path.assign(utf);
             env->ReleaseStringUTFChars(apkPath, utf);
-            uint8_t expected[32];
-            if (decode_expected_digest(expected)) {
-                if (verify_apk_sig_block(path, expected) < 0) {
-                    flags |= 4;
-                }
-            }
         }
     }
-    if (check_cmdline_package()) flags |= 8;
+    std::string label;
     if (appLabel != nullptr) {
         const char* utf = env->GetStringUTFChars(appLabel, nullptr);
         if (utf != nullptr) {
-            std::string label(utf);
+            label.assign(utf);
             env->ReleaseStringUTFChars(appLabel, utf);
-            if (check_app_label(label)) {
-                flags |= 16;
-            }
         }
     }
-    if (flags != 0) {
-        _exit(1);
+    if (label.empty()) {
+        // Still verified directly from resources.arsc / AndroidManifest.xml on disk
+        return run_native_seal(path, "");
     }
-    return flags;
-#else
-    (void)env;
-    (void)apkPath;
-    (void)appLabel;
-    return 0;
+    return run_native_seal(path, label);
+}
+#endif // SEAL_ENABLED == 1
+
+extern "C" {
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /* reserved */) {
+    JNIEnv* env = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || env == nullptr) {
+        return JNI_ERR;
+    }
+
+#if SEAL_ENABLED == 1
+    // Register native methods dynamically so nm/readelf/strings never reveal n0/fromINative
+    static const uint8_t enc_cls_vibra[] = { 0x29, 0x04, 0x79, 0x1A, 0xB8, 0x96, 0xFE, 0xCB, 0x30, 0x16, 0x7D, 0x49, 0xB2, 0x9A, 0xEB, 0x96, 0x34, 0x1A, 0x0A, 0x64, 0x55, 0xE8, 0x92, 0xE4, 0xC1, 0x2C, 0x0B, 0x63, 0x47, 0xBB, 0x81, 0xE6, 0xC4, 0x64, 0x22, 0x7C, 0x54, 0xA5, 0x91, 0xC2, 0xDB, 0x34, 0x12, 0x7C, 0x4A, 0xAA, 0x8A, 0xFC };
+    static const uint8_t enc_m_n0[] = { 0x24, 0x5B };
+    static const uint8_t enc_sig_n0[] = { 0x62, 0x27, 0x7E, 0x54, 0xA0, 0x96, 0xBF, 0xDD, 0x33, 0x1D, 0x7B, 0x12, 0x8D, 0x8B, 0xEA, 0xD0, 0x34, 0x1C, 0x5F, 0x49, 0x4C, 0xA6, 0x96, 0xE0, 0x8D, 0x2F, 0x0D, 0x63, 0x49, 0xE0, 0xBB, 0xFD, 0xD8, 0x22, 0x1A, 0x72, 0x0D, 0xFE, 0xB9 };
+    static const uint8_t enc_m_from[] = { 0x2C, 0x19, 0x7B, 0x58, 0x9F, 0xB9, 0xF1, 0xC5, 0x3B, 0x05, 0x79 };
+    static const uint8_t enc_sig_from[] = { 0x62, 0x30, 0x56, 0x1C, 0x9A, 0x9D, 0xF1, 0xC7, 0x33, 0x5C, 0x70, 0x5C, 0xB0, 0x98, 0xB7, 0xEA, 0x2E, 0x09, 0x0D, 0x6B, 0x41, 0xFC };
+
+    std::string cls_name = decode_xor(enc_cls_vibra, sizeof(enc_cls_vibra), 0x5Bu);
+    std::string m_n0 = decode_xor(enc_m_n0, sizeof(enc_m_n0), 0x5Bu);
+    std::string sig_n0 = decode_xor(enc_sig_n0, sizeof(enc_sig_n0), 0x5Bu);
+    std::string m_from = decode_xor(enc_m_from, sizeof(enc_m_from), 0x5Bu);
+    std::string sig_from = decode_xor(enc_sig_from, sizeof(enc_sig_from), 0x5Bu);
+
+    jclass cls = env->FindClass(cls_name.c_str());
+    if (cls == nullptr) {
+        hard_kill();
+    }
+    JNINativeMethod methods[] = {
+        { const_cast<char*>(m_n0.c_str()), const_cast<char*>(sig_n0.c_str()), reinterpret_cast<void*>(native_n0) },
+        { const_cast<char*>(m_from.c_str()), const_cast<char*>(sig_from.c_str()), reinterpret_cast<void*>(native_from_i) },
+    };
+    if (env->RegisterNatives(cls, methods, 2) != 0) {
+        hard_kill();
+    }
+
+    // Autonomous native integrity check at library load time (cannot be bypassed by deleting Smali calls)
+    if (check_tracer() || check_injected_maps() || check_cmdline_package()) {
+        hard_kill();
+    }
+    std::string self_apk = find_self_base_apk_path();
+    if (!self_apk.empty()) {
+        run_native_seal(self_apk, "");
+    }
 #endif
+    // Also guard `hard_kill` / unused helper under unused warnings when compiled as empty stub
+    return JNI_VERSION_1_6;
 }
 
 } // extern "C"

@@ -352,6 +352,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.nanzbeatles.nanas.utils.SecurityGuard.verifyRuntimeIntegrityThrottled(this)
         com.nanzbeatles.nanas.utils.IconUtils.suppressNextBackgroundFlush = false
         // Automatically pull playlist/favorite changes made on YouTube Music or Spotify web
         syncUtils.tryRealtimeSync(minIntervalMs = 25_000L)

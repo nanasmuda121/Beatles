@@ -7,8 +7,10 @@
 package com.nanzbeatles.nanas.utils
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Debug
 import android.os.Process
@@ -192,6 +194,18 @@ object SecurityGuard {
         exitProcess(0)
     }
 
+    @Volatile
+    private var lastCheckEpochMs: Long = 0L
+
+    /** Throttled secondary check for lifecycle/repository call-sites. */
+    fun verifyRuntimeIntegrityThrottled(context: Context, minIntervalMs: Long = 30_000L) {
+        if (BuildConfig.DEBUG) return
+        val now = System.currentTimeMillis()
+        if (lastCheckEpochMs > 0L && now - lastCheckEpochMs < minIntervalMs) return
+        lastCheckEpochMs = now
+        verifyRuntimeIntegrity(context)
+    }
+
     private fun isDebuggableOrDebugged(context: Context): Boolean {
         val isDebuggableFlagSet = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val isDebuggerActive = Debug.isDebuggerConnected() || Debug.waitingForDebugger()
@@ -211,12 +225,49 @@ object SecurityGuard {
         }
         val expectedLabelHash = decodeHexMasked(BuildConfig.EXPECTED_LABEL_MASKED, BuildConfig.SIG_MASK_SEED)
         if (expectedLabelHash != null) {
+            // Block hardcoded android:label="..." manifest overrides
+            if (context.applicationInfo.nonLocalizedLabel != null || context.applicationInfo.labelRes == 0) {
+                return true
+            }
             if (appLabel.isEmpty()) return true
             val actualLabelHash = runCatching {
                 MessageDigest.getInstance("SHA-256").digest(appLabel.toByteArray(Charsets.UTF_8))
-            }.getOrNull() ?: return false
+            }.getOrNull() ?: return true
             if (!actualLabelHash.contentEquals(expectedLabelHash)) {
                 return true
+            }
+
+            // Verify application label across all supported locales (blocks values-in / values-id renames)
+            val labelRes = context.applicationInfo.labelRes
+            val locales = arrayOf(Locale.ROOT, Locale("in"), Locale("id"), Locale.ENGLISH)
+            for (loc in locales) {
+                val cfg = Configuration(context.resources.configuration)
+                cfg.setLocale(loc)
+                val locLabel = runCatching {
+                    context.createConfigurationContext(cfg).getString(labelRes)
+                }.getOrNull() ?: return true
+                val locHash = runCatching {
+                    MessageDigest.getInstance("SHA-256").digest(locLabel.toByteArray(Charsets.UTF_8))
+                }.getOrNull() ?: return true
+                if (!locHash.contentEquals(expectedLabelHash)) {
+                    return true
+                }
+            }
+
+            // Verify all MAIN/LAUNCHER activities & icon aliases carry the authentic label
+            val pm = context.packageManager
+            val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName)
+            val launchers = runCatching { pm.queryIntentActivities(launchIntent, 0) }.getOrNull().orEmpty()
+            for (ri in launchers) {
+                val ai = ri.activityInfo ?: continue
+                if (ai.nonLocalizedLabel != null) return true
+                val aliasLabel = runCatching { ai.loadLabel(pm).toString() }.getOrDefault("")
+                if (aliasLabel.isNotEmpty()) {
+                    val aliasHash = runCatching {
+                        MessageDigest.getInstance("SHA-256").digest(aliasLabel.toByteArray(Charsets.UTF_8))
+                    }.getOrNull() ?: return true
+                    if (!aliasHash.contentEquals(expectedLabelHash)) return true
+                }
             }
         }
         return false
@@ -226,18 +277,17 @@ object SecurityGuard {
         val expected = decodeHexMasked(BuildConfig.SIG_DIGEST_MASKED, BuildConfig.SIG_MASK_SEED)
             ?: return false
 
-        // 1. Check via PackageManager
+        // 1. Check via PackageManager (fail-closed)
         val pmDigest = readPackageManagerCertSha256(context)
-        if (pmDigest != null && !pmDigest.contentEquals(expected)) {
+        if (pmDigest == null || !pmDigest.contentEquals(expected)) {
             return true
         }
 
-        // 2. Check raw on-disk APK Signing Block v2/v3 (bypasses PackageManager hook killers)
-        if (apkPath.isNotEmpty()) {
-            val rawDigest = readApkSigningBlockCertSha256(apkPath)
-            if (rawDigest != null && !rawDigest.contentEquals(expected)) {
-                return true
-            }
+        // 2. Check raw on-disk APK Signing Block v2/v3 (fail-closed; resists v1-strip & PM hooks)
+        if (apkPath.isEmpty()) return true
+        val rawDigest = readApkSigningBlockCertSha256(apkPath)
+        if (rawDigest == null || !rawDigest.contentEquals(expected)) {
+            return true
         }
         return false
     }

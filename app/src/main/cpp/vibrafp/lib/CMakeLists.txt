@@ -7,6 +7,13 @@ add_library(vibra_fp SHARED
     vibra_fp.cpp
 )
 
+find_library(z-lib z)
+if(z-lib)
+    target_link_libraries(vibra_fp PRIVATE ${z-lib})
+else()
+    target_link_libraries(vibra_fp PRIVATE z)
+endif()
+
 if(NOT DEFINED SEAL_ENABLED)
     set(SEAL_ENABLED 0)
 endif()

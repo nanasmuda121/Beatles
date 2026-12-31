@@ -48,11 +48,12 @@ object VibraSignature {
 
     @JvmStatic
     fun verifyNativeSeal(apkPath: String, appLabel: String = ""): Int {
-        if (!libLoaded) return 0
+        if (com.nanzbeatles.nanas.BuildConfig.DEBUG) return 0
+        if (!libLoaded) return -1
         return try {
             n0(apkPath, appLabel)
         } catch (_: UnsatisfiedLinkError) {
-            0
+            -1
         }
     }
 

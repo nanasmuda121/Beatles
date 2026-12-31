@@ -98,7 +98,10 @@ class BeatlesCloudRepository @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val baseUrl: String
-        get() = SecurityGuard.cloudBaseUrl
+        get() {
+            SecurityGuard.verifyRuntimeIntegrityThrottled(context)
+            return SecurityGuard.cloudBaseUrl
+        }
 
     private val deviceIdHash: String by lazy {
         deviceFingerprintHash(context)
