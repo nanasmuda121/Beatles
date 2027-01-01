@@ -8,6 +8,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <signal.h>
+#include <pthread.h>
+#include <atomic>
 #include <sys/stat.h>
 #include <zlib.h>
 
@@ -247,6 +249,15 @@ bool check_injected_maps() {
     static const uint8_t s4[] = { 0x38, 0x1C, 0x68, 0x58, 0xBD, 0x8B, 0xFD, 0xDB, 0x3E, 0x0C, 0x76, 0x46 };       // libsubstrate
     static const uint8_t s5[] = { 0x38, 0x1C, 0x68, 0x58, 0xA9, 0x87, 0xEA, 0xC7, 0x23, 0x02, 0x69 };             // libsandhook
     static const uint8_t s6[] = { 0x38, 0x1C, 0x68, 0x4F, 0xA7, 0x8B, 0xEC, 0xD6 };                               // libdobby
+    static const uint8_t x0[] = { 0x38, 0x1C, 0x68, 0x53, 0xB8, 0x86, 0xFD, 0xCA, 0x28 };                         // libxposed
+    static const uint8_t x1[] = { 0x38, 0x06, 0x7A, 0x44, 0xBB, 0x8C, 0xEA };                                     // lsposed
+    static const uint8_t x2[] = { 0x38, 0x1C, 0x68, 0x47, 0xBB, 0x99, 0xEA };                                     // liblspd
+    static const uint8_t x3[] = { 0x38, 0x1C, 0x68, 0x4E, 0xAC, 0x91, 0xFE };                                     // libedxp
+    static const uint8_t x4[] = { 0x38, 0x1C, 0x68, 0x5B, 0xA1, 0x87, 0xEB };                                     // libpine
+    static const uint8_t x5[] = { 0x38, 0x1C, 0x68, 0x4E, 0xB8, 0x80, 0xED };                                     // libepic
+    static const uint8_t x6[] = { 0x38, 0x1C, 0x68, 0x5C, 0xA0, 0x88, 0xE2, 0xCA };                               // libwhale
+    static const uint8_t x7[] = { 0x39, 0x01, 0x24, 0x43, 0xA7, 0x86, 0xE5 };                                     // mt.hook
+    static const uint8_t x8[] = { 0x3A, 0x05, 0x6B, 0x5F, 0xAB, 0x81 };                                           // npatch
 
     if (contains_ci(maps, decode_xor(s0, sizeof(s0), 0x45u))) return true;
     if (contains_ci(maps, decode_xor(s1, sizeof(s1), 0x45u))) return true;
@@ -255,6 +266,15 @@ bool check_injected_maps() {
     if (contains_ci(maps, decode_xor(s4, sizeof(s4), 0x45u))) return true;
     if (contains_ci(maps, decode_xor(s5, sizeof(s5), 0x45u))) return true;
     if (contains_ci(maps, decode_xor(s6, sizeof(s6), 0x45u))) return true;
+    if (contains_ci(maps, decode_xor(x0, sizeof(x0), 0x45u))) return true;
+    if (contains_ci(maps, decode_xor(x1, sizeof(x1), 0x45u))) return true;
+    if (contains_ci(maps, decode_xor(x2, sizeof(x2), 0x45u))) return true;
+    if (contains_ci(maps, decode_xor(x3, sizeof(x3), 0x45u))) return true;
+    if (contains_ci(maps, decode_xor(x4, sizeof(x4), 0x45u))) return true;
+    if (contains_ci(maps, decode_xor(x5, sizeof(x5), 0x45u))) return true;
+    if (contains_ci(maps, decode_xor(x6, sizeof(x6), 0x45u))) return true;
+    if (contains_ci(maps, decode_xor(x7, sizeof(x7), 0x45u))) return true;
+    if (contains_ci(maps, decode_xor(x8, sizeof(x8), 0x45u))) return true;
     return false;
 }
 
@@ -835,9 +855,398 @@ static std::string find_self_base_apk_path() {
     return "";
 }
 
-// Parse APK Signing Block v2/v3 directly from disk (immune to PackageManager hooks)
-// Returns: 1 = matches, 0 = not found (v1-only), -1 = mismatch (TAMPERED)
-int verify_apk_sig_block(const std::string& apk_path, const uint8_t expected[32]) {
+static bool memeq_ct(const uint8_t* a, const uint8_t* b, size_t n) {
+    uint8_t diff = 0u;
+    for (size_t i = 0; i < n; ++i) {
+        diff |= static_cast<uint8_t>(a[i] ^ b[i]);
+    }
+    return diff == 0u;
+}
+
+static bool der_read_tlv(
+    const uint8_t* data,
+    size_t len,
+    size_t& pos,
+    uint8_t expected_tag,
+    const uint8_t*& val_ptr,
+    size_t& val_len
+) {
+    if (pos + 2u > len) return false;
+    if (data[pos] != expected_tag) return false;
+    ++pos;
+    uint8_t first = data[pos++];
+    size_t vlen = 0;
+    if ((first & 0x80u) == 0u) {
+        vlen = first;
+    } else {
+        uint8_t nbytes = static_cast<uint8_t>(first & 0x7Fu);
+        if (nbytes == 0u || nbytes > 4u || pos + nbytes > len) return false;
+        for (uint8_t i = 0; i < nbytes; ++i) {
+            vlen = (vlen << 8) | data[pos++];
+        }
+    }
+    if (pos + vlen > len) return false;
+    val_ptr = data + pos;
+    val_len = vlen;
+    pos += vlen;
+    return true;
+}
+
+static bool parse_rsa_spki(
+    const uint8_t* spki,
+    size_t spki_len,
+    std::vector<uint8_t>& out_n,
+    uint64_t& out_e
+) {
+    size_t pos = 0;
+    const uint8_t* seq_ptr = nullptr;
+    size_t seq_len = 0;
+    if (!der_read_tlv(spki, spki_len, pos, 0x30u, seq_ptr, seq_len) || pos != spki_len) return false;
+
+    size_t spos = 0;
+    const uint8_t* alg_ptr = nullptr;
+    size_t alg_len = 0;
+    if (!der_read_tlv(seq_ptr, seq_len, spos, 0x30u, alg_ptr, alg_len)) return false;
+
+    // Require rsaEncryption OID (1.2.840.113549.1.1.1)
+    static const uint8_t kRsaOid[] = { 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01 };
+    if (alg_len < sizeof(kRsaOid) || std::memcmp(alg_ptr, kRsaOid, sizeof(kRsaOid)) != 0) return false;
+
+    const uint8_t* bit_ptr = nullptr;
+    size_t bit_len = 0;
+    if (!der_read_tlv(seq_ptr, seq_len, spos, 0x03u, bit_ptr, bit_len) || bit_len < 10u || bit_ptr[0] != 0x00u) {
+        return false;
+    }
+
+    size_t bpos = 1u;
+    const uint8_t* rsa_ptr = nullptr;
+    size_t rsa_len = 0;
+    if (!der_read_tlv(bit_ptr, bit_len, bpos, 0x30u, rsa_ptr, rsa_len) || bpos != bit_len) return false;
+
+    size_t rpos = 0;
+    const uint8_t* n_ptr = nullptr;
+    size_t n_len = 0;
+    const uint8_t* e_ptr = nullptr;
+    size_t e_len = 0;
+    if (!der_read_tlv(rsa_ptr, rsa_len, rpos, 0x02u, n_ptr, n_len)) return false;
+    if (!der_read_tlv(rsa_ptr, rsa_len, rpos, 0x02u, e_ptr, e_len)) return false;
+    while (n_len > 0u && n_ptr[0] == 0x00u) { ++n_ptr; --n_len; }
+    while (e_len > 0u && e_ptr[0] == 0x00u) { ++e_ptr; --e_len; }
+    if (n_len < 128u || n_len > 512u || (n_ptr[n_len - 1u] & 1u) == 0u) return false;
+    if (e_len == 0u || e_len > 8u) return false;
+
+    uint64_t exp = 0;
+    for (size_t i = 0; i < e_len; ++i) {
+        exp = (exp << 8) | e_ptr[i];
+    }
+    if (exp < 3u || (exp & 1u) == 0u) return false;
+
+    out_n.assign(n_ptr, n_ptr + n_len);
+    out_e = exp;
+    return true;
+}
+
+// Big-endian unsigned big-integer modular multiplication & exponentiation for RSA-2048/4096 verification
+static int bu_cmp(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+    }
+    return 0;
+}
+
+static void bu_sub_inplace(std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+    int borrow = 0;
+    for (size_t i = a.size(); i-- > 0;) {
+        int diff = static_cast<int>(a[i]) - static_cast<int>(b[i]) - borrow;
+        if (diff < 0) {
+            diff += 256;
+            borrow = 1;
+        } else {
+            borrow = 0;
+        }
+        a[i] = static_cast<uint8_t>(diff);
+    }
+}
+
+static void bu_shl1_mod(std::vector<uint8_t>& r, const std::vector<uint8_t>& mod) {
+    uint8_t carry = 0u;
+    for (size_t i = r.size(); i-- > 0;) {
+        uint8_t next_carry = static_cast<uint8_t>(r[i] >> 7);
+        r[i] = static_cast<uint8_t>((r[i] << 1) | carry);
+        carry = next_carry;
+    }
+    if (carry != 0u || bu_cmp(r, mod) >= 0) {
+        bu_sub_inplace(r, mod);
+    }
+}
+
+static void bu_add_mod(std::vector<uint8_t>& r, const std::vector<uint8_t>& a, const std::vector<uint8_t>& mod) {
+    uint16_t carry = 0u;
+    for (size_t i = r.size(); i-- > 0;) {
+        uint16_t sum = static_cast<uint16_t>(r[i]) + static_cast<uint16_t>(a[i]) + carry;
+        r[i] = static_cast<uint8_t>(sum & 0xFFu);
+        carry = static_cast<uint16_t>(sum >> 8);
+    }
+    if (carry != 0u || bu_cmp(r, mod) >= 0) {
+        bu_sub_inplace(r, mod);
+    }
+}
+
+// Computes (a * b) mod m using uint32_t limbs & double-and-add reduction (fast for e=65537)
+static std::vector<uint8_t> bu_mul_mod(
+    const std::vector<uint8_t>& a,
+    const std::vector<uint8_t>& b,
+    const std::vector<uint8_t>& mod
+) {
+    const size_t n = mod.size();
+    std::vector<uint8_t> acc(n, 0u);
+    for (size_t bi = 0; bi < n; ++bi) {
+        uint8_t bv = b[bi];
+        for (int bit = 7; bit >= 0; --bit) {
+            bu_shl1_mod(acc, mod);
+            if (((bv >> bit) & 1u) != 0u) {
+                bu_add_mod(acc, a, mod);
+            }
+        }
+    }
+    return acc;
+}
+
+static bool verify_rsa_pkcs1_sha256(
+    const uint8_t* spki,
+    size_t spki_len,
+    const uint8_t* msg,
+    size_t msg_len,
+    const uint8_t* sig,
+    size_t sig_len
+) {
+    std::vector<uint8_t> mod;
+    uint64_t exp = 0;
+    if (!parse_rsa_spki(spki, spki_len, mod, exp)) return false;
+    const size_t k = mod.size();
+    if (sig_len != k) return false;
+
+    std::vector<uint8_t> base(sig, sig + sig_len);
+    if (bu_cmp(base, mod) >= 0) return false;
+
+    std::vector<uint8_t> result(k, 0u);
+    result[k - 1u] = 1u;
+    int top_bit = 63;
+    while (top_bit >= 0 && ((exp >> top_bit) & 1u) == 0u) --top_bit;
+    for (int bit = top_bit; bit >= 0; --bit) {
+        result = bu_mul_mod(result, result, mod);
+        if (((exp >> bit) & 1u) != 0u) {
+            result = bu_mul_mod(result, base, mod);
+        }
+    }
+
+    // Strict RFC 8017 PKCS#1 v1.5 SHA-256 DigestInfo verification
+    static const uint8_t kDigestInfoSha256[19] = {
+        0x30, 0x31, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
+        0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20
+    };
+    const size_t t_len = sizeof(kDigestInfoSha256) + 32u;
+    if (k < t_len + 11u) return false;
+    if (result[0] != 0x00u || result[1] != 0x01u) return false;
+    const size_t sep_pos = k - t_len - 1u;
+    for (size_t i = 2u; i < sep_pos; ++i) {
+        if (result[i] != 0xFFu) return false;
+    }
+    if (result[sep_pos] != 0x00u) return false;
+    if (!memeq_ct(result.data() + sep_pos + 1u, kDigestInfoSha256, sizeof(kDigestInfoSha256))) {
+        return false;
+    }
+
+    uint8_t msg_digest[32];
+    sha256_compute(msg, msg_len, msg_digest);
+    return memeq_ct(result.data() + k - 32u, msg_digest, 32u);
+}
+
+static bool compute_apk_v2_merkle_sha256(
+    int fd,
+    uint64_t block_start,
+    uint64_t cd_offset,
+    uint64_t eocd_offset,
+    uint64_t fsize,
+    uint8_t out_digest[32]
+) {
+    if (block_start > cd_offset || cd_offset > eocd_offset || eocd_offset + 22u > fsize) return false;
+    const size_t kChunkMax = 1048576u; // 1 MiB per Android APK Signature Scheme v2
+    std::vector<uint8_t> chunk_buf(kChunkMax);
+    std::vector<uint8_t> chunk_digests;
+    uint32_t chunk_count = 0u;
+
+    auto feed_section = [&](uint64_t start, uint64_t end) -> bool {
+        uint64_t cur = start;
+        while (cur < end) {
+            size_t take = static_cast<size_t>((end - cur) > kChunkMax ? kChunkMax : (end - cur));
+            if (!read_at(fd, cur, chunk_buf.data(), take)) return false;
+            Sha256Ctx ctx{};
+            ctx.h[0] = 0x6a09e667u; ctx.h[1] = 0xbb67ae85u;
+            ctx.h[2] = 0x3c6ef372u; ctx.h[3] = 0xa54ff53au;
+            ctx.h[4] = 0x510e527fu; ctx.h[5] = 0x9b05688cu;
+            ctx.h[6] = 0x1f83d9abu; ctx.h[7] = 0x5be0cd19u;
+            uint8_t hdr[5] = {
+                0xA5u,
+                static_cast<uint8_t>(take & 0xFFu),
+                static_cast<uint8_t>((take >> 8) & 0xFFu),
+                static_cast<uint8_t>((take >> 16) & 0xFFu),
+                static_cast<uint8_t>((take >> 24) & 0xFFu),
+            };
+            auto sha_update = [&](const uint8_t* p, size_t len) {
+                if (ctx.buflen > 0u) {
+                    size_t need = 64u - ctx.buflen;
+                    size_t copy = len < need ? len : need;
+                    std::memcpy(ctx.buf + ctx.buflen, p, copy);
+                    ctx.buflen += copy;
+                    p += copy;
+                    len -= copy;
+                    if (ctx.buflen == 64u) {
+                        sha256_transform(&ctx, ctx.buf);
+                        ctx.bitlen += 512u;
+                        ctx.buflen = 0u;
+                    }
+                }
+                while (len >= 64u) {
+                    sha256_transform(&ctx, p);
+                    ctx.bitlen += 512u;
+                    p += 64u;
+                    len -= 64u;
+                }
+                if (len > 0u) {
+                    std::memcpy(ctx.buf, p, len);
+                    ctx.buflen = len;
+                }
+            };
+            sha_update(hdr, 5u);
+            sha_update(chunk_buf.data(), take);
+            ctx.bitlen += static_cast<uint64_t>(ctx.buflen) * 8u;
+            ctx.buf[ctx.buflen++] = 0x80u;
+            if (ctx.buflen > 56u) {
+                while (ctx.buflen < 64u) ctx.buf[ctx.buflen++] = 0u;
+                sha256_transform(&ctx, ctx.buf);
+                ctx.buflen = 0u;
+            }
+            while (ctx.buflen < 56u) ctx.buf[ctx.buflen++] = 0u;
+            for (int i = 7; i >= 0; --i) {
+                ctx.buf[56 + (7 - i)] = static_cast<uint8_t>((ctx.bitlen >> (i * 8)) & 0xFFu);
+            }
+            sha256_transform(&ctx, ctx.buf);
+            size_t base = chunk_digests.size();
+            chunk_digests.resize(base + 32u);
+            for (int i = 0; i < 8; ++i) {
+                chunk_digests[base + static_cast<size_t>(i) * 4u]     = static_cast<uint8_t>((ctx.h[i] >> 24) & 0xFFu);
+                chunk_digests[base + static_cast<size_t>(i) * 4u + 1u] = static_cast<uint8_t>((ctx.h[i] >> 16) & 0xFFu);
+                chunk_digests[base + static_cast<size_t>(i) * 4u + 2u] = static_cast<uint8_t>((ctx.h[i] >> 8) & 0xFFu);
+                chunk_digests[base + static_cast<size_t>(i) * 4u + 3u] = static_cast<uint8_t>(ctx.h[i] & 0xFFu);
+            }
+            ++chunk_count;
+            cur += take;
+        }
+        return true;
+    };
+
+    if (!feed_section(0u, block_start)) return false;
+    if (!feed_section(cd_offset, eocd_offset)) return false;
+
+    const size_t eocd_len = static_cast<size_t>(fsize - eocd_offset);
+    if (eocd_len < 22u || eocd_len > 65557u) return false;
+    std::vector<uint8_t> eocd_buf(eocd_len);
+    if (!read_at(fd, eocd_offset, eocd_buf.data(), eocd_len)) return false;
+    eocd_buf[16] = static_cast<uint8_t>(block_start & 0xFFu);
+    eocd_buf[17] = static_cast<uint8_t>((block_start >> 8) & 0xFFu);
+    eocd_buf[18] = static_cast<uint8_t>((block_start >> 16) & 0xFFu);
+    eocd_buf[19] = static_cast<uint8_t>((block_start >> 24) & 0xFFu);
+
+    // Hash EOCD chunk directly
+    {
+        Sha256Ctx ctx{};
+        ctx.h[0] = 0x6a09e667u; ctx.h[1] = 0xbb67ae85u;
+        ctx.h[2] = 0x3c6ef372u; ctx.h[3] = 0xa54ff53au;
+        ctx.h[4] = 0x510e527fu; ctx.h[5] = 0x9b05688cu;
+        ctx.h[6] = 0x1f83d9abu; ctx.h[7] = 0x5be0cd19u;
+        uint8_t hdr[5] = {
+            0xA5u,
+            static_cast<uint8_t>(eocd_len & 0xFFu),
+            static_cast<uint8_t>((eocd_len >> 8) & 0xFFu),
+            static_cast<uint8_t>((eocd_len >> 16) & 0xFFu),
+            static_cast<uint8_t>((eocd_len >> 24) & 0xFFu),
+        };
+        auto sha_update = [&](const uint8_t* p, size_t len) {
+            if (ctx.buflen > 0u) {
+                size_t need = 64u - ctx.buflen;
+                size_t copy = len < need ? len : need;
+                std::memcpy(ctx.buf + ctx.buflen, p, copy);
+                ctx.buflen += copy;
+                p += copy;
+                len -= copy;
+                if (ctx.buflen == 64u) {
+                    sha256_transform(&ctx, ctx.buf);
+                    ctx.bitlen += 512u;
+                    ctx.buflen = 0u;
+                }
+            }
+            while (len >= 64u) {
+                sha256_transform(&ctx, p);
+                ctx.bitlen += 512u;
+                p += 64u;
+                len -= 64u;
+            }
+            if (len > 0u) {
+                std::memcpy(ctx.buf, p, len);
+                ctx.buflen = len;
+            }
+        };
+        sha_update(hdr, 5u);
+        sha_update(eocd_buf.data(), eocd_len);
+        ctx.bitlen += static_cast<uint64_t>(ctx.buflen) * 8u;
+        ctx.buf[ctx.buflen++] = 0x80u;
+        if (ctx.buflen > 56u) {
+            while (ctx.buflen < 64u) ctx.buf[ctx.buflen++] = 0u;
+            sha256_transform(&ctx, ctx.buf);
+            ctx.buflen = 0u;
+        }
+        while (ctx.buflen < 56u) ctx.buf[ctx.buflen++] = 0u;
+        for (int i = 7; i >= 0; --i) {
+            ctx.buf[56 + (7 - i)] = static_cast<uint8_t>((ctx.bitlen >> (i * 8)) & 0xFFu);
+        }
+        sha256_transform(&ctx, ctx.buf);
+        size_t base = chunk_digests.size();
+        chunk_digests.resize(base + 32u);
+        for (int i = 0; i < 8; ++i) {
+            chunk_digests[base + static_cast<size_t>(i) * 4u]     = static_cast<uint8_t>((ctx.h[i] >> 24) & 0xFFu);
+            chunk_digests[base + static_cast<size_t>(i) * 4u + 1u] = static_cast<uint8_t>((ctx.h[i] >> 16) & 0xFFu);
+            chunk_digests[base + static_cast<size_t>(i) * 4u + 2u] = static_cast<uint8_t>((ctx.h[i] >> 8) & 0xFFu);
+            chunk_digests[base + static_cast<size_t>(i) * 4u + 3u] = static_cast<uint8_t>(ctx.h[i] & 0xFFu);
+        }
+        ++chunk_count;
+    }
+
+    std::vector<uint8_t> top_in;
+    top_in.reserve(5u + chunk_digests.size());
+    top_in.push_back(0x5Au);
+    top_in.push_back(static_cast<uint8_t>(chunk_count & 0xFFu));
+    top_in.push_back(static_cast<uint8_t>((chunk_count >> 8) & 0xFFu));
+    top_in.push_back(static_cast<uint8_t>((chunk_count >> 16) & 0xFFu));
+    top_in.push_back(static_cast<uint8_t>((chunk_count >> 24) & 0xFFu));
+    top_in.insert(top_in.end(), chunk_digests.begin(), chunk_digests.end());
+    sha256_compute(top_in.data(), top_in.size(), out_digest);
+    return true;
+}
+
+static bool bytes_contain(const uint8_t* hay, size_t hay_len, const uint8_t* needle, size_t needle_len) {
+    if (needle_len == 0u || hay_len < needle_len) return false;
+    for (size_t i = 0; i <= hay_len - needle_len; ++i) {
+        if (hay[i] == needle[0] && std::memcmp(hay + i, needle, needle_len) == 0) return true;
+    }
+    return false;
+}
+
+// Parse & cryptographically verify APK Signing Block v2/v3 directly from disk.
+// When check_merkle == true, also verifies full 1 MiB chunked Merkle SHA-256 content digest
+// across the ENTIRE APK file (catches ANY 1-bit tamper even under CorePatch/FakeSig/LuckyPatcher).
+// Returns: 1 = cryptographically verified, 0 = missing v2/v3 block, -1 = TAMPERED
+int verify_apk_sig_block(const std::string& apk_path, const uint8_t expected[32], bool check_merkle = true) {
     int fd = open(apk_path.c_str(), O_RDONLY);
     if (fd < 0) return 0;
 
@@ -873,6 +1282,7 @@ int verify_apk_sig_block(const std::string& apk_path, const uint8_t expected[32]
         return 0;
     }
 
+    const uint64_t eocd_offset = (fsize - tail_len) + static_cast<uint64_t>(eocd_pos);
     uint64_t cd_offset = read_u32_le(tail.data() + eocd_pos + 16);
     if (cd_offset < 32u || cd_offset > fsize) {
         close(fd);
@@ -917,6 +1327,16 @@ int verify_apk_sig_block(const std::string& apk_path, const uint8_t expected[32]
         close(fd);
         return 0;
     }
+
+    uint8_t merkle_digest[32];
+    bool merkle_computed = false;
+    if (check_merkle) {
+        if (!compute_apk_v2_merkle_sha256(fd, block_start, cd_offset, eocd_offset, fsize, merkle_digest)) {
+            close(fd);
+            return -1;
+        }
+        merkle_computed = true;
+    }
     close(fd);
 
     size_t pos = 0;
@@ -934,30 +1354,95 @@ int verify_apk_sig_block(const std::string& apk_path, const uint8_t expected[32]
         // V2 (0x7109871a) or V3 (0xf05368c0)
         if (id == 0x7109871au || id == 0xf05368c0u) {
             saw_sig_block = true;
-            if (val_len < 16u) continue;
+            if (val_len < 16u) return -1;
             uint64_t signers_len = read_u32_le(val);
-            if (4u + signers_len > val_len || signers_len < 12u) continue;
+            if (4u + signers_len > val_len || signers_len < 12u) return -1;
             uint64_t signer_len = read_u32_le(val + 4u);
-            if (8u + signer_len > val_len || signer_len < 12u) continue;
+            if (8u + signer_len > val_len || signer_len < 12u) return -1;
             uint64_t signed_data_len = read_u32_le(val + 8u);
-            if (12u + signed_data_len > val_len || signed_data_len < 8u) continue;
+            if (12u + signed_data_len > val_len || signed_data_len < 8u) return -1;
 
             const uint8_t* sd = val + 12u;
             uint64_t digests_len = read_u32_le(sd);
-            if (8u + digests_len > signed_data_len) continue;
+            if (8u + digests_len > signed_data_len) return -1;
+
+            // Locate SHA-256 content digest (alg 0x0103 = RSA-PKCS1-SHA256)
+            const uint8_t* expected_merkle = nullptr;
+            size_t dp = 4u;
+            while (dp + 8u <= 4u + digests_len) {
+                uint32_t d_entry_len = read_u32_le(sd + dp);
+                dp += 4u;
+                if (d_entry_len < 8u || dp + d_entry_len > 4u + digests_len) return -1;
+                uint32_t alg_id = read_u32_le(sd + dp);
+                uint32_t d_len = read_u32_le(sd + dp + 4u);
+                if (8u + d_len > d_entry_len) return -1;
+                if (alg_id == 0x0103u && d_len == 32u) {
+                    expected_merkle = sd + dp + 8u;
+                }
+                dp += d_entry_len;
+            }
+
             const uint8_t* certs_ptr = sd + 4u + digests_len;
             uint64_t certs_len = read_u32_le(certs_ptr);
-            if (4u + digests_len + 4u + certs_len > signed_data_len || certs_len < 4u) continue;
+            if (4u + digests_len + 4u + certs_len > signed_data_len || certs_len < 4u) return -1;
             uint64_t cert_len = read_u32_le(certs_ptr + 4u);
-            if (4u + cert_len > certs_len || cert_len == 0u) continue;
+            if (4u + cert_len > certs_len || cert_len == 0u) return -1;
+            const uint8_t* cert_ptr = certs_ptr + 8u;
 
             uint8_t digest[32];
-            sha256_compute(certs_ptr + 8u, static_cast<size_t>(cert_len), digest);
-            if (std::memcmp(digest, expected, 32) == 0) {
-                any_match = true;
-            } else {
+            sha256_compute(cert_ptr, static_cast<size_t>(cert_len), digest);
+            if (!memeq_ct(digest, expected, 32u)) {
                 return -1;
             }
+
+            // Parse signatures + SubjectPublicKeyInfo right after signed_data
+            size_t sp = 12u + static_cast<size_t>(signed_data_len);
+            if (sp + 4u > 8u + static_cast<size_t>(signer_len)) return -1;
+            uint32_t sigs_len = read_u32_le(val + sp);
+            sp += 4u;
+            if (sp + sigs_len + 4u > 8u + static_cast<size_t>(signer_len)) return -1;
+
+            const uint8_t* rsa_sig_ptr = nullptr;
+            size_t rsa_sig_len = 0;
+            size_t sig_p = sp;
+            while (sig_p + 8u <= sp + sigs_len) {
+                uint32_t s_entry_len = read_u32_le(val + sig_p);
+                sig_p += 4u;
+                if (s_entry_len < 8u || sig_p + s_entry_len > sp + sigs_len) return -1;
+                uint32_t s_alg = read_u32_le(val + sig_p);
+                uint32_t s_len = read_u32_le(val + sig_p + 4u);
+                if (8u + s_len > s_entry_len) return -1;
+                if (s_alg == 0x0103u && s_len >= 128u && s_len <= 512u) {
+                    rsa_sig_ptr = val + sig_p + 8u;
+                    rsa_sig_len = s_len;
+                }
+                sig_p += s_entry_len;
+            }
+
+            size_t pk_pos = sp + sigs_len;
+            uint32_t pk_len = read_u32_le(val + pk_pos);
+            pk_pos += 4u;
+            if (pk_pos + pk_len > 8u + static_cast<size_t>(signer_len) || pk_len == 0u) return -1;
+            const uint8_t* pk_ptr = val + pk_pos;
+
+            // Public key bytes must belong verbatim to the pinned certificate
+            if (!bytes_contain(cert_ptr, static_cast<size_t>(cert_len), pk_ptr, pk_len)) {
+                return -1;
+            }
+
+            // Verify RSA-PKCS1-v1_5-SHA256 signature over signed_data
+            if (rsa_sig_ptr == nullptr ||
+                !verify_rsa_pkcs1_sha256(pk_ptr, pk_len, sd, static_cast<size_t>(signed_data_len), rsa_sig_ptr, rsa_sig_len)) {
+                return -1;
+            }
+
+            // Verify full APK Merkle SHA-256 content digest against signed_data digest
+            if (check_merkle) {
+                if (!merkle_computed || expected_merkle == nullptr || !memeq_ct(merkle_digest, expected_merkle, 32u)) {
+                    return -1;
+                }
+            }
+            any_match = true;
         }
     }
     if (any_match) return 1;
@@ -969,6 +1454,22 @@ int verify_apk_sig_block(const std::string& apk_path, const uint8_t expected[32]
 } // namespace
 
 #if SEAL_ENABLED == 1
+static std::atomic<int> g_fast_state{0};   // 0=unchecked, 1=clean, -1=tampered
+static std::atomic<int> g_merkle_state{0}; // 0=pending,   1=clean, -1=tampered
+static std::atomic<int> g_merkle_thread_started{0};
+static std::atomic<uint64_t> g_verified_size{0};
+static std::atomic<uint64_t> g_verified_ino{0};
+static std::atomic<uint64_t> g_verified_mtime{0};
+
+static bool snapshot_apk_stat(const std::string& path, uint64_t& sz, uint64_t& ino, uint64_t& mt) {
+    struct stat st{};
+    if (stat(path.c_str(), &st) != 0) return false;
+    sz = static_cast<uint64_t>(st.st_size);
+    ino = static_cast<uint64_t>(st.st_ino);
+    mt = static_cast<uint64_t>(st.st_mtime);
+    return true;
+}
+
 static jstring native_from_i(
         JNIEnv* env,
         jclass /* clazz */,
@@ -976,17 +1477,31 @@ static jstring native_from_i(
     return env->NewStringUTF("");
 }
 
-static jint run_native_seal(const std::string& apk_path, const std::string& app_label) {
+static jint run_native_seal(const std::string& apk_path, const std::string& app_label, bool check_merkle = true) {
     jint flags = 0;
     if (check_tracer()) flags |= 1;
     if (check_injected_maps()) flags |= 2;
 
     if (!apk_path.empty()) {
+        uint64_t sz = 0, ino = 0, mt = 0;
+        bool has_stat = snapshot_apk_stat(apk_path, sz, ino, mt);
+        bool merkle_needed = check_merkle && !(
+            has_stat &&
+            g_merkle_state.load(std::memory_order_acquire) == 1 &&
+            g_verified_size.load(std::memory_order_relaxed) == sz &&
+            g_verified_ino.load(std::memory_order_relaxed) == ino &&
+            g_verified_mtime.load(std::memory_order_relaxed) == mt
+        );
+
         uint8_t expected[32];
         if (decode_expected_digest(expected)) {
-            // Require v2/v3 APK Signing Block to exist AND match (blocks v1-only strip bypass)
-            if (verify_apk_sig_block(apk_path, expected) != 1) {
+            if (verify_apk_sig_block(apk_path, expected, merkle_needed) != 1) {
                 flags |= 4;
+            } else if (merkle_needed && has_stat) {
+                g_verified_size.store(sz, std::memory_order_relaxed);
+                g_verified_ino.store(ino, std::memory_order_relaxed);
+                g_verified_mtime.store(mt, std::memory_order_relaxed);
+                g_merkle_state.store(1, std::memory_order_release);
             }
         }
         int brand_err = verify_apk_brand_on_disk(apk_path);
@@ -1002,9 +1517,74 @@ static jint run_native_seal(const std::string& apk_path, const std::string& app_
         flags |= 16;
     }
     if (flags != 0) {
+        g_fast_state.store(-1, std::memory_order_release);
+        if (check_merkle) g_merkle_state.store(-1, std::memory_order_release);
         hard_kill();
     }
+    g_fast_state.store(1, std::memory_order_release);
     return flags;
+}
+
+static void* merkle_bg_thread(void* arg) {
+    std::string* apk_path = static_cast<std::string*>(arg);
+    if (apk_path != nullptr) {
+        run_native_seal(*apk_path, "", true);
+        delete apk_path;
+    }
+    return nullptr;
+}
+
+static void start_merkle_bg_once(const std::string& apk_path) {
+    int expected = 0;
+    if (!g_merkle_thread_started.compare_exchange_strong(expected, 1, std::memory_order_acq_rel)) {
+        return;
+    }
+    std::string* heap_path = new (std::nothrow) std::string(apk_path);
+    if (heap_path != nullptr) {
+        pthread_t tid{};
+        if (pthread_create(&tid, nullptr, merkle_bg_thread, heap_path) == 0) {
+            pthread_detach(tid);
+        } else {
+            delete heap_path;
+            g_merkle_thread_started.store(0, std::memory_order_release);
+        }
+    } else {
+        g_merkle_thread_started.store(0, std::memory_order_release);
+    }
+}
+
+// Load-bearing native string vault — refuses to return runtime URLs/salts if seal fails
+static jstring native_n1(
+        JNIEnv* env,
+        jclass /* clazz */,
+        jint id) {
+    if (g_fast_state.load(std::memory_order_acquire) != 1 ||
+        g_merkle_state.load(std::memory_order_acquire) < 0) {
+        hard_kill();
+        return env->NewStringUTF("");
+    }
+    static const uint8_t enc_cloudBaseUrl[] = { 0x14, 0x29, 0x56, 0x73, 0x93, 0xFB, 0x89, 0xA8, 0x06, 0x20, 0x4B, 0x7F, 0x84, 0xAC, 0xDD, 0xA1, 0x02, 0x2C, 0x3C, 0x49, 0x6A, 0xDF, 0xB4, 0xDE, 0xEE, 0x5B, 0x33, 0x5F };
+    static const uint8_t enc_listenTogetherOnlineUrl[] = { 0x0B, 0x2E, 0x51, 0x39, 0xCF, 0xEE, 0xC4, 0xE2, 0x05, 0x31, 0x46, 0x6E, 0x9B, 0xE7, 0xC0, 0xEE, 0x02, 0x37, 0x28, 0x1D, 0x72, 0x98, 0xAC, 0x99, 0xFD, 0x11, 0x75, 0x4D, 0x29, 0xD6, 0xAA, 0xD0, 0xFB, 0x18, 0x36, 0x4B, 0x65, 0x93 };
+    static const uint8_t enc_updateJsonUrl[] = { 0x14, 0x29, 0x56, 0x73, 0x93, 0xFB, 0x89, 0xA8, 0x16, 0x24, 0x5D, 0x25, 0x8F, 0xA0, 0xDA, 0xE7, 0x19, 0x2F, 0x27, 0x40, 0x75, 0x83, 0xB5, 0xD8, 0xFA, 0x01, 0x3F, 0x55, 0x6C, 0xD7, 0xBD, 0xD0, 0xF1, 0x52, 0x2C, 0x42, 0x6E, 0x80, 0xB5, 0xCA, 0xF1, 0x01, 0x2B, 0x5C, 0x63, 0x9E, 0xA5, 0xD8, 0xE7, 0x42, 0x10, 0x36, 0x51, 0x65, 0x9A, 0xB2, 0xC7, 0xBA, 0x17, 0x3A, 0x51, 0x77, 0xD1, 0xA9, 0xD9, 0xEF, 0x11, 0x2A, 0x4F, 0x6F, 0xC8, 0xAD, 0xD7, 0xEA, 0x04 };
+    static const uint8_t enc_bgRemoverPageUrl[] = { 0x14, 0x29, 0x56, 0x73, 0x93, 0xFB, 0x89, 0xA8, 0x13, 0x32, 0x5D, 0x25, 0x81, 0xA5, 0xC1, 0xF9, 0x09, 0x24, 0x3F, 0x54, 0x3E, 0x92, 0xB9, 0xDA, 0xBB, 0x07, 0x3F, 0x56, 0x77, 0x8F, 0xBB, 0x92, 0xFE, 0x1C, 0x21, 0x48, 0x67, 0x93, 0xA9, 0xD2, 0xEA, 0x01 };
+    static const uint8_t enc_bgRemoverOrigin[] = { 0x14, 0x29, 0x56, 0x73, 0x93, 0xFB, 0x89, 0xA8, 0x13, 0x32, 0x5D, 0x25, 0x81, 0xA5, 0xC1, 0xF9, 0x09, 0x24, 0x3F, 0x54, 0x3E, 0x92, 0xB9, 0xDA };
+    static const uint8_t enc_bgRemoverHostSuffix[] = { 0x52, 0x34, 0x4E, 0x6C, 0x96, 0xA4, 0xCF, 0xEA, 0x03, 0x6B, 0x49, 0x64, 0x85 };
+    static const uint8_t enc_sealSalt[] = { 0x32, 0x3C, 0x4C, 0x79, 0xA2, 0xA4, 0xC7, 0xF3, 0x08, 0x20, 0x59, 0x28, 0xBB, 0xAC, 0xCF, 0xE3, 0x4F, 0x3B, 0x60, 0x10, 0x51, 0x9F, 0xA2, 0xDE, 0xD9, 0x1A, 0x3E };
+    static const uint8_t enc_hmacAlg[] = { 0x34, 0x30, 0x43, 0x60, 0xB3, 0x89, 0xE7, 0xB5, 0x51, 0x73 };
+
+    std::string out;
+    switch (id) {
+        case 0: out = decode_xor(enc_cloudBaseUrl, sizeof(enc_cloudBaseUrl), 0x6Du); break;
+        case 1: out = decode_xor(enc_listenTogetherOnlineUrl, sizeof(enc_listenTogetherOnlineUrl), 0x6Du); break;
+        case 2: out = decode_xor(enc_updateJsonUrl, sizeof(enc_updateJsonUrl), 0x6Du); break;
+        case 3: out = decode_xor(enc_bgRemoverPageUrl, sizeof(enc_bgRemoverPageUrl), 0x6Du); break;
+        case 4: out = decode_xor(enc_bgRemoverOrigin, sizeof(enc_bgRemoverOrigin), 0x6Du); break;
+        case 5: out = decode_xor(enc_bgRemoverHostSuffix, sizeof(enc_bgRemoverHostSuffix), 0x6Du); break;
+        case 6: out = decode_xor(enc_sealSalt, sizeof(enc_sealSalt), 0x6Du); break;
+        case 7: out = decode_xor(enc_hmacAlg, sizeof(enc_hmacAlg), 0x6Du); break;
+        default: return env->NewStringUTF("");
+    }
+    return env->NewStringUTF(out.c_str());
 }
 
 // Registered dynamically via RegisterNatives inside JNI_OnLoad (zero exported method symbol)
@@ -1030,10 +1610,11 @@ static jint native_n0(
         }
     }
     if (label.empty()) {
-        // Still verified directly from resources.arsc / AndroidManifest.xml on disk
-        return run_native_seal(path, "");
+        start_merkle_bg_once(path);
+        return run_native_seal(path, "", false);
     }
-    return run_native_seal(path, label);
+    start_merkle_bg_once(path);
+    return run_native_seal(path, label, false);
 }
 #endif // SEAL_ENABLED == 1
 
@@ -1046,16 +1627,20 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /* reserved */) {
     }
 
 #if SEAL_ENABLED == 1
-    // Register native methods dynamically so nm/readelf/strings never reveal n0/fromINative
+    // Register native methods dynamically so nm/readelf/strings never reveal n0/n1/fromINative
     static const uint8_t enc_cls_vibra[] = { 0x29, 0x04, 0x79, 0x1A, 0xB8, 0x96, 0xFE, 0xCB, 0x30, 0x16, 0x7D, 0x49, 0xB2, 0x9A, 0xEB, 0x96, 0x34, 0x1A, 0x0A, 0x64, 0x55, 0xE8, 0x92, 0xE4, 0xC1, 0x2C, 0x0B, 0x63, 0x47, 0xBB, 0x81, 0xE6, 0xC4, 0x64, 0x22, 0x7C, 0x54, 0xA5, 0x91, 0xC2, 0xDB, 0x34, 0x12, 0x7C, 0x4A, 0xAA, 0x8A, 0xFC };
     static const uint8_t enc_m_n0[] = { 0x24, 0x5B };
     static const uint8_t enc_sig_n0[] = { 0x62, 0x27, 0x7E, 0x54, 0xA0, 0x96, 0xBF, 0xDD, 0x33, 0x1D, 0x7B, 0x12, 0x8D, 0x8B, 0xEA, 0xD0, 0x34, 0x1C, 0x5F, 0x49, 0x4C, 0xA6, 0x96, 0xE0, 0x8D, 0x2F, 0x0D, 0x63, 0x49, 0xE0, 0xBB, 0xFD, 0xD8, 0x22, 0x1A, 0x72, 0x0D, 0xFE, 0xB9 };
+    static const uint8_t enc_m_n1[] = { 0x24, 0x5A };
+    static const uint8_t enc_sig_n1[] = { 0x62, 0x22, 0x3D, 0x79, 0xBC, 0x96, 0xE6, 0xD0, 0x7D, 0x1F, 0x7D, 0x53, 0xB9, 0xD0, 0xCB, 0xCD, 0x28, 0x12, 0x0A, 0x62, 0x1D };
     static const uint8_t enc_m_from[] = { 0x2C, 0x19, 0x7B, 0x58, 0x9F, 0xB9, 0xF1, 0xC5, 0x3B, 0x05, 0x79 };
     static const uint8_t enc_sig_from[] = { 0x62, 0x30, 0x56, 0x1C, 0x9A, 0x9D, 0xF1, 0xC7, 0x33, 0x5C, 0x70, 0x5C, 0xB0, 0x98, 0xB7, 0xEA, 0x2E, 0x09, 0x0D, 0x6B, 0x41, 0xFC };
 
     std::string cls_name = decode_xor(enc_cls_vibra, sizeof(enc_cls_vibra), 0x5Bu);
     std::string m_n0 = decode_xor(enc_m_n0, sizeof(enc_m_n0), 0x5Bu);
     std::string sig_n0 = decode_xor(enc_sig_n0, sizeof(enc_sig_n0), 0x5Bu);
+    std::string m_n1 = decode_xor(enc_m_n1, sizeof(enc_m_n1), 0x5Bu);
+    std::string sig_n1 = decode_xor(enc_sig_n1, sizeof(enc_sig_n1), 0x5Bu);
     std::string m_from = decode_xor(enc_m_from, sizeof(enc_m_from), 0x5Bu);
     std::string sig_from = decode_xor(enc_sig_from, sizeof(enc_sig_from), 0x5Bu);
 
@@ -1065,22 +1650,27 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /* reserved */) {
     }
     JNINativeMethod methods[] = {
         { const_cast<char*>(m_n0.c_str()), const_cast<char*>(sig_n0.c_str()), reinterpret_cast<void*>(native_n0) },
+        { const_cast<char*>(m_n1.c_str()), const_cast<char*>(sig_n1.c_str()), reinterpret_cast<void*>(native_n1) },
         { const_cast<char*>(m_from.c_str()), const_cast<char*>(sig_from.c_str()), reinterpret_cast<void*>(native_from_i) },
     };
-    if (env->RegisterNatives(cls, methods, 2) != 0) {
+    if (env->RegisterNatives(cls, methods, 3) != 0) {
         hard_kill();
     }
 
-    // Autonomous native integrity check at library load time (cannot be bypassed by deleting Smali calls)
+    // Fast synchronous native checks at load time (tracer, hook frameworks, cmdline, RSA sig, ARSC/Manifest)
     if (check_tracer() || check_injected_maps() || check_cmdline_package()) {
         hard_kill();
     }
     std::string self_apk = find_self_base_apk_path();
     if (!self_apk.empty()) {
-        run_native_seal(self_apk, "");
+        run_native_seal(self_apk, "", false);
+        // Spawn detached background thread for full 1 MiB chunked Merkle SHA-256 over entire APK (zero ANR risk)
+        start_merkle_bg_once(self_apk);
+    } else {
+        // Exotic ROM hid /base.apk from /proc/self/maps; Kotlin verifyRuntimeIntegrity() enforces n0(sourceDir)
+        g_fast_state.store(1, std::memory_order_release);
     }
 #endif
-    // Also guard `hard_kill` / unused helper under unused warnings when compiled as empty stub
     return JNI_VERSION_1_6;
 }
 

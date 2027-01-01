@@ -40,14 +40,26 @@ import kotlin.system.exitProcess
  */
 object SecurityGuard {
 
+    private fun vaultStr(id: Int, debugData: IntArray, debugSeed: Int): String {
+        return if (BuildConfig.DEBUG) {
+            decode(debugData, debugSeed)
+        } else {
+            val v = VibraSignature.nativeStr(id)
+            if (v.isEmpty()) terminateSilently()
+            v
+        }
+    }
+
     val cloudBaseUrl: String
-        get() = decode(
+        get() = vaultStr(
+            0,
             intArrayOf(8, 63, 90, 129, 167, 133, 173, 74, 42, 118, 151, 173, 208, 226, 25, 99, 126, 154, 176, 219, 254, 65, 80, 124, 130, 237, 207, 237),
             0x73,
         )
 
     val listenTogetherOnlineUrl: String
-        get() = decode(
+        get() = vaultStr(
+            1,
             intArrayOf(23, 56, 93, 203, 251, 144, 224, 0, 41, 103, 154, 188, 207, 169, 4, 44, 126, 129, 164, 143, 230, 6, 72, 59, 145, 167, 137, 255, 93, 24, 110, 146, 167, 206, 250, 57, 81, 109),
             0x73,
         )
@@ -58,7 +70,8 @@ object SecurityGuard {
     private fun resolveSealKey(context: Context): ByteArray {
         cachedSealKey?.let { return it }
         val appContext = context.applicationContext ?: context
-        val salt = decode(
+        val salt = vaultStr(
+            6,
             intArrayOf(46, 42, 64, 139, 150, 218, 227, 17, 36, 118, 133, 250, 239, 226, 11, 33, 51, 141, 236, 130, 197, 1, 70, 124, 181, 172, 194),
             0x73,
         )
@@ -73,7 +86,7 @@ object SecurityGuard {
     }
 
     fun signLocalState(context: Context, payload: String): String = runCatching {
-        val alg = decode(intArrayOf(40, 38, 79, 146, 135, 247, 195, 87, 125, 37), 0x73)
+        val alg = vaultStr(7, intArrayOf(40, 38, 79, 146, 135, 247, 195, 87, 125, 37), 0x73)
         val mac = Mac.getInstance(alg)
         mac.init(SecretKeySpec(resolveSealKey(context), alg))
         mac.doFinal(payload.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
@@ -124,7 +137,8 @@ object SecurityGuard {
     }
 
     val updateJsonUrl: String by lazy {
-        decode(
+        vaultStr(
+            2,
             intArrayOf(
                 220, 235, 142, 85, 115, 81, 121, 158, 238, 166, 85, 35, 15, 58, 202,
                 241, 177, 77, 127, 6, 53, 201, 133, 174, 66, 99, 23, 51, 204, 205,
@@ -137,7 +151,8 @@ object SecurityGuard {
     }
 
     val bgRemoverPageUrl: String by lazy {
-        decode(
+        vaultStr(
+            3,
             intArrayOf(
                 190, 137, 236, 55, 17, 51, 27, 252, 137, 210, 55, 65, 99, 93, 179,
                 141, 195, 36, 5, 112, 28, 186, 235, 206, 97, 7, 117, 82, 181, 247,
@@ -148,7 +163,8 @@ object SecurityGuard {
     }
 
     val bgRemoverOrigin: String by lazy {
-        decode(
+        vaultStr(
+            4,
             intArrayOf(
                 154, 173, 200, 19, 53, 23, 63, 216, 173, 246, 19, 101, 71, 121, 151,
                 169, 231, 0, 33, 84, 56, 158, 207, 234
@@ -158,7 +174,8 @@ object SecurityGuard {
     }
 
     val bgRemoverHostSuffix: String by lazy {
-        decode(
+        vaultStr(
+            5,
             intArrayOf(2, 110, 14, 210, 238, 150, 167, 68, 99, 113, 217, 250, 157),
             0x3F
         )

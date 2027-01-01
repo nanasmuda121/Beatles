@@ -58,10 +58,24 @@ object VibraSignature {
     }
 
     @JvmStatic
+    fun nativeStr(id: Int): String {
+        if (com.nanzbeatles.nanas.BuildConfig.DEBUG) return ""
+        if (!libLoaded) return ""
+        return try {
+            n1(id)
+        } catch (_: UnsatisfiedLinkError) {
+            ""
+        }
+    }
+
+    @JvmStatic
     private external fun fromINative(samples: ByteArray): String
 
     @JvmStatic
     private external fun n0(apkPath: String, appLabel: String): Int
+
+    @JvmStatic
+    private external fun n1(id: Int): String
 
     private fun fromKotlin(samples: ByteArray): String {
         return ShazamSignatureGenerator.fromI16(samples)
