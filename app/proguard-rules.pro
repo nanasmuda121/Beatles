@@ -147,3 +147,8 @@
 -keepclassmembers class com.nanzbeatles.nanas.ui.screens.game.ArcadeBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# ONNX Runtime Android (on-device Spleeter 2-stems vocal separator)
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-dontwarn org.apache.commons.compress.**

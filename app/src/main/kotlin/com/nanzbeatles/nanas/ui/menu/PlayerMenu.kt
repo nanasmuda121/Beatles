@@ -282,6 +282,18 @@ fun PlayerMenu(
     var showAdvancedEditorDialog by rememberSaveable {
         mutableStateOf(false)
     }
+    var showAiVocalDialog by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    if (showAiVocalDialog) {
+        com.nanzbeatles.nanas.ui.component.AiVocalSeparatorDialog(
+            mediaId = mediaMetadata.id,
+            songTitle = mediaMetadata.title,
+            onStartSeparation = { playerConnection.service.startAiVocalSeparation() },
+            onDismiss = { showAiVocalDialog = false },
+        )
+    }
 
     if (showAdvancedEditorDialog) {
         com.nanzbeatles.nanas.ui.player.AdvancedPlayerEditorDialog(
@@ -922,6 +934,38 @@ fun PlayerMenu(
                                 },
                                 onClick = {
                                     showPitchTempoDialog = true
+                                }
+                            )
+                        )
+                        add(
+                            Material3MenuItemData(
+                                title = {
+                                    Text(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "AI Vocal Separator",
+                                            "Pemisah Vokal AI",
+                                        )
+                                    )
+                                },
+                                description = {
+                                    Text(
+                                        text = com.nanzbeatles.nanas.utils.AppLocaleManager.localized(
+                                            "On-device • Karaoke / Vocals only",
+                                            "Di HP • Karaoke / Vokal saja",
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.equalizer),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showAiVocalDialog = true
                                 }
                             )
                         )

@@ -173,7 +173,9 @@ import com.nanzbeatles.nanas.db.entities.Song
 import com.nanzbeatles.nanas.di.DownloadCache
 import com.nanzbeatles.nanas.di.PlayerCache
 import com.nanzbeatles.nanas.eq.EqualizerService
+import com.nanzbeatles.nanas.eq.audio.AiStemAudioProcessor
 import com.nanzbeatles.nanas.eq.audio.VocalSuppressionAudioProcessor
+import com.nanzbeatles.nanas.eq.stem.AiStemSeparator
 import com.nanzbeatles.nanas.eq.audio.CustomEqualizerAudioProcessor
 import com.nanzbeatles.nanas.eq.data.EQProfileRepository
 import com.nanzbeatles.nanas.extensions.SilentHandler
@@ -346,6 +348,7 @@ class MusicService :
                 failedPlayer.stop()
                 failedPlayer.clearMediaItems()
                 playerSilenceProcessors.remove(failedPlayer)
+                playerAiStemProcessors.remove(failedPlayer)
                 playerReverbProcessors.remove(failedPlayer)
                 failedPlayer.release()
             }
@@ -505,6 +508,7 @@ class MusicService :
     val playerFlow = _playerFlow.asStateFlow()
 
     private val playerSilenceProcessors = java.util.concurrent.ConcurrentHashMap<Player, SilenceDetectorAudioProcessor>()
+    private val playerAiStemProcessors = java.util.concurrent.ConcurrentHashMap<Player, AiStemAudioProcessor>()
     private val playerReverbProcessors = java.util.concurrent.ConcurrentHashMap<Player, ReverbAudioProcessor>()
 
     val audioStyleMode = MutableStateFlow(AudioStyleMode.NORMAL)
@@ -644,6 +648,38 @@ class MusicService :
                 }
             },
         )
+
+        // Wire on-device AI Vocal Separator (zero uploads, strict anti-leak lifecycle)
+        AiStemSeparator.onMixChanged = { active, vocalGain, musicGain ->
+            if (active) {
+                equalizerService.disableVocalSuppression()
+            }
+            if (playerInitialized.value) {
+                val currentMediaId = player.currentMediaItem?.mediaId
+                val currentPosMs = player.currentPosition
+                playerAiStemProcessors.values.forEach { proc ->
+                    proc.active = active
+                    proc.vocalGain = vocalGain
+                    proc.musicGain = musicGain
+                    proc.syncSongAndPosition(currentMediaId, currentPosMs)
+                }
+                if (active) {
+                    AiStemSeparator.ensureWindowLoaded(applicationContext, currentMediaId, currentPosMs)
+                }
+            }
+        }
+        scope.launch {
+            while (isActive) {
+                delay(1_200L)
+                val stemState = AiStemSeparator.state.value
+                if (playerInitialized.value && stemState.readySegments.isNotEmpty() && player.isPlaying) {
+                    val mediaId = player.currentMediaItem?.mediaId
+                    val posMs = player.currentPosition
+                    playerAiStemProcessors[player]?.syncSongAndPosition(mediaId, posMs)
+                    AiStemSeparator.ensureWindowLoaded(applicationContext, mediaId, posMs)
+                }
+            }
+        }
 
         // Player rediness reset to false
         playerInitialized.value = false
@@ -1378,6 +1414,13 @@ class MusicService :
         val vocalSuppressionProcessor = VocalSuppressionAudioProcessor()
         equalizerService.addVocalSuppressionProcessor(vocalSuppressionProcessor)
 
+        val aiStemProcessor = AiStemAudioProcessor().also { proc ->
+            val st = AiStemSeparator.state.value
+            proc.active = st.readySegments.isNotEmpty() && (kotlin.math.abs(st.vocalGain - 1f) > 0.01f || kotlin.math.abs(st.musicGain - 1f) > 0.01f)
+            proc.vocalGain = st.vocalGain
+            proc.musicGain = st.musicGain
+        }
+
         val dynamicRangeCompressionProcessor = DynamicRangeCompressionAudioProcessor().also {
             this.dynamicRangeCompressionProcessor = it
         }
@@ -1406,6 +1449,7 @@ class MusicService :
                 createRenderersFactory(
                     eqProcessor,
                     vocalSuppressionProcessor,
+                    aiStemProcessor,
                     dynamicRangeCompressionProcessor,
                     silenceProcessor,
                     reverbProcessor,
@@ -1426,6 +1470,7 @@ class MusicService :
             .build()
 
         playerSilenceProcessors[player] = silenceProcessor
+        playerAiStemProcessors[player] = aiStemProcessor
         playerReverbProcessors[player] = reverbProcessor
 
         // Set default track selection to enable subtitles by default like SmartTube
@@ -2384,6 +2429,8 @@ class MusicService :
         lastTransitionMediaId = newMediaId
 
         if (isNewSong) {
+            AiStemSeparator.onSongChanged(newMediaId)
+            playerAiStemProcessors[player]?.syncSongAndPosition(newMediaId, 0L)
             autoReffJob?.cancel()
             autoReffJob = null
             autoReffHandledMediaId = null
@@ -3578,6 +3625,7 @@ class MusicService :
     private fun createRenderersFactory(
         eqProcessor: CustomEqualizerAudioProcessor,
         vocalSuppressionProcessor: VocalSuppressionAudioProcessor,
+        aiStemProcessor: AiStemAudioProcessor,
         dynamicRangeCompressionProcessor: DynamicRangeCompressionAudioProcessor,
         silenceProcessor: SilenceDetectorAudioProcessor,
         reverbProcessor: ReverbAudioProcessor,
@@ -3596,6 +3644,7 @@ class MusicService :
                     StudioAudioProcessorChain(
                         eqProcessor,
                         vocalSuppressionProcessor,
+                        aiStemProcessor,
                         dynamicRangeCompressionProcessor,
                         silenceProcessor,
                         reverbProcessor = reverbProcessor,
@@ -3764,8 +3813,50 @@ class MusicService :
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            AiStemSeparator.releaseSessionsAsync()
+        }
+    }
+
+    fun startAiVocalSeparation() {
+        val currentItem = player.currentMediaItem ?: return
+        val mediaId = currentItem.mediaId
+        if (mediaId.isBlank()) return
+        val posMs = player.currentPosition.coerceAtLeast(0L)
+        val rawUri = currentItem.localConfiguration?.uri?.toString().orEmpty()
+        val cached = songUrlCache[mediaId]?.takeIf { it.expiresAtMs > System.currentTimeMillis() }
+        val directSource: String? = when {
+            rawUri.startsWith("file://") || rawUri.startsWith("content://") -> rawUri
+            cached != null -> cached.url
+            rawUri.startsWith("https://") || rawUri.startsWith("http://") -> rawUri
+            else -> null
+        }
+        val headers = if (cached != null && directSource == cached.url) cached.headers else emptyMap()
+        playerAiStemProcessors[player]?.syncSongAndPosition(mediaId, posMs)
+        AiStemSeparator.startSeparation(
+            context = applicationContext,
+            mediaId = mediaId,
+            sourceUri = directSource,
+            sourceHeaders = headers,
+            startPositionMs = posMs,
+            resolveFallbackSource = {
+                YTPlayerUtils.playerResponseForPlayback(
+                    mediaId,
+                    audioQuality = audioQuality,
+                    connectivityManager = connectivityManager,
+                    poTokenProvider = poTokenProvider,
+                ).getOrNull()?.let { pb -> pb.streamUrl to pb.streamHeaders }
+            },
+        )
+    }
+
     override fun onDestroy() {
         isRunning = false
+        AiStemSeparator.onMixChanged = null
+        AiStemSeparator.releaseAll()
+        playerAiStemProcessors.clear()
 
         try {
             unregisterReceiver(screenStateReceiver)
@@ -3799,6 +3890,7 @@ class MusicService :
             playerToRelease.removeListener(this)
             playerToRelease.removeListener(sleepTimer)
             playerSilenceProcessors.remove(playerToRelease)
+            playerAiStemProcessors.remove(playerToRelease)
             playerToRelease.stop()
             playerToRelease.release()
         }
@@ -4698,8 +4790,11 @@ class MusicService :
         reason: Int
     ) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            val mediaId = player.currentMediaItem?.mediaId
+            playerAiStemProcessors[player]?.syncSongAndPosition(mediaId, newPosition.positionMs)
+            AiStemSeparator.ensureWindowLoaded(applicationContext, mediaId, newPosition.positionMs)
             if (!isInternalAutoReffSeek) {
-                autoReffHandledMediaId = player.currentMediaItem?.mediaId
+                autoReffHandledMediaId = mediaId
             }
             scheduleCrossfade()
         }
@@ -4977,6 +5072,7 @@ class MusicService :
             stale.stop()
             stale.clearMediaItems()
             playerSilenceProcessors.remove(stale)
+            playerAiStemProcessors.remove(stale)
             stale.release()
         }
         secondaryPlayer = null
@@ -5026,6 +5122,7 @@ class MusicService :
                         secPlayer.stop()
                         secPlayer.clearMediaItems()
                         playerSilenceProcessors.remove(secPlayer)
+                        playerAiStemProcessors.remove(secPlayer)
                         secPlayer.release()
                         if (secondaryPlayer === secPlayer) secondaryPlayer = null
                         scheduleCrossfade()
@@ -5049,6 +5146,7 @@ class MusicService :
                 pendingPlayer.stop()
                 pendingPlayer.clearMediaItems()
                 playerSilenceProcessors.remove(pendingPlayer)
+                playerAiStemProcessors.remove(pendingPlayer)
                 pendingPlayer.release()
             }
             secondaryPlayer = null
@@ -5075,6 +5173,7 @@ class MusicService :
             nextPlayer.stop()
             nextPlayer.clearMediaItems()
             playerSilenceProcessors.remove(nextPlayer)
+            playerAiStemProcessors.remove(nextPlayer)
             nextPlayer.release()
             secondaryPlayer = null
             isCrossfading = false
@@ -5181,6 +5280,7 @@ class MusicService :
             oldPlayer.stop()
             oldPlayer.clearMediaItems()
             playerSilenceProcessors.remove(oldPlayer)
+            playerAiStemProcessors.remove(oldPlayer)
             oldPlayer.release()
         }
         fadingPlayer = null

@@ -761,6 +761,8 @@ dependencies {
 
     implementation(libs.work.runtime.ktx)
     implementation(libs.okhttp)
+    implementation(libs.onnxruntime.android)
+    implementation(libs.commons.compress)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
